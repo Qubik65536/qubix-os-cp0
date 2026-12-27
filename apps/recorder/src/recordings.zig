@@ -87,9 +87,22 @@ pub const Sound = struct {
     changed: i96,
 };
 
-fn soundOf(io: std.Io, folder: Dir, file_name: []const u8) !Sound {
-    const stat = try folder.statFile(io, file_name, .{});
+fn soundFrom(stat: std.Io.File.Stat) Sound {
     return .{ .inode = stat.inode, .kind = stat.kind, .size = stat.size, .modified = stat.mtime.nanoseconds, .changed = stat.ctime.nanoseconds };
+}
+
+pub fn soundOfFile(io: std.Io, file: std.Io.File) !Sound {
+    return soundFrom(try file.stat(io));
+}
+
+fn soundOf(io: std.Io, folder: Dir, file_name: []const u8) !Sound {
+    return soundFrom(try folder.statFile(io, file_name, .{}));
+}
+
+/// The sound that has this name now.
+pub fn soundIn(io: std.Io, folder_path: []const u8, name: []const u8) !Sound {
+    var path: [Dir.max_path_bytes]u8 = undefined;
+    return soundOf(io, Dir.cwd(), try pathOf(folder_path, name, ".wav", &path));
 }
 
 pub const Entry = struct {
@@ -611,6 +624,16 @@ pub fn saveTextBeside(io: std.Io, folder_path: []const u8, wanted: []const u8, t
         return name;
     }
     return error.PathAlreadyExists;
+}
+
+/// Deletes a text that is exactly this version, once all of it is in another file.
+pub fn dropText(io: std.Io, folder_path: []const u8, name: []const u8, version: Version) void {
+    var folder = Dir.cwd().openDir(io, folder_path, .{}) catch return;
+    defer folder.close(io);
+    var buffer: [max_name + 8]u8 = undefined;
+    const file_name = std.fmt.bufPrint(&buffer, "{s}.txt", .{name}) catch return;
+    const found = versionOfFile(io, folder, file_name) catch return;
+    if (std.mem.eql(u8, &found, &version)) folder.deleteFile(io, file_name) catch {};
 }
 
 /// A path in a fresh folder for a test, relative to the working directory.

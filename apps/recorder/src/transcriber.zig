@@ -69,6 +69,8 @@ pub const Transcriber = struct {
     name_len: usize = 0,
     /// The recording, open while the work goes on.
     file: ?std.Io.File = null,
+    /// What that file was at the start. Another one can get its name meanwhile.
+    sound: ?recordings.Sound = null,
     info: wav.Info = undefined,
     /// The text so far.
     transcript: transcripts.Transcript = .{},
@@ -90,6 +92,10 @@ pub const Transcriber = struct {
     unsaved: bool = false,
     /// Another text has the name of the recording, so this one got a name of its own.
     moved: bool = false,
+    /// It moved because the recording was replaced.
+    is_replaced: bool = false,
+    /// This work has saved a text under the name of the recording.
+    has_saved: bool = false,
     text_name_buffer: [recordings.max_name]u8 = undefined,
     text_name_len: usize = 0,
     /// Which text the next save may replace: the one that the user saw, and then the last one saved.
@@ -152,6 +158,19 @@ pub const Transcriber = struct {
     pub fn rename(self: *Transcriber, new: []const u8) void {
         if (std.mem.eql(u8, self.textName(), self.lastName())) self.setTextName(new);
         self.setName(new);
+        // The new name is a change of the file, which an open one shows by itself.
+        if (self.file == null) self.sound = recordings.soundIn(self.io, self.folder(), new) catch self.sound;
+    }
+
+    /// Whether another recording has the name now, or the same one has other sound. One that can't
+    /// be looked at may be another. When the recording has gone, nothing else has the name.
+    pub fn hasOtherSound(self: *const Transcriber) bool {
+        const known = self.sound orelse return true;
+        const now = recordings.soundIn(self.io, self.folder(), self.lastName()) catch |err| return err != error.FileNotFound;
+        if (now.size != known.size or now.modified != known.modified) return true;
+        // While it is open, no other file can get its number, and new rights or a link are no change.
+        const same = if (self.file) |file| recordings.soundOfFile(self.io, file) catch return true else known;
+        return !std.meta.eql(now, same);
     }
 
     fn msOf(self: *const Transcriber, frame: usize) u64 {
@@ -169,19 +188,33 @@ pub const Transcriber = struct {
         return self.file_text[0 .. self.kept_len + writer.end];
     }
 
+    /// Saves a text under a free name, as the one of the recording belongs to something else.
+    fn saveBeside(self: *Transcriber, text: []const u8) void {
+        var buffer: [recordings.max_name]u8 = undefined;
+        self.setTextName(recordings.saveTextBeside(self.io, self.folder(), self.lastName(), text, &buffer) catch return);
+        self.seen = recordings.versionOf(text);
+        self.moved = true;
+        self.unsaved = false;
+    }
+
     fn save(self: *Transcriber) void {
         self.unsaved = true;
         const text = self.fileText() catch return;
+        if (std.mem.eql(u8, self.textName(), self.lastName()) and self.hasOtherSound()) {
+            const part = if (self.has_saved) self.seen else null;
+            self.saveBeside(text);
+            if (self.unsaved) return;
+            self.is_replaced = true;
+            // The other recording would seem to have the text so far, and T would go on with it.
+            if (part) |version| recordings.dropText(self.io, self.folder(), self.lastName(), version);
+            return;
+        }
         const saved = recordings.saveText(self.io, self.folder(), self.textName(), text, self.seen) catch |err| {
-            if (err != error.TextChanged) return;
-            var buffer: [recordings.max_name]u8 = undefined;
-            self.setTextName(recordings.saveTextBeside(self.io, self.folder(), self.lastName(), text, &buffer) catch return);
-            self.seen = recordings.versionOf(text);
-            self.moved = true;
-            self.unsaved = false;
+            if (err == error.TextChanged) self.saveBeside(text);
             return;
         };
         self.seen = saved;
+        self.has_saved = true;
         self.unsaved = false;
     }
 
@@ -193,7 +226,13 @@ pub const Transcriber = struct {
 
     fn close(self: *Transcriber) void {
         self.speech.cancel();
-        if (self.file) |file| file.close(self.io);
+        if (self.file) |file| {
+            // Its number can go to another file from now on, so this time counts too.
+            if (recordings.soundOfFile(self.io, file)) |last| {
+                if (self.sound) |*sound| sound.changed = last.changed;
+            } else |_| {}
+            file.close(self.io);
+        }
         self.file = null;
     }
 
@@ -253,10 +292,16 @@ pub const Transcriber = struct {
         self.stop();
         self.unsaved = false;
         self.moved = false;
+        self.is_replaced = false;
         if (self.speech.prepare(options.insist)) |outcome| return outcome;
         var path: [Dir.max_path_bytes]u8 = undefined;
         const file = Dir.cwd().openFile(self.io, recordings.pathOf(folder_path, wanted, ".wav", &path) catch return .failed, .{}) catch return .failed;
         var head: [4096]u8 = undefined;
+        // Before the first read, so that a change since then shows.
+        const sound = recordings.soundOfFile(self.io, file) catch {
+            file.close(self.io);
+            return .failed;
+        };
         self.info = info: {
             const size = file.length(self.io) catch 0;
             const got = file.readPositionalAll(self.io, &head, 0) catch 0;
@@ -266,6 +311,8 @@ pub const Transcriber = struct {
             };
         };
         self.file = file;
+        self.sound = sound;
+        self.has_saved = false;
         @memcpy(self.folder_buffer[0..folder_path.len], folder_path);
         self.folder_len = folder_path.len;
         self.setName(wanted);
@@ -588,6 +635,60 @@ test "a text that comes or changes while the work goes on stays, and the new one
     try std.testing.expectEqual(speeches.Outcome.done, try waitForEnd());
     try std.testing.expect(!test_transcriber.moved);
     try talk.expectText("talk.txt", whole);
+}
+
+test "a recording that is replaced while the work goes on doesn't get the text of the one before" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    const whole = "[00:00:00.000 --> 00:00:02.000]  Whole.\n";
+    const Case = enum { before_a_save, between_pieces, own_text, gone, renamed };
+    for (std.enums.values(Case)) |case| {
+        var talk: TestTalk = undefined;
+        try talk.init(if (case == .between_pieces or case == .own_text) says_length else "#!/bin/sh\ncat > /dev/null\necho '[00:00:00.000 --> 00:00:02.000]  Whole.'\n");
+        defer talk.directory.cleanup();
+        const folder = talk.directory.dir;
+        if (case != .between_pieces and case != .own_text) test_transcriber.longest_ms = 10_000;
+        // The same size and the same time, in another file.
+        try folder.copyFile("talk.wav", folder, "new.wav", io, .{});
+        try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{}));
+        if (case == .between_pieces or case == .own_text) while (!talk.load()) {
+            try std.testing.expectEqual(null, test_transcriber.poll(5));
+            io.sleep(.fromMilliseconds(2), .awake) catch {};
+        };
+        switch (case) {
+            .gone => try folder.deleteFile(io, "talk.wav"),
+            .renamed => {
+                try folder.rename("talk.wav", folder, "b.wav", io);
+                test_transcriber.rename("b");
+            },
+            .own_text => {
+                try folder.rename("new.wav", folder, "talk.wav", io);
+                try talk.writeText("talk.txt", "Personal notes.\n");
+            },
+            else => try folder.rename("new.wav", folder, "talk.wav", io),
+        }
+        try std.testing.expectEqual(speeches.Outcome.done, try waitForEnd());
+        try std.testing.expect(!test_transcriber.unsaved);
+        switch (case) {
+            // Nothing else has the name.
+            .gone => try talk.expectText("talk.txt", whole),
+            // Its new name is no change.
+            .renamed => try talk.expectText("b.txt", whole),
+            .before_a_save => {
+                try std.testing.expect(!talk.load());
+                try talk.expectText("talk-2.txt", whole);
+            },
+            // The part that was saved before goes with the rest, and a text of the user stays.
+            .between_pieces, .own_text => {
+                if (case == .own_text) try talk.expectText("talk.txt", "Personal notes.\n") else try std.testing.expectEqual(.none, recordings.textFileIn(io, talk.folder(), "talk"));
+                const loaded = recordings.loadText(io, talk.folder(), "talk-2", &test_transcript, &test_text);
+                try std.testing.expectEqual(.transcript, loaded.kind);
+                try std.testing.expectEqualStrings("It has 2851 ms.", test_transcript.sentenceText(0));
+                try std.testing.expectEqual(null, test_transcript.unfinished_ms);
+            },
+        }
+        try std.testing.expectEqual(case == .before_a_save or case == .between_pieces or case == .own_text, test_transcriber.moved);
+    }
 }
 
 test "a text that changes between two pieces stays too" {

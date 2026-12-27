@@ -29,6 +29,8 @@ const Transcription = enum {
     other_text,
     /// Such a text came while this one was written, so the new one is in another file.
     kept_both,
+    /// Another recording got the name while this one was written down, so its text is in another file.
+    replaced,
     /// The text can't be saved, and is only in the memory.
     unsaved,
     cancelled,
@@ -344,21 +346,26 @@ pub const Recorder = struct {
         self.say(if (self.transcription == .running) "The text so far can't be saved." else "The text isn't saved. T tries again.");
     }
 
-    /// Says that the new text got a file of its own, as another text has the name. False when it
-    /// didn't.
+    /// Says that the new text got a file of its own, as another text or another recording has the
+    /// name. False when it didn't.
     fn tellMoved(self: *Recorder) bool {
         if (!self.transcriber.moved) return false;
         self.transcriber.moved = false;
         const current = self.name() orelse "";
         if (!std.mem.eql(u8, current, self.transcriber.lastName())) {
-            self.say("Another text is there. Both are kept.");
+            self.say(if (self.transcriber.is_replaced) "Take replaced. Its text is kept." else "Another text is there. Both are kept.");
             return true;
         }
-        self.loadText();
+        if (self.transcriber.is_replaced) {
+            // The length and the waveform are those of the one before.
+            const screen = self.screen;
+            self.open(current);
+            self.screen = screen;
+        } else self.loadText();
         const place = self.transcriber.textName();
         @memcpy(self.beside[0..place.len], place);
         self.beside_len = place.len;
-        self.transcription = .kept_both;
+        self.transcription = if (self.transcriber.is_replaced) .replaced else .kept_both;
         return true;
     }
 
@@ -409,7 +416,7 @@ pub const Recorder = struct {
         // Its text would be lost if the next work took its place.
         self.transcriber.stop();
         if (self.transcriber.unsaved) return self.sayUnsaved();
-        if (self.tellMoved() and self.transcription == .kept_both) return;
+        if (self.tellMoved() and (self.transcription == .kept_both or self.transcription == .replaced)) return;
         // The memory is an estimate, so a second T tries anyway.
         const insist = self.may_insist;
         self.may_insist = false;
@@ -729,6 +736,18 @@ pub const Recorder = struct {
         @memcpy(self.target[0..wanted.len], wanted);
         self.target_len = wanted.len;
         self.came_from = self.screen;
+        if ((self.transcriber.isBusyWith(wanted) or self.transcriber.hasUnsaved(wanted)) and self.transcriber.hasOtherSound()) {
+            // The work is on the one before, whose text must not go or get a name with this one.
+            self.transcriber.stop();
+            if (self.transcriber.unsaved) {
+                self.sayUnsaved();
+                return false;
+            }
+            self.showChange();
+            _ = self.tellMoved();
+            self.say("The recording has changed.");
+            return false;
+        }
         const shown = if (self.list.find(wanted)) |place| self.list.entries[place].sound else null;
         const seen = recordings.look(self.io, self.folder(), wanted) catch |err| {
             if (err == error.FileNotFound) self.showChange();
@@ -1097,6 +1116,7 @@ pub const Recorder = struct {
             .incomplete => .{ "The transcription was cut short.", "Part of the text is missing. Press T to try again." },
             .unreadable => .{ "The recording can't be read.", "Press T to try again." },
             .kept_both => .{ "Another text has this name.", ui.print("It stays as it is. The new one is in {s}.txt.", .{self.beside[0..self.beside_len]}) },
+            .replaced => .{ "This is another recording now.", ui.print("The text of the one before is in {s}.txt.", .{self.beside[0..self.beside_len]}) },
             .unsaved => .{ "The text isn't saved.", "Press T to try again." },
             .cancelled => .{ "The transcription is cancelled.", "Press T to start it again." },
         };
@@ -1995,6 +2015,31 @@ test "the text that Recorder writes meanwhile is no change, and a delete that fa
     try std.testing.expectEqual(Transcription.running, recorder.transcription);
     try waitForText(recorder);
     try std.testing.expectEqual(2, try expectWholeRecordings(recorder));
+    // The new one doesn't get the text, and shows its own length.
+    try std.testing.expectEqual(Transcription.replaced, recorder.transcription);
+    try std.testing.expect(std.mem.endsWith(u8, recorder.beside[0..recorder.beside_len], "-2"));
+    try std.testing.expectEqual(.none, recordings.textFileIn(io, recorder.folder(), recorder.name().?));
+    try std.testing.expectEqual(.transcript, recordings.textFileIn(io, recorder.folder(), recorder.beside[0..recorder.beside_len]));
+    try std.testing.expectEqual(null, recorder.version);
+    // T writes down the new one, and D while the work is on the one before ends that first.
+    tap(recorder, 't');
+    try std.testing.expectEqual(Transcription.running, recorder.transcription);
+    try directory.dir.copyFile("recordings/talk.wav", directory.dir, "recordings/new", io, .{});
+    try directory.dir.rename("recordings/new", directory.dir, try std.fmt.bufPrint(&file_name, "recordings/{s}.wav", .{recorder.name().?}), io);
+    tap(recorder, 'd');
+    try std.testing.expectEqual(null, recorder.asked);
+    try expectMessage(recorder, "The recording has changed.");
+    try std.testing.expectEqual(null, recorder.transcriber.name());
+    tap(recorder, 'd');
+    try std.testing.expectEqual(.delete, recorder.asked.?);
+    // Another recording is open when the work ends.
+    _ = press(recorder, .{ .named = .enter });
+    tap(recorder, 't');
+    try directory.dir.copyFile("recordings/talk.wav", directory.dir, "recordings/new", io, .{});
+    try directory.dir.rename("recordings/new", directory.dir, try std.fmt.bufPrint(&file_name, "recordings/{s}.wav", .{recorder.name().?}), io);
+    recorder.open("talk");
+    try waitForText(recorder);
+    try expectMessage(recorder, "Take replaced. Its text is kept.");
 }
 
 test "notes of the user beside a recording stay, before T and after it" {
