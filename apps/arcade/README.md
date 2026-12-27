@@ -20,9 +20,9 @@ This crate has what the games in Rust share. It is no app: Firework, Snake, Tank
 **One workspace.** `Cargo.toml` here names all four games. So Cargo compiles the shared code once, and everything it builds is in the folder `target` here.
 
 **Sound.** The [kit](../../docs/glossary.md#making-apps) gives sound only to apps in Zig, so this crate starts a player itself: `pacat` or else `aplay` on Linux, and `play` on macOS.
-It starts with the first sound and ends after 1.5 s of silence. `QUBIX_AUDIO_OUT=none` turns it off.
+It starts with the first sound and ends after 1.5 s of silence. `QUBIX_AUDIO_OUT=none` turns it off. A game calls `Sound::stop` before it quits. That ends the player at once, also one that hangs.
 
-**Files.** A game keeps a file such as `~/.config/qubix/snake.conf`, with a key and a value on each line. It is written under a temporary name and then renamed.
+**Files.** A game keeps a file such as `~/.config/qubix/snake.conf`, with a key and a value on each line. It is written under a temporary name and then renamed. A file that is there but can't be read is never replaced: `Store::save` returns false, and the game says `Not Saved`. A game tries a failed save again with the next score, and before it quits.
 
 ## Test
 

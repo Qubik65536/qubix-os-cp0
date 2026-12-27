@@ -14,7 +14,7 @@ There are six games on the page of games, and three demos. In all of them **Fn+H
 | Demos | Catalogue |
 | Seasonal, Only Around New Year | [Christmas Tree](#christmas-tree) and [Firework](#firework). [All Apps](../3-home-screen.md#all-apps) and Search have them all year. |
 
-If a game says `Not Saved`, your choice or your score lasts only until you leave: the disk may be full. If one of Snake, Tank Battle, Road
+If a game says `Not Saved`, your choice or your score lasts only until you leave: the disk may be full, or the file of the game can't be read. A file that can't be read stays as it is, so older scores in it aren't lost. If one of Snake, Tank Battle, Road
 Fighter, Christmas Tree and Firework is missing also in All Apps, your copy of Qubix OS was made without it.
 
 ## Trace

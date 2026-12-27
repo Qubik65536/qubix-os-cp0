@@ -45,7 +45,10 @@ impl App {
                 self.screen = screen;
                 Action::Stay
             }
-            Next::Quit => Action::Quit,
+            Next::Quit => {
+                self.shared.finish();
+                Action::Quit
+            }
         }
     }
 

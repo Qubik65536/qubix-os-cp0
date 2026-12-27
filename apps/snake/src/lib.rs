@@ -169,7 +169,8 @@ impl App {
     /// Keeps the score of the game as soon as it stops for any reason, so that no way out of it loses a best score.
     fn keep_best(&mut self) {
         let score = self.play.as_ref().map_or(0, |play| play.game.score());
-        if self.store.set_best(&self.choices.best_key(), score) {
+        // What couldn't be saved before is tried again too.
+        if self.store.set_best(&self.choices.best_key(), score) || self.is_unsaved {
             self.save();
         }
     }
@@ -260,7 +261,13 @@ impl App {
             return Action::Stay;
         }
         match self.screen {
-            Screen::Menu => return Action::Quit,
+            Screen::Menu => {
+                if self.is_unsaved {
+                    self.save();
+                }
+                self.sound.stop();
+                return Action::Quit;
+            }
             Screen::Play => self.pause(),
             Screen::Paused | Screen::Over => self.open_menu(),
         }
@@ -807,6 +814,22 @@ mod tests {
         app.focused(false);
         let store = Store::at(Some(path), "");
         assert_eq!((store.number("best-fast-walls-open"), store.number(FIRST_KEY)), (59, 10));
+    }
+
+    #[test]
+    fn a_best_score_that_could_not_be_saved_is_saved_on_the_way_out() {
+        let folder = std::env::temp_dir().join(format!("qubix-snake-later-{}", std::process::id()));
+        let path = folder.join("snake.conf");
+        let mut app = app_with(&path);
+        // A file stands where the folder has to be.
+        std::fs::write(&folder, "").unwrap();
+        app.store.set_best(FIRST_KEY, 40);
+        app.save();
+        assert!(app.is_unsaved);
+        std::fs::remove_file(&folder).unwrap();
+        assert!(press(&mut app, Key::named(key::ESC)));
+        assert_eq!(Store::at(Some(path), "").number(FIRST_KEY), 40);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

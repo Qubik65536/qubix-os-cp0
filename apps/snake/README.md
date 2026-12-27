@@ -58,7 +58,7 @@ speed normal
 - **`field`** is `open`, `pillars` or `rooms`.
 - **`best-`** with these three words is the best score of that mode. There can be 18 of them.
 
-A value that the game does not understand counts as missing. If the file cannot be written, the game says `Not Saved`.
+A value that the game does not understand counts as missing. If the file cannot be read or written, the game says `Not Saved`. A file that cannot be read stays as it is.
 
 ## Run and Test
 

@@ -87,7 +87,7 @@ sound off
 - **`palette`** is `festival`, `dusk`, `gold`, `ice`, `rose`, `mint` or `theme`.
 - **`show`** is `calm`, `gentle`, `lively`, `festive` or `wild`.
 
-A pause and the place of the boat are not saved. A line that the app does not understand is skipped. If the file cannot be written, the notice about the change says `Not Saved`.
+A pause and the place of the boat are not saved. A line that the app does not understand is skipped. If the file cannot be read or written, the notice about the change says `Not Saved`. A file that cannot be read stays as it is.
 
 ## Run and Test
 

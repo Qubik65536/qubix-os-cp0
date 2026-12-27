@@ -1,5 +1,6 @@
 //! The small file in which a game keeps its choices and best scores, such as ~/.config/qubix/snake.conf. It has lines
-//! with a key and a value. A line that nobody understands stays out, so a broken file never stops a game.
+//! with a key and a value. A line that nobody understands stays out, so a broken file never stops a game. A file that
+//! can't be read stays as it is, as it may hold scores that nobody could bring back.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -15,6 +16,20 @@ pub struct Store {
     /// The first line, which says what the file is.
     about: &'static str,
     values: BTreeMap<String, String>,
+    /// There is a file, but it couldn't be read. Nothing may replace it.
+    is_locked: bool,
+}
+
+/// Makes an empty file beside another one, under a name that nothing has yet.
+fn create_beside(path: &Path) -> io::Result<(PathBuf, File)> {
+    for number in 0..100 {
+        let new = path.with_extension(format!("{}-{number}.tmp", std::process::id()));
+        match File::create_new(&new) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            created => return created.map(|file| (new, file)),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
 }
 
 /// Writes a file in one step, so that a failure leaves the one from before.
@@ -22,11 +37,9 @@ fn replace(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    // Two copies of the game must not write into one temporary file.
-    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    let written = File::create(&temporary)
-        .and_then(|mut file| file.write_all(text.as_bytes()).and_then(|()| file.sync_all()))
-        .and_then(|()| fs::rename(&temporary, path));
+    let (temporary, mut file) = create_beside(path)?;
+    let written =
+        file.write_all(text.as_bytes()).and_then(|()| file.sync_all()).and_then(|()| fs::rename(&temporary, path));
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
     }
@@ -41,7 +54,15 @@ impl Store {
 
     /// As `load`, from any path. Without one it keeps nothing, for a test.
     pub fn at(path: Option<PathBuf>, about: &'static str) -> Store {
-        let text = path.as_deref().and_then(|path| fs::read_to_string(path).ok()).unwrap_or_default();
+        let read = match path.as_deref().map(fs::read) {
+            None => Ok(Vec::new()),
+            // The first start.
+            Some(Err(error)) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            Some(read) => read,
+        };
+        let is_locked = !read.as_ref().is_ok_and(|bytes| std::str::from_utf8(bytes).is_ok());
+        // What can still be read of a broken file is shown.
+        let text = String::from_utf8_lossy(&read.unwrap_or_default()).into_owned();
         let lines = text.lines().map(str::trim).filter(|line| !line.starts_with('#'));
         let values = lines
             .filter_map(|line| line.split_once(|c: char| c.is_whitespace() || c == '='))
@@ -49,7 +70,7 @@ impl Store {
                 (key.to_string(), value.trim_matches(|c: char| c.is_whitespace() || c == '=').to_string())
             })
             .collect();
-        Store { path, about, values }
+        Store { path, about, values, is_locked }
     }
 
     pub fn text(&self, key: &str) -> Option<&str> {
@@ -88,8 +109,12 @@ impl Store {
         is_best
     }
 
-    /// Writes the file. False when that failed, so that the game can say `Not Saved`.
+    /// Writes the file. False when that failed, so that the game can say `Not Saved` and try again later. A file that
+    /// couldn't be read is never replaced.
     pub fn save(&self) -> bool {
+        if self.is_locked {
+            return false;
+        }
         let Some(path) = &self.path else { return true };
         let lines: String = self.values.iter().map(|(key, value)| format!("{key} {value}\n")).collect();
         replace(path, &format!("# {}\n{lines}", self.about)).is_ok()
@@ -118,6 +143,39 @@ mod tests {
         let broken = Store::at(Some(path), "The game.");
         assert_eq!((broken.number("best"), broken.switch("sound", true)), (12, true));
         assert_eq!(fs::read_dir(folder.join("deep")).unwrap().count(), 1, "a temporary file is left");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_temporary_file_of_someone_else_stays() {
+        let folder = std::env::temp_dir().join(format!("qubix-arcade-beside-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let other = folder.join(format!("game.{}-0.tmp", std::process::id()));
+        fs::write(&other, "mine").unwrap();
+        assert!(Store::at(Some(folder.join("game.conf")), "The game.").save());
+        assert_eq!(fs::read_to_string(other).unwrap(), "mine");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_stays_as_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = std::env::temp_dir().join(format!("qubix-arcade-kept-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("game.conf");
+        // One byte of the comment is no UTF-8.
+        for (bytes, mode) in [(&b"# Caf\xE9\nbest 12345\n"[..], 0o600), (b"best 12345\n", 0o200)] {
+            fs::write(&path, bytes).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            let mut store = Store::at(Some(path.clone()), "The game.");
+            store.set_switch("sound", false);
+            assert!(!store.save() && !store.save());
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            fs::remove_file(&path).unwrap();
+        }
         fs::remove_dir_all(folder).unwrap();
     }
 

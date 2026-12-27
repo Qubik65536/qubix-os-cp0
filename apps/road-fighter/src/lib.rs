@@ -157,7 +157,8 @@ impl App {
     /// Keeps the score if it is the best one, at the end and when the race is left.
     fn keep_score(&mut self) {
         self.is_new_best = self.store.set_best(self.race.level.best_key, self.race.score);
-        if self.is_new_best {
+        // What couldn't be saved before is tried again too.
+        if self.is_new_best || !self.is_saved {
             self.save();
         }
     }
@@ -210,7 +211,13 @@ impl App {
     fn escape(&mut self) -> Action {
         match self.page {
             _ if self.has_card => self.has_card = false,
-            Page::Start => return Action::Quit,
+            Page::Start => {
+                if !self.is_saved {
+                    self.save();
+                }
+                self.sound.stop();
+                return Action::Quit;
+            }
             Page::Race => self.pause(),
             Page::Paused => {
                 self.keep_score();

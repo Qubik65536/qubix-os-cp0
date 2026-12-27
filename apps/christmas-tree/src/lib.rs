@@ -130,6 +130,10 @@ struct App {
     settings: Settings,
     /// Where the settings are saved; None in tests.
     store: Option<PathBuf>,
+    /// The file is there and can't be read, so it stays as it is.
+    is_locked: bool,
+    /// The last change isn't in the file.
+    is_lost: bool,
     /// Space stops the spin for the moment; it isn't saved.
     paused: bool,
     /// The keys card that Fn+H opens.
@@ -153,6 +157,8 @@ impl App {
             time: 0.0,
             settings,
             store,
+            is_locked: false,
+            is_lost: false,
             paused: false,
             card: false,
             notice: Notice::Hints,
@@ -163,8 +169,18 @@ impl App {
     /// The app as the user left it, from the settings file.
     fn load() -> App {
         let store = settings::path(|name| std::env::var(name).ok());
-        let settings = store.as_deref().map(settings::load).unwrap_or_default();
-        App::new(settings, store)
+        App::from_file(store)
+    }
+
+    fn from_file(store: Option<PathBuf>) -> App {
+        let read = store.as_deref().map_or(Ok(Settings::default()), settings::load);
+        let is_locked = read.is_err();
+        App { is_locked, ..App::new(read.unwrap_or_default(), store) }
+    }
+
+    fn save(&mut self) {
+        let store = self.store.as_ref();
+        self.is_lost = self.is_locked || store.is_some_and(|store| settings::save(store, &self.settings).is_err());
     }
 
     fn show(&mut self, notice: Notice, seconds: f32) {
@@ -193,8 +209,8 @@ impl App {
     /// Keeps a changed setting, and says what changed. With a file that can't be written the
     /// choice is forgotten next time, so the notice says that too.
     fn changed(&mut self, what: &'static str, value: String) {
-        let is_lost = self.store.as_ref().is_some_and(|store| settings::save(store, &self.settings).is_err());
-        let value = if is_lost { format!("{value}, Not Saved") } else { value };
+        self.save();
+        let value = if self.is_lost { format!("{value}, Not Saved") } else { value };
         self.show(Notice::Changed(what, value), NOTICE_SECONDS);
     }
 
@@ -359,6 +375,10 @@ impl Default for App {
 impl Render for App {
     fn handle_key(&mut self, key: &Key) -> Action {
         if App::handle_key(self, key) {
+            // The last chance for what couldn't be saved.
+            if self.is_lost {
+                self.save();
+            }
             Action::Quit
         } else {
             Action::Stay
@@ -474,10 +494,28 @@ mod tests {
         let mut app = App::new(Settings::default(), Some(file.clone()));
         press(&mut app, Key::typed('3'));
         press(&mut app, Key::named(key::SPACE)); // a pause is for now only
-        let saved = settings::load(&file);
+        let saved = settings::load(&file).unwrap();
         let _ = std::fs::remove_file(&file);
         assert_eq!(saved.palette, 2);
         assert_eq!(saved, app.settings);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_stays_as_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let file = std::env::temp_dir().join(format!("christmas-tree-kept-{}.conf", std::process::id()));
+        for (bytes, mode) in [(&b"# Caf\xE9\npalette gold\n"[..], 0o600), (b"palette gold\n", 0o200)] {
+            std::fs::write(&file, bytes).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+            let mut app = App::from_file(Some(file.clone()));
+            press(&mut app, Key::typed('2'));
+            assert_eq!(app.notice, Notice::Changed("Colour", format!("Lavender 2/{}, Not Saved", palette::COUNT)));
+            assert!(matches!(qubix::Render::handle_key(&mut app, &Key::named(key::ESC)), qubix::Action::Quit));
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), bytes);
+            std::fs::remove_file(&file).unwrap();
+        }
     }
 
     #[test]

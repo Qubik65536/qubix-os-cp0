@@ -74,16 +74,25 @@ impl Shared {
     /// Keeps a score if it is the best on its map. True when it is.
     pub fn keep_score(&mut self, map: u8, score: u32) -> bool {
         let is_best = self.store.set_best(&best_key(map), score);
-        if is_best {
+        // What couldn't be saved before is tried again too.
+        if is_best || self.is_unsaved {
             self.save();
         }
         is_best
+    }
+
+    /// Before the game ends.
+    pub fn finish(&mut self) {
+        if self.is_unsaved {
+            self.save();
+        }
+        self.sound.stop();
     }
 }
 
 #[cfg(test)]
 pub mod tests {
-    use super::Shared;
+    use super::{best_key, Shared};
     use arcade::{Sound, Store};
     use std::fs;
 
@@ -109,6 +118,21 @@ pub mod tests {
         fs::write(&path, "map nowhere\nbest-river many\nsound\n").unwrap();
         let broken = load();
         assert_eq!((broken.map, broken.best(1), broken.sound_label()), (0, 0, "Sound On"));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_is_tried_again() {
+        let folder = std::env::temp_dir().join(format!("qubix-tank-battle-later-{}", std::process::id()));
+        let path = folder.join("tank-battle.conf");
+        let mut shared = Shared::new(Store::at(Some(path.clone()), ""), Sound::silent());
+        // A file stands where the folder has to be.
+        fs::write(&folder, "").unwrap();
+        assert!(shared.keep_score(4, 700) && shared.is_unsaved);
+        fs::remove_file(&folder).unwrap();
+        // The same score is no new best one.
+        assert!(!shared.keep_score(4, 700) && !shared.is_unsaved);
+        assert_eq!(Store::at(Some(path), "").number(&best_key(4)), 700);
         fs::remove_dir_all(folder).unwrap();
     }
 

@@ -125,9 +125,13 @@ pub fn path(variable: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     Some(Path::new(&home).join(".config/qubix/christmas-tree.conf"))
 }
 
-/// The settings in the file, or the defaults when there is none or it can't be read.
-pub fn load(path: &Path) -> Settings {
-    fs::read_to_string(path).map(|text| Settings::parse(&text)).unwrap_or_default()
+/// The settings in the file, or the defaults when there is none. An error says that there is one that can't be read, and
+/// then nothing may replace it.
+pub fn load(path: &Path) -> io::Result<Settings> {
+    match fs::read_to_string(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Settings::default()),
+        read => read.map(|text| Settings::parse(&text)),
+    }
 }
 
 /// Makes an empty file beside another one, under a name that nothing has yet.
@@ -167,9 +171,9 @@ mod tests {
         let file = folder.join(".config/qubix/christmas-tree.conf");
         let chosen = Settings { palette: 6, spin: -1.3, cloud: 1.75, snow: 2, lights: false };
         save(&file, &chosen).unwrap();
-        assert_eq!(load(&file), chosen);
+        assert_eq!(load(&file).unwrap(), chosen);
         let _ = std::fs::remove_dir_all(&folder);
-        assert_eq!(load(&file), Settings::default()); // no file: the defaults
+        assert_eq!(load(&file).unwrap(), Settings::default()); // no file: the defaults
     }
 
     #[test]
@@ -185,7 +189,7 @@ mod tests {
         let chosen = Settings { palette: 6, ..Settings::default() };
         save(&file, &chosen).unwrap();
         let kept = others.iter().all(|other| std::fs::read_to_string(other).is_ok_and(|text| text == "mine"));
-        let saved = load(&file);
+        let saved = load(&file).unwrap();
         let count = std::fs::read_dir(&folder).unwrap().count();
         let _ = std::fs::remove_dir_all(&folder);
         assert!(kept);

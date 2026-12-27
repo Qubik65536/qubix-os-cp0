@@ -471,6 +471,11 @@ impl Default for App {
 impl Render for App {
     fn handle_key(&mut self, key: &Key) -> Action {
         if App::handle_key(self, key) {
+            // The last chance for what couldn't be saved.
+            if self.is_lost {
+                self.settings.save(&mut self.store);
+            }
+            self.sound.stop();
             Action::Quit
         } else {
             Action::Stay
