@@ -190,6 +190,8 @@ The rules were read in the official texts on Dec 23, 2026. The app sends nothing
 **After a start of the device** the region has to be confirmed. Until then the radio listens with that of last time, and sends no text, no speech and no
 acknowledgement. **L** in Region chooses exactly that at any time (`Link.listenIn`). A cap can only be changed while the device is off, and a device that was off may be in another country. Quitting the app doesn't ask again.
 
+The permission is a line of the settings file with the start of the system and the region that was confirmed (`Saved.regionSince`). It counts only when the file has exactly one line for the region and one for the permission, both can be read, and both name the same region. So a file that was changed, merged with another one or cut off only listens, and the user confirms again. That also holds for a file from before the permission had a region. The channels and the name stay. A game that sends through Messages asks for the same permission.
+
 **These are calculations, not measurements.** They hold only with the antenna that comes with the cap for that frequency. We measured no radio. The LoRa cap has certificates, but [they don't cover what Messages sends](#what-the-certificates-cover).
 
 | Region | Antenna of the LoRa Cap | Antenna of the CC1101 Cap |
@@ -495,7 +497,7 @@ read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped
 
 | Path or Variable | What It Is |
 | --- | --- |
-| `~/.config/qubix/messages.conf` | It has the region, the start of the system in which it was confirmed, your name, the channel in use, and the name and key of each private channel. Only the user can read it. The passwords aren't kept, and neither are texts and drafts. |
+| `~/.config/qubix/messages.conf` | It has the region, [the permission to send](#regions), your name, the channel in use, and the name and key of each private channel. Only the user can read it. The passwords aren't kept, and neither are texts and drafts. |
 | `~/.config/qubix/messages-simulated.conf` | It is the same for the simulation, so that nothing that was tried there counts for a real radio. |
 | `~/.local/state/qubix/messages-airtime-lora`, `messages-airtime-sub-ghz` | They have the airtime of the last hour, for each radio. The installed Qubix OS and a test copy share them, so they are always in the user's own home, whatever `QUBIX_HOME` and `XDG_STATE_HOME` say. Each user of the device has files of their own. A simulated radio has none. The minutes are those since the system started, so a new date doesn't matter. After a restart everything before counts as sent at the start. A file that has anything else than what Messages writes there is damaged, and counts as a full hour. No release had these files in another place, so nothing is moved from there. |
 | `~/.local/state/qubix/cap` | It has the cap that was found last, for the lock screen. Messages writes it when it opens the radio, also with `--check`, and shares it like the files before. [Where Files Go](../../docs/2-making-apps/06-qubix-command.md#where-files-go) says what is in it. |

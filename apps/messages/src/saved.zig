@@ -2,7 +2,7 @@
 //! a small file with the keys of the channels, so only the user can read it. The passwords aren't kept.
 //!
 //!     region north-america
-//!     confirmed 2f1c7a3e-...       the start of the system in which the user said so
+//!     confirmed 2f1c7a3e-... north-america    the start of the system in which the user said so, and the region
 //!     name Ada
 //!     channel 1f8b...64 digits... Friends
 //!     use 3405691582
@@ -18,13 +18,18 @@ const public = @import("public.zig");
 
 const digits = 2 * @sizeOf(channels.Key);
 const max_file_size = 256 + links.max_channels * (16 + digits + channels.max_name);
+/// The lines that together let a real radio send.
+const permission_keys = [_][]const u8{ "region", "confirmed" };
 const header = "# Messages keeps its channels here. Who has a key can read the channel, so show it to nobody.\n";
+
+/// That the user has chosen or confirmed a region. It holds only for the start of the system in which they did: a cap can only
+/// be changed while the device is off, and a device that was off may be somewhere else. And it holds only for the region that it
+/// names, so that another one that gets into the settings doesn't inherit it.
+const Confirmation = struct { start: Start, region: airtime.Region };
 
 pub const Saved = struct {
     region: ?airtime.Region = null,
-    /// In which start of the system the user chose or confirmed it. A cap can only be changed while the device is off, and
-    /// a device that was off may be somewhere else.
-    confirmed: ?Start = null,
+    confirmed: ?Confirmation = null,
     /// What others see in front of a text. Empty for no name.
     name: kit.Text(public.max_name) = .{},
     /// The user has set the name, or cleared it. Until then it is that of the user on this device.
@@ -34,10 +39,17 @@ pub const Saved = struct {
     /// The channel in use.
     current: channels.Id = channels.open_id,
 
+    /// Takes a region, and the start of the system in which the user confirms it. Without one a radio may only listen there.
+    pub fn choose(self: *Saved, region: airtime.Region, start: ?Start) void {
+        self.region = region;
+        self.confirmed = if (start) |known| .{ .start = known, .region = region } else null;
+    }
+
     /// The region that a real radio may send with: not before the user has confirmed it since the system started.
     pub fn regionSince(self: *const Saved, start: ?Start) ?airtime.Region {
         const confirmed = self.confirmed orelse return null;
-        return if (std.mem.eql(u8, &confirmed, &(start orelse return null))) self.region else null;
+        if (self.region != confirmed.region) return null;
+        return if (std.mem.eql(u8, &confirmed.start, &(start orelse return null))) confirmed.region else null;
     }
 
     pub fn chooseName(self: *Saved, name: []const u8) void {
@@ -95,8 +107,9 @@ pub const Saved = struct {
         if (std.mem.eql(u8, line[0..space], "region")) {
             self.region = airtime.Region.parse(value) orelse return null;
         } else if (std.mem.eql(u8, line[0..space], "confirmed")) {
-            if (value.len != @sizeOf(Start)) return null;
-            self.confirmed = value[0..@sizeOf(Start)].*;
+            if (value.len < @sizeOf(Start) + 2 or value[@sizeOf(Start)] != ' ') return null;
+            const region = airtime.Region.parse(value[@sizeOf(Start) + 1 ..]) orelse return null;
+            self.confirmed = .{ .start = value[0..@sizeOf(Start)].*, .region = region };
         } else if (std.mem.eql(u8, line[0..space], "name")) {
             if (value.len > 0 and !public.isName(value)) return null;
             self.chooseName(value);
@@ -111,11 +124,24 @@ pub const Saved = struct {
         }
     }
 
-    /// Lines that say nothing are left out, so a damaged file loses no more than them.
+    /// Lines that say nothing are left out, so a damaged file loses no more than them. But the permission to send is lost as
+    /// soon as anything in the file is against it: a region that nobody confirmed may be against the law where the user is.
     pub fn parse(text: []const u8) Saved {
         var saved: Saved = .{};
+        var counts: [permission_keys.len]usize = @splat(0);
         var lines = std.mem.tokenizeAny(u8, text, "\r\n");
-        while (lines.next()) |line| if (line[0] != '#') saved.take(line) orelse {};
+        while (lines.next()) |line| {
+            for (permission_keys, &counts) |key, *count| {
+                if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " \t"), key)) count.* += 1;
+            }
+            if (line[0] != '#') saved.take(line) orelse {};
+        }
+        // Two lines of a kind are from two files, whether they agree or not. Without its end the last line may have said more.
+        const is_whole = text.len > 0 and std.mem.indexOfScalar(u8, "\r\n", text[text.len - 1]) != null;
+        if (!is_whole or !std.mem.allEqual(usize, &counts, 1)) saved.confirmed = null;
+        if (saved.confirmed) |confirmed| if (saved.region != confirmed.region) {
+            saved.confirmed = null;
+        };
         if (saved.find(saved.current) == null) saved.current = channels.open_id;
         return saved;
     }
@@ -123,7 +149,7 @@ pub const Saved = struct {
     fn write(self: *const Saved, out: *std.Io.Writer) !void {
         try out.writeAll(header);
         if (self.region) |region| try out.print("region {s}\n", .{region.key()});
-        if (self.confirmed) |*start| try out.print("confirmed {s}\n", .{start});
+        if (self.confirmed) |*confirmed| try out.print("confirmed {s} {s}\n", .{ &confirmed.start, confirmed.region.key() });
         if (self.has_chosen_name) try out.print("name {s}\n", .{self.name.get()});
         for (self.list()) |*joined| try out.print("channel {x} {s}\n", .{ &joined.key, joined.name.get() });
         if (self.current != channels.open_id) try out.print("use {d}\n", .{self.current});
@@ -238,7 +264,10 @@ test "region, name and channels come back from the file, which only the user can
     defer std.testing.allocator.free(path);
     var file: File = .{ .io = io, .path = path };
     try std.testing.expectEqual(0, file.load().count);
-    var saved: Saved = .{ .region = .europe, .confirmed = @splat('a'), .name = .init("Ada 2"), .has_chosen_name = true };
+    var saved: Saved = .{};
+    // The longest name of a region, and of a user.
+    saved.choose(.north_america_amateur, @splat('a'));
+    saved.chooseName("W1ABC Ada2");
     for (0..links.max_channels) |index| try std.testing.expect(saved.add(example("16 bytes of name", @intCast(index + 1))));
     try std.testing.expect(!saved.add(example("One Too Many", 99)));
     try std.testing.expect(saved.add(saved.joined[3]));
@@ -249,12 +278,12 @@ test "region, name and channels come back from the file, which only the user can
         try std.testing.expectEqual(0o600, stat.permissions.toMode() & 0o777);
     }
     const loaded = file.load();
-    try std.testing.expectEqual(.europe, loaded.region.?);
-    try std.testing.expectEqual(.europe, loaded.regionSince(@splat('a')).?);
+    try std.testing.expectEqual(.north_america_amateur, loaded.region.?);
+    try std.testing.expectEqual(.north_america_amateur, loaded.regionSince(@splat('a')).?);
     // The device was off, or nobody knows.
     try std.testing.expectEqual(null, loaded.regionSince(@splat('b')));
     try std.testing.expectEqual(null, loaded.regionSince(null));
-    try std.testing.expectEqualStrings("Ada 2", loaded.name.get());
+    try std.testing.expectEqualStrings("W1ABC Ada2", loaded.name.get());
     try std.testing.expectEqual(saved.current, loaded.current);
     try std.testing.expectEqual(saved.count, loaded.count);
     for (saved.list(), loaded.list()) |*one, *other| {
@@ -273,7 +302,8 @@ test "the permission can be taken out of a file, which keeps the rest" {
     defer std.testing.allocator.free(path);
     var file: File = .{ .io = io, .path = path };
     try file.withdraw();
-    var saved: Saved = .{ .region = .europe, .confirmed = @splat('a') };
+    var saved: Saved = .{};
+    saved.choose(.europe, @splat('a'));
     _ = saved.add(example("confirmed x", 1));
     try file.save(&saved);
     try file.withdraw();
@@ -365,10 +395,10 @@ test "a permission is withdrawn however the lines end" {
     // Without a file there is none.
     try file.withdraw();
     const start: Start = @splat('b');
-    const line = "confirmed " ++ start;
+    const line = "confirmed " ++ start ++ " europe";
     for ([_][]const u8{ "\n", "\r", "\r\n", "\n\n", "\r\r" }) |end| {
         var buffer: [256]u8 = undefined;
-        const text = try std.fmt.bufPrint(&buffer, "# A note.{s}region europe{s}{s}{s}{s}{s}name Ada", .{ end, end, line, end, line, end });
+        const text = try std.fmt.bufPrint(&buffer, "# A note.{s}region europe{s}{s}{s}name Ada{s}", .{ end, end, line, end, end });
         try directory.dir.writeFile(io, .{ .sub_path = "messages.conf", .data = text });
         try std.testing.expectEqual(.europe, file.load().regionSince(start).?);
         try file.withdraw();
@@ -376,5 +406,52 @@ test "a permission is withdrawn however the lines end" {
         try std.testing.expectEqual(null, kept.confirmed);
         try std.testing.expectEqual(.europe, kept.region.?);
         try std.testing.expectEqualStrings("Ada", kept.name.get());
+    }
+}
+
+test "a permission counts only when nothing in the file is against it, and the rest of the file stays" {
+    const start: Start = @splat('b');
+    const said = "confirmed " ++ start;
+    const other = "confirmed " ++ @as(Start, @splat('c'));
+    for ([_]struct { []const u8, ?airtime.Region, ?airtime.Region }{
+        .{ "region europe\n" ++ said ++ " europe\n", .europe, .europe },
+        .{ said ++ " europe\r\nregion europe\r\n", .europe, .europe },
+        // It is for another region, or for none, as in a file from an earlier version.
+        .{ "region australia\n" ++ said ++ " europe\n", .australia, null },
+        .{ "region australia\n" ++ said ++ "\n", .australia, null },
+        .{ said ++ " europe\n", null, null },
+        // Two files were merged, whichever came first.
+        .{ "region europe\n" ++ said ++ " europe\nregion australia\n", .australia, null },
+        .{ "region australia\nregion europe\n" ++ said ++ " europe\n", .europe, null },
+        .{ "region europe\n" ++ other ++ " europe\n" ++ said ++ " europe\n", .europe, null },
+        .{ "region europe\n" ++ said ++ " europe\n" ++ said ++ " australia\n", .europe, null },
+        .{ "region europe\n" ++ said ++ " europe\nregion europe\n" ++ said ++ " europe\n", .europe, null },
+        // A second line can't be read, so it may have said something else.
+        .{ "region europe\n" ++ said ++ " europe\nregion austr\n", .europe, null },
+        .{ "region europe\n" ++ said ++ " europe\nregion\n", .europe, null },
+        .{ "region europe\n" ++ said ++ " europe\n region australia\n", .europe, null },
+        .{ "region europe\n" ++ said ++ " europe\nconfirmed\n", .europe, null },
+        // A line was cut off. Some regions begin with the name of another one.
+        .{ "region europe\n" ++ said ++ " europ\n", .europe, null },
+        .{ "region europe\n" ++ said ++ " \n", .europe, null },
+        .{ "region europe\nconfirmed bbbb europe\n", .europe, null },
+        .{ "region north-america\n" ++ said ++ " north-america", .north_america, null },
+        .{ "region north-america\n" ++ said ++ " north-america-amateur\n", .north_america, null },
+        // The user took it back.
+        .{ "region europe\n#" ++ said[1..] ++ " europe\n", .europe, null },
+    }) |case| {
+        const lines, const region, const permitted = case;
+        errdefer std.debug.print("{s}\n", .{lines});
+        var buffer: [600]u8 = undefined;
+        const saved: Saved = .parse(try std.fmt.bufPrint(&buffer, "name Ada\nchannel {x} Friends\n{s}", .{ &example("", 1).key, lines }));
+        try std.testing.expectEqual(region, saved.region);
+        try std.testing.expectEqual(permitted, saved.regionSince(start));
+        try std.testing.expectEqual(null, saved.regionSince(@splat('d')));
+        try std.testing.expectEqualStrings("Ada", saved.name.get());
+        try std.testing.expectEqualStrings("Friends", saved.list()[0].name.get());
+        // Saving something else doesn't bring it back.
+        var out: std.Io.Writer = .fixed(&buffer);
+        try saved.write(&out);
+        try std.testing.expectEqual(permitted, Saved.parse(out.buffered()).regionSince(start));
     }
 }

@@ -567,9 +567,8 @@ pub const Messages = struct {
         if (self.link) |*link| link.setRegion(chosen) catch return self.say(radio_failed, .{});
         if (self.peer) |peer| peer.link.setRegion(chosen) catch {};
         self.checkTurn();
-        self.saved.region = chosen;
         // Without a radio it is a preference. One that is there later asks, before it answers anyone.
-        self.saved.confirmed = if (self.link != null) self.start else null;
+        self.saved.choose(chosen, if (self.link != null) self.start else null);
         const is_kept = self.leaveRegion() or self.isPermitted(chosen);
         // The region of before would count again when the app opens, if it was confirmed since the device started. An older
         // confirmation doesn't count any more, so the app asks then as it does without one.
@@ -591,8 +590,7 @@ pub const Messages = struct {
         // The simulated peer is where the user is, and goes on sending there.
         if (self.peer) |peer| peer.link.setRegion(chosen) catch {};
         self.checkTurn();
-        self.saved.region = chosen;
-        self.saved.confirmed = null;
+        self.saved.choose(chosen, null);
         // The user has just said something else.
         self.asked_region = null;
         self.chose_to_listen = true;
@@ -1887,7 +1885,7 @@ test "after a start of the device it only listens until the user confirms the re
     const app = &test_apps[0];
     const other = &test_apps[1];
     app.start = @splat('b');
-    app.saved.confirmed = @splat('a');
+    app.saved.choose(.europe, @splat('a'));
     unconfirm(app, .europe);
     // A text comes before the first key: it shows, and no answer goes out.
     typeText(other, "Hello");
@@ -1986,8 +1984,7 @@ test "L withdraws the permission also when the radio fails, and the text that wa
     setUpPair(.{ .busy_percent = 100 }, 0x4e66);
     const app = &test_apps[0];
     app.start = @splat('b');
-    app.saved.region = .europe;
-    app.saved.confirmed = app.start;
+    app.saved.choose(.europe, app.start);
     typeText(app, "Late");
     _ = press(app, .{ .named = .enter });
     runPair(1500);

@@ -687,8 +687,7 @@ test "a real radio sends only where the user has confirmed to be, whatever the e
     const today: ledger.Start = @splat('b');
     try std.testing.expectEqual(Regions{ .listens_in = .default, .sends_in = null }, try regionsFor(&environment, &kept, today, false));
     try std.testing.expectEqual(Regions{ .listens_in = .default, .sends_in = .default }, try regionsFor(&environment, &kept, today, true));
-    kept.region = .europe;
-    kept.confirmed = today;
+    kept.choose(.europe, today);
     try std.testing.expectEqual(Regions{ .listens_in = .europe, .sends_in = .europe }, try regionsFor(&environment, &kept, today, false));
     // The variable was exported in a start file, and is there after every start of the device.
     try environment.put("QUBIX_LORA_REGION", "australia");
@@ -696,9 +695,70 @@ test "a real radio sends only where the user has confirmed to be, whatever the e
         try std.testing.expectEqual(Regions{ .listens_in = .australia, .sends_in = null }, try regionsFor(&environment, &kept, start, false));
     }
     kept.region = .australia;
+    try std.testing.expectEqual(null, (try regionsFor(&environment, &kept, today, false)).sends_in);
+    kept.choose(.australia, today);
     try std.testing.expectEqual(.australia, (try regionsFor(&environment, &kept, today, false)).sends_in.?);
     try std.testing.expectEqual(null, (try regionsFor(&environment, &kept, @splat('c'), false)).sends_in);
     try std.testing.expectEqual(null, (try regionsFor(&environment, &kept, null, false)).sends_in);
+}
+
+var test_air: sim.Air = .{};
+var test_radios: [2]sim.Sim = undefined;
+var test_links: [2]links.Link = undefined;
+
+test "a region that gets into the settings beside a permission for another one sends nothing, over both radios and for a game" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    const today: ledger.Start = @splat('b');
+    const said = "confirmed " ++ today;
+    for (std.enums.values(airtime.Kind)) |kind| for ([_]struct { []const u8, bool }{
+        // The user confirmed it on the screen.
+        .{ "region australia\n" ++ said ++ " australia\n", true },
+        // Two files were merged.
+        .{ "region europe\n" ++ said ++ " europe\nregion australia\n", false },
+        // Only the region was changed.
+        .{ "region australia\n" ++ said ++ " europe\n", false },
+        // The file is from before the permission had a region.
+        .{ "region australia\n" ++ said ++ "\n", false },
+        // The device has started again since.
+        .{ "region australia\nconfirmed " ++ @as(ledger.Start, @splat('a')) ++ " australia\n", false },
+    }) |case| {
+        const text, const may_send = case;
+        errdefer std.debug.print("{t}: {s}\n", .{ kind, text });
+        var buffer: [400]u8 = undefined;
+        const kept: saved.Saved = .parse(try std.fmt.bufPrint(&buffer, "{s}channel {x} Friends\n", .{ text, &@as(@import("channel.zig").Key, @splat(7)) }));
+        const regions = try regionsFor(&environment, &kept, today, false);
+        try std.testing.expectEqual(Regions{ .listens_in = .australia, .sends_in = if (may_send) .australia else null }, regions);
+        const id = kept.list()[0].id();
+        test_air = .{};
+        test_radios = sim.pair(&test_air, .{}, 9);
+        for (&test_links, &test_radios, 1..) |*link, *radio, number| {
+            link.* = .init(.{ .simulated = radio }, @intCast(number), .{ .kind = kind, .region = if (number == 1) .australia else regions.sends_in, .listens_in = regions.listens_in, .seed = number }, 0);
+            link.join(kept.list());
+            link.current = id;
+            link.update(0);
+        }
+        const link = &test_links[1];
+        // It hears a text, and doesn't answer by itself.
+        const sequence = try test_links[0].sendText(id, "Hello", 0);
+        var now: u64 = 0;
+        while (now < 12_000) : (now += 10) for (&test_links) |*each| each.update(now);
+        try std.testing.expectEqualStrings("Hello", link.nextEvent().?.received.text());
+        var was_answered = false;
+        while (test_links[0].nextEvent()) |event| switch (event) {
+            .delivered => |delivered| was_answered = delivered == sequence,
+            else => {},
+        };
+        try std.testing.expectEqual(may_send, was_answered);
+        try std.testing.expectEqual(may_send, link.budget.used(now) > 0);
+        if (may_send) continue;
+        try std.testing.expectError(error.NoRegion, link.sendText(id, "Hi", now));
+        try std.testing.expectError(error.NoRegion, link.sendVoice(id, &.{ .session = 1, .sequence = 0, .speech = null }, now));
+        var game: relays.Relay = .init(link, kept.list()[0]);
+        try std.testing.expectEqualStrings("region", game.send("AAEC", now).?);
+        while (now < 14_000) : (now += 10) link.update(now);
+        try std.testing.expectEqual(0, link.budget.used(now));
+    };
 }
 
 test "nothing that a simulation saves is read by a real radio" {
