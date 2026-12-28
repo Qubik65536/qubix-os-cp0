@@ -164,6 +164,9 @@ to. Home shows no app behind a link.
 `apps` doesn't list it either, but says that it is damaged and why. Install it again to repair it, or uninstall it. If a version from before an interrupted
 install still waits, it stays until the new one is complete, and `uninstall` brings it back.
 
+**A full Home.** Home shows up to 96 installed apps. `install` and `run` then refuse another one, before the build. A new version of an app that is there
+still goes in, and `uninstall` always works. A damaged app doesn't count, and neither does one with a name of Qubix OS.
+
 **On the device,** add `--device`. Qubix OS must be there already: see
 [Install Qubix OS](../1-using-qubix-os/1-install.md). This sends only your app, and stops neither Qubix OS nor
 the app that you have open there.
@@ -477,6 +480,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `The last change of … was interrupted. The version from before is back.` | Nothing is lost. Install the app again for the new one. |
 | `… and the version from before waits in …` | Nothing is lost here either, but the command can't tell where that version belongs, or something else is at its place. Do what the message says. |
 | `… wasn't installed, as …` | An older version of the app still waits, and another one would have no place beside it. Do what the message says, and install the app again. |
+| `Home is full, so … wasn't installed.` | Home has [96 installed apps](#install-an-app). Uninstall one that you don't need, and run the command again. |
 | `app.conf has … bytes` | Make [the file](03-screens.md#the-icon-and-appconf) shorter. A long comment can go into `README.md`. |
 | `The test copy didn't start. …` | Read the lines of its log that follow. The launcher from before is back, unless the message says otherwise. |
 | `Another program keeps the screen: …` | End the program with that name on the device, or restart the device. Two programs would draw over each other. |

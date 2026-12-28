@@ -193,7 +193,7 @@ fn iconOf(comptime text: []const u8) kit.IconBitmap {
 }
 
 pub const per_page = 6;
-/// Home and Search show this many installed apps.
+/// Home and Search show this many installed apps. The Store and ./qubix install no more, so they have the same number.
 pub const max_installed = 96;
 pub const max_apps = bundled.len + optional_count + max_installed;
 /// The longest name of an app in bytes. More of an installed app's name is left out.

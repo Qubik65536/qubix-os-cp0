@@ -58,7 +58,8 @@ With a word too many, the command shows its usage and changes nothing.
 | Installing and removing an app touches only a folder whose `app.conf` has its name, and follows no link. | Whatever else is there belongs to the user. |
 | Remove on Home deletes only the folder that was there when it asked, with the same name in `app.conf` and with its program. It looks before it moves the folder aside and again before it deletes it. | While the question is open, another folder can take that place. One that did goes back, and Home says `The folder of the app was changed.` |
 | Store and Remove on Home take turns, with a lock on `.qubix-store`, the folder for unfinished work. Home waits a second, and then says `Store is working on an app.` | Both move apps aside there and delete what is left over. |
-| A name of a built-in app is refused when an app is made, checked and installed. | Home would open the built-in one, and nobody would see why. |
+| A name of a built-in app is refused when an app is made, checked and installed, also by the Store. | Home would open the built-in one, and nobody would see why. |
+| An app that Home would have no place for isn't installed, neither by `./qubix` nor by the Store. | Home shows 96. One more would push another app off it, and nobody would see which. |
 | Settings shows `One Moment...` until the other launcher is there. | The change takes some seconds, and nobody should press Enter again. |
 | The tile's picture is the cube of the Lock Screen, in the colours of the default theme, with nothing behind it. | It is the sign of Qubix OS, and the other pictures there have no background either. |
 
@@ -194,7 +195,7 @@ Two devices that give the same serial number can't be told apart in this way.
 
 ### Installing One App
 
-`./qubix install --device` first asks the device whether Qubix OS is there and whether the app comes with it, since a build takes
+`./qubix install --device` first asks the device whether Qubix OS is there, whether the app comes with it and whether Home is full, since a build takes
 longer than that. It also decides then which Qubix OS gets the app. It copies the app's program, `app.conf` and `icon.txt` to a new folder `~/qubix-dev/incoming.…`, so
 two commands at once don't mix their files. Only when all are there does the
 script move the folder, so Home never finds half an app. If the test copy started or ended since the first question, it stops and changes nothing:

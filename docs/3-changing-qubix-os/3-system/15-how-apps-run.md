@@ -118,7 +118,11 @@ They live in `QUBIX_APPS`, or when that is empty or not set in `~/.local/share/q
 program, called `app`. Home shows only a **complete** app: the `app.conf` has the name of the folder and up to 2,048 bytes, and the program is a file that isn't
 empty and may be run. A link in the place of the folder, the `app.conf` or the program doesn't count. The Store and `./qubix` ask the same, so a damaged app never takes the
 place of one that works. A pipe in the place of a file is never opened, as that would wait for ever. [installed.zig](../../../system/installed.zig) reads up to 96 of them, together with the
-[official apps](19-official-apps.md#how-it-works), when the system starts and after an app quits.
+[official apps](19-official-apps.md#how-it-works), when the system starts and after an app quits. The official ones get the places that are left.
+
+The Store and `./qubix` install no app that would be one too many. They count the complete apps, without those that have a name of Qubix OS. Official apps don't
+count there, as Home would leave out one of them. The Store and the script for the device have a copy of the names or of the number, and
+`dune test` compares them with [apps.zig](../../../system/apps.zig).
 
 ### The Clipboard
 

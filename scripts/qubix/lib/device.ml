@@ -90,6 +90,17 @@ place() {
   elif is_complete "$apps/$1"; then echo app
   else echo damaged; fi
 }
+# Whether Home has a place for the app $1, as in installed.ml: it shows 96. A complete version of the app has one already. An app with the
+# name of a built-in one doesn't count, as Home shows that one.
+has_room() {
+  if [ "$(place "$1")" = app ]; then return 0; fi
+  others=0
+  for other in "$apps"/*; do
+    other=${other##*/}
+    if [ "$other" != "$1" ] && [ ! -e "$programs/qubix-$other" ] && [ "$(place "$other")" = app ]; then others=$((others + 1)); fi
+  done
+  [ $others -lt 96 ]
+}
 # Finishes what an interrupted command left. A version that was being replaced comes back if its place is empty, and goes
 # if the complete app is there. If something else or a damaged app has the place, it waits. Only one apps folder is beside this one here, so its
 # versions can't be from another.
@@ -260,6 +271,7 @@ stop)
 state)
   if [ ! -x "$programs/qubix-system" ]; then answer=missing
   elif [ -n "${2:-}" ] && [ -e "$programs/qubix-$2" ]; then answer=built-in
+  elif [ -n "${2:-}" ] && ! has_room "$2"; then answer=full
   else answer=ready; fi
   echo "$answer $target $apps"
   ;;
@@ -283,6 +295,7 @@ add)
   repair
   before=$(place "$2")
   if [ "$before" = foreign ]; then discard; echo "foreign $apps/$2"; exit 0; fi
+  if ! has_room "$2"; then discard; echo full; exit 0; fi
   # The new version is whole before the old one moves, and the old one comes back if the new one can't move in.
   there="$apps/$2" old="$work/old-$2"
   aside=$old
@@ -525,6 +538,7 @@ let send_app ?(test_copy = false) ~serial ~apps name files =
                name)
       | [ "failed" ] -> Error (Printf.sprintf "The device couldn't put %s in its place, for example because its disk is full. If there was a version before, it is still there." name)
       | "foreign" :: path -> foreign_there name (String.concat " " path)
+      | [ "full" ] -> Error (Installed.home_full ~flag:" --device" name)
       | "waiting" :: path ->
           Error
             (Printf.sprintf "%s wasn't installed, as an older version of it still waits in %s on the device. Move that away there, or delete it, and try again." name
@@ -547,6 +561,7 @@ let install ~root ~cwd argument =
     | [ "ready"; _; apps ] -> Ok apps
     | "missing" :: _ -> Error no_qubix
     | "built-in" :: _ -> Error (Printf.sprintf "%s comes with Qubix OS, so Home has it already. ./qubix push %s sends your changes and opens it." conf.name conf.name)
+    | "full" :: _ -> Error (Installed.home_full ~flag:" --device" conf.name)
     | _ -> unexpected state
   in
   let* files = build_app app in

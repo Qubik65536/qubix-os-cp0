@@ -86,6 +86,21 @@ let place_at path name =
 
 let place name = place_at (Filename.concat (folder ()) name) name
 
+(* Home shows this many installed apps, as in system/apps.zig. The script for the device has the same number. *)
+let room = 96
+
+(* [flag] is " --device" for the apps on the device. *)
+let home_full ?(flag = "") name =
+  Printf.sprintf "Home is full, so %s wasn't installed. It shows up to %d installed apps. Take one away with ./qubix uninstall%s, and try again. ./qubix apps%s lists them."
+    name room flag flag
+
+(* Whether Home has a place for the app. A complete version of it has one already, while a link or a damaged one has none. An app
+   with a name in [of_system] doesn't count, as Home shows the one of Qubix OS. *)
+let check_room ~of_system name =
+  let is_other app = app <> name && (not (List.mem app of_system)) && place app = App in
+  let names = try Array.to_list (Sys.readdir (folder ())) with Sys_error _ -> [] in
+  if place name = App || List.length (List.filter is_other names) < room then Ok () else Error (home_full name)
+
 let not_ours name why =
   Error
     (Printf.sprintf "%s isn't the app %s, so nothing has changed. %s Move it to another place, or delete it yourself, and try again."
@@ -139,8 +154,9 @@ let repair work =
   List.iter (fun name -> match after "for-" name with Some app when Files.kind (old_version work app) = Files.Nothing -> forget app | _ -> ()) names
 
 (* Puts a new version of an app in place of the one that is there. [fill] makes it in an empty folder first. The old
-   one comes back if anything fails, and if the new one isn't complete. Returns a note about a link that was there. *)
-let replace ?(rename = Unix.rename) name fill =
+   one comes back if anything fails, and if the new one isn't complete. Returns a note about a link that was there.
+   [of_system] has the names that Qubix OS uses itself. *)
+let replace ?(rename = Unix.rename) ?(of_system = []) name fill =
   let there = Filename.concat (folder ()) name in
   let change work =
     repair work;
@@ -151,6 +167,7 @@ let replace ?(rename = Unix.rename) name fill =
       | Linked -> Ok (Printf.sprintf " It takes the place of a link. The folder that the link led to, %s, is as it was." (Unix.readlink there))
       | Free | App | Damaged _ -> Ok ""
     in
+    let* () = check_room ~of_system name in
     let fresh = Filename.concat work ("new-" ^ name) and old = old_version work name in
     let is_waiting = Files.kind old <> Files.Nothing in
     (* A version that waits for its place stays until the new one is there. The damaged one has another place to go to. *)

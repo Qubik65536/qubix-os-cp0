@@ -147,6 +147,17 @@ let names_of_system () =
   check "the build has a list" (List.length built > 30);
   List.iter (fun name -> check (name ^ " is a name of Qubix OS") (List.mem name names)) built;
   List.iter (fun name -> check (name ^ " is in the build") (List.mem name built)) names;
+  (* The Store is an app of its own and can't read system/apps.zig, so it has the names and the number of Home once more. *)
+  let read path = Files.read (List.fold_left Filename.concat root path) in
+  let store = read [ "apps"; "store"; "src"; "home.zig" ] in
+  (* The list is the first thing in braces. *)
+  let list = List.hd (String.split_on_char '}' (List.nth (String.split_on_char '{' store) 1)) in
+  check "the Store has the same names"
+    (List.sort compare (List.filteri (fun index _ -> index mod 2 = 1) (String.split_on_char '"' list)) = List.sort compare names);
+  let room = string_of_int Installed.room in
+  check "the same room on Home" (Str_find.contains (read [ "system"; "apps.zig" ]) ("pub const max_installed = " ^ room ^ ";"));
+  check "and in the Store" (Str_find.contains store ("pub const room = " ^ room ^ ";"));
+  check "and in the script for the device" (Str_find.contains Device.script ("[ $others -lt " ^ room ^ " ]"));
   let base = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-names-%d" (Unix.getpid ())) in
   List.iter
     (fun name ->
@@ -1067,6 +1078,29 @@ let device_apps () =
   is "a path isn't a name" "error: ../bin isn't an app name." (Device.uninstall "../bin");
   is "none left" "[]" (installed ());
 
+  (* Home has a place for 96. One with the name of a built-in app and a damaged one take none. *)
+  let put name =
+    Files.make_folder (at (apps_there @ [ name ]));
+    Files.write (at (apps_there @ [ name; "app.conf" ])) ("name = " ^ name ^ "\n");
+    Files.write (at (apps_there @ [ name; "app" ])) "one";
+    Unix.chmod (at (apps_there @ [ name; "app" ])) 0o755
+  in
+  List.iter put ("calculator" :: "broken" :: List.init 95 (Printf.sprintf "app-%d"));
+  Sys.remove (at (apps_there @ [ "broken"; "app" ]));
+  is "the last place on Home" "Installed pet on the device" (install "pet");
+  put "one-more";
+  is "a newer version while Home is full" "Installed pet on the device" (install "pet");
+  is "an uninstall while Home is full" "Uninstalled pet" (Device.uninstall "pet");
+  Files.remove (at [ "built" ]);
+  let full = "error: Home is full, so pet wasn't installed. It shows up to 96 installed apps. Take one away with ./qubix uninstall --device, and" in
+  is "no place on Home" full (install "pet");
+  check "nothing is built for a full Home" (not (Sys.file_exists (at [ "built" ])));
+  is "Home got full during the build" full
+    (Device.send_app ~serial ~apps:(at apps_there) "pet" [ (at [ "apps"; "pet"; "icon.txt" ], "app"); (at [ "apps"; "pet"; "app.conf" ], "app.conf") ] |> Result.map (fun _ -> ""));
+  check "it isn't there" (Files.kind (at there) = Files.Nothing);
+  nothing_left "nothing is left of what found no place";
+  List.iter (fun name -> Files.remove (at (apps_there @ [ name ]))) (names apps_there);
+
   (* Another device takes the place of the only one during a build. It gets nothing, and the command says so. *)
   let gone = "error: The device one isn't on ADB any more, so the command stopped there. Nothing went to another device." in
   let called () = List.sort_uniq compare (List.map (fun line -> List.hd (String.split_on_char ' ' line)) (String.split_on_char '\n' (String.trim (Files.read (at [ "called" ]))))) in
@@ -1400,6 +1434,31 @@ let emulator_apps () =
     Unix.symlink (at [ "nowhere" ]) (at [ "apps"; "lost" ]);
     is "a link to nothing" "Uninstalled lost" (Installed.remove "lost")
   end;
+  (* Home has a place for 96. One with a name of Qubix OS, a damaged one and a link take none. *)
+  Files.remove (at [ "apps" ]);
+  let of_system = [ "snake" ] in
+  let add name = Installed.replace ~of_system name (version name "one") in
+  let count () = List.length (snd (Installed.apps ())) in
+  is "a name of Qubix OS from before" "" (install "snake" "one");
+  put [ "apps"; "broken"; "app.conf" ] "name = broken\n";
+  if not Sys.win32 then Unix.symlink (at [ "work" ]) (at [ "apps"; "linked" ]);
+  for number = 1 to 96 do
+    is (Printf.sprintf "app %d" number) "" (add (Printf.sprintf "app-%d" number));
+    if List.mem number [ 64; 65; 96 ] then check (Printf.sprintf "%d apps are there" number) (count () = number + 1)
+  done;
+  let full name = Printf.sprintf "error: Home is full, so %s wasn't installed. It shows up to 96 installed apps. Take one away with ./qubix uninstall, and" name in
+  is "no place on Home" (full "gps-notes") (add "gps-notes");
+  is "nor for a repaired one" (full "broken") (add "broken");
+  if not Sys.win32 then is "nor in place of a link" (full "linked") (add "linked");
+  check "nothing has changed" (count () = 97 && Files.kind (at [ "apps"; "gps-notes" ]) = Files.Nothing && left () = [ "lock" ]);
+  is "a newer version" "" (Installed.replace ~of_system "app-7" (version "app-7" "two"));
+  check "it is there" (program "app-7" = "two");
+  (* Without a program to build it: that this is the answer shows that it comes before the build. *)
+  put [ "work"; "gps-notes"; "app.conf" ] "name = gps-notes\nlanguage = zig\n";
+  is "before the build" (full "gps-notes") (Commands.install ~root:(repository ()) ~cwd:base "work/gps-notes" |> Result.map (fun _ -> ""));
+  is "uninstall one" "Uninstalled app-7." (Installed.remove "app-7");
+  is "now there is a place" "" (add "gps-notes");
+  is "uninstall the one from before" "Uninstalled snake." (Installed.remove "snake");
   is "uninstall an unknown one" "error: gone isn't installed." (Installed.remove "gone");
   is "a path isn't a name" "error: ../work isn't an app name." (Installed.remove "../work");
   if not Sys.win32 then begin

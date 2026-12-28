@@ -175,9 +175,11 @@ let install ~root ~cwd argument =
   else
     (* Known before the build, which takes a while. *)
     let place = Filename.concat (Installed.folder ()) conf.name in
+    let of_system = App.names_of_system ~root in
+    let* () = Installed.check_room ~of_system conf.name in
     let* () = run_in folder language.build in
     let* note =
-      Installed.replace conf.name (fun into ->
+      Installed.replace ~of_system conf.name (fun into ->
           let program = Filename.concat into Installed.program in
           Files.write program (Files.read (language.program (Unix.realpath folder)));
           Unix.chmod program 0o755;
