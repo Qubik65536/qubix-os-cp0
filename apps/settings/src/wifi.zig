@@ -1066,8 +1066,8 @@ test "a new network is joined with its password, which is in no argument, and fo
     try std.testing.expectEqual(.question, wifi.mode);
     press(wifi, "c\n");
     try passTo(wifi, .nothing, null);
-    // The list is read again at once.
-    try std.testing.expectEqual(.known, wifi.reading);
+    // The list is read again at once. On a busy computer the first of its steps may be over already.
+    try std.testing.expect(wifi.reading == .known or wifi.reading == .names);
     try std.testing.expect(!savedAs(wifi, "Cafe").?.isKnown());
     try std.testing.expectEqualStrings("Forgot Cafe.", wifi.message.get());
 
