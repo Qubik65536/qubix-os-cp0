@@ -95,7 +95,7 @@ let home_full ?(flag = "") name =
     name room flag flag
 
 (* Whether Home has a place for the app. A complete version of it has one already, while a link or a damaged one has none. An app
-   with a name in [of_system] doesn't count, as Home shows the one of Qubix OS. *)
+   with a name in [of_system] doesn't count, as Home never shows one. *)
 let check_room ~of_system name =
   let is_other app = app <> name && (not (List.mem app of_system)) && place app = App in
   let names = try Array.to_list (Sys.readdir (folder ())) with Sys_error _ -> [] in

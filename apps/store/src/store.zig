@@ -785,7 +785,7 @@ pub const Store = struct {
             const listed = self.apps().catalogueEntry(item);
             switch (self.apps().status(item)) {
                 .damaged => out.print("{s}Home can't start it. {s}", .{ if (out.end > 0) "\n" else "", if (listed == null) "Remove it, or install it again." else "Installing it again repairs it." }) catch {},
-                .taken => out.print("{s}Qubix OS uses the name {s} itself, so Home opens its own app. {s}", .{ if (out.end > 0) "\n" else "", self.apps().name(item), if (item.app == null) "This one can't be installed." else "You can remove this one." }) catch {},
+                .taken => out.print("{s}Qubix OS uses the name {s} itself, so Home doesn't show this app. {s}", .{ if (out.end > 0) "\n" else "", self.apps().name(item), if (item.app == null) "It can't be installed." else "You can remove it." }) catch {},
                 else => {},
             }
             if (listed) |entry| out.print("{s}{s}", .{ if (out.end > 0) "\n" else "", entry.summary }) catch {};
@@ -1251,7 +1251,7 @@ fn openPage(directory: *std.testing.TmpDir, name: []const u8, version: []const u
 
 test "an app with a name of Qubix OS isn't installed, and a copy from before can only go" {
     const io = std.testing.io;
-    for ([_][]const u8{ "calculator", "snake", "catalogue", "firework", "pinyin", "sky-notes" }) |name| {
+    for ([_][]const u8{ "calculator", "snake", "catalogue", "firework", "system", "pinyin", "sky-notes" }) |name| {
         for ([_]?[]const u8{ null, "0.9.0" }) |before| {
             var directory = std.testing.tmpDir(.{});
             defer directory.cleanup();
@@ -1294,9 +1294,10 @@ test "apps are installed until Home is full, and then only replaced and removed"
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
     var path: [64]u8 = undefined;
-    // The fixture has three more. A copy with a name of Qubix OS and a damaged app take no place on Home.
+    // The fixture has three more. Copies with a name of Qubix OS and a damaged app take no place on Home.
     const own = 3;
-    try installed_apps.testInstall(io, directory.dir, "apps/snake", "1.0.0");
+    const taken = [_][]const u8{ "snake", "firework", "system", "pinyin" };
+    for (taken) |name| try installed_apps.testInstall(io, directory.dir, try std.fmt.bufPrint(&path, "apps/{s}", .{name}), "1.0.0");
     try installed_apps.testInstall(io, directory.dir, "apps/broken", "1.0.0");
     try directory.dir.deleteFile(io, "apps/broken/app");
     for (0..home.room) |number| {
@@ -1309,11 +1310,11 @@ test "apps are installed until Home is full, and then only replaced and removed"
             if (filled == home.room) {
                 try std.testing.expectEqualStrings("Home is full. Remove an app first.", store.details.message.get());
                 try std.testing.expectEqualStrings("It has 96 apps of Qubix's own kind.", store.details.note.get());
-                try std.testing.expectEqual(home.room + 2, onDisk(store).count);
+                try std.testing.expectEqual(home.room + taken.len + 1, onDisk(store).count);
                 break;
             }
             try std.testing.expectEqualStrings("Installed 1.0.0.", store.details.message.get());
-            try std.testing.expectEqual(filled + 3, store.lists.of(.installed).len);
+            try std.testing.expectEqual(filled + taken.len + 2, store.lists.of(.installed).len);
             _ = press(store, .{ .character = 'd' });
             _ = press(store, .{ .named = .enter });
             try std.testing.expectEqualStrings("Removed.", store.details.message.get());

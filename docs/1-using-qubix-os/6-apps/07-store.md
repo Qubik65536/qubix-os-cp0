@@ -64,8 +64,8 @@ An app of Qubix's own kind is **damaged** when Home can't start it, for example 
 
 ### An App with a Name That Is Taken
 
-Store shows `Name Taken` beside an app that has the name of one that comes with Qubix OS, such as `snake`. Home always opens the one of Qubix OS, so Store doesn't
-install the other. This can also happen to an app that you have, when a new version of Qubix OS brings one of that name. Open its page and press **D** to
+Store shows `Name Taken` beside an app with a name that Qubix OS uses itself, such as `snake`. Home never shows such an app, so Store doesn't
+install it. This can also happen to an app that you have, when a new version of Qubix OS begins to use its name. Open its page and press **D** to
 remove it. This is about the short name in the message, not about the title. It doesn't concern official apps.
 
 ## If It Doesn't Work

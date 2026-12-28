@@ -154,6 +154,14 @@ let names_of_system () =
   let list = List.hd (String.split_on_char '}' (List.nth (String.split_on_char '{' store) 1)) in
   check "the Store has the same names"
     (List.sort compare (List.filteri (fun index _ -> index mod 2 = 1) (String.split_on_char '"' list)) = List.sort compare names);
+  let rec quoted_after start = function
+    | before :: text :: _ when String.ends_with ~suffix:start before -> text
+    | _ :: rest -> quoted_after start rest
+    | [] -> ""
+  in
+  let list = quoted_after "\ntaken=" (String.split_on_char '"' Device.script) in
+  check "the script for the device has them too"
+    (List.sort compare (List.filter (fun name -> name <> "" && name <> "\\") (List.concat_map (String.split_on_char ' ') (String.split_on_char '\n' list))) = List.sort compare names);
   let room = string_of_int Installed.room in
   check "the same room on Home" (Str_find.contains (read [ "system"; "apps.zig" ]) ("pub const max_installed = " ^ room ^ ";"));
   check "and in the Store" (Str_find.contains store ("pub const room = " ^ room ^ ";"));
@@ -1078,14 +1086,14 @@ let device_apps () =
   is "a path isn't a name" "error: ../bin isn't an app name." (Device.uninstall "../bin");
   is "none left" "[]" (installed ());
 
-  (* Home has a place for 96. One with the name of a built-in app and a damaged one take none. *)
+  (* Home has a place for 96. One with a name of Qubix OS, whether its program is there or not, and a damaged one take none. *)
   let put name =
     Files.make_folder (at (apps_there @ [ name ]));
     Files.write (at (apps_there @ [ name; "app.conf" ])) ("name = " ^ name ^ "\n");
     Files.write (at (apps_there @ [ name; "app" ])) "one";
     Unix.chmod (at (apps_there @ [ name; "app" ])) 0o755
   in
-  List.iter put ("calculator" :: "broken" :: List.init 95 (Printf.sprintf "app-%d"));
+  List.iter put ([ "calculator"; "snake"; "system"; "pinyin"; "broken" ] @ List.init 95 (Printf.sprintf "app-%d"));
   Sys.remove (at (apps_there @ [ "broken"; "app" ]));
   is "the last place on Home" "Installed pet on the device" (install "pet");
   put "one-more";
@@ -1436,21 +1444,21 @@ let emulator_apps () =
   end;
   (* Home has a place for 96. One with a name of Qubix OS, a damaged one and a link take none. *)
   Files.remove (at [ "apps" ]);
-  let of_system = [ "snake" ] in
+  let of_system = App.names_of_system ~root:(repository ()) in
   let add name = Installed.replace ~of_system name (version name "one") in
   let count () = List.length (snd (Installed.apps ())) in
-  is "a name of Qubix OS from before" "" (install "snake" "one");
+  List.iter (fun name -> is "a name of Qubix OS from before" "" (install name "one")) [ "snake"; "system"; "pinyin" ];
   put [ "apps"; "broken"; "app.conf" ] "name = broken\n";
   if not Sys.win32 then Unix.symlink (at [ "work" ]) (at [ "apps"; "linked" ]);
   for number = 1 to 96 do
     is (Printf.sprintf "app %d" number) "" (add (Printf.sprintf "app-%d" number));
-    if List.mem number [ 64; 65; 96 ] then check (Printf.sprintf "%d apps are there" number) (count () = number + 1)
+    if List.mem number [ 64; 65; 96 ] then check (Printf.sprintf "%d apps are there" number) (count () = number + 3)
   done;
   let full name = Printf.sprintf "error: Home is full, so %s wasn't installed. It shows up to 96 installed apps. Take one away with ./qubix uninstall, and" name in
   is "no place on Home" (full "gps-notes") (add "gps-notes");
   is "nor for a repaired one" (full "broken") (add "broken");
   if not Sys.win32 then is "nor in place of a link" (full "linked") (add "linked");
-  check "nothing has changed" (count () = 97 && Files.kind (at [ "apps"; "gps-notes" ]) = Files.Nothing && left () = [ "lock" ]);
+  check "nothing has changed" (count () = 99 && Files.kind (at [ "apps"; "gps-notes" ]) = Files.Nothing && left () = [ "lock" ]);
   is "a newer version" "" (Installed.replace ~of_system "app-7" (version "app-7" "two"));
   check "it is there" (program "app-7" = "two");
   (* Without a program to build it: that this is the answer shows that it comes before the build. *)
@@ -1458,7 +1466,7 @@ let emulator_apps () =
   is "before the build" (full "gps-notes") (Commands.install ~root:(repository ()) ~cwd:base "work/gps-notes" |> Result.map (fun _ -> ""));
   is "uninstall one" "Uninstalled app-7." (Installed.remove "app-7");
   is "now there is a place" "" (add "gps-notes");
-  is "uninstall the one from before" "Uninstalled snake." (Installed.remove "snake");
+  List.iter (fun name -> is "uninstall the one from before" ("Uninstalled " ^ name ^ ".") (Installed.remove name)) [ "snake"; "system"; "pinyin" ];
   is "uninstall an unknown one" "error: gone isn't installed." (Installed.remove "gone");
   is "a path isn't a name" "error: ../work isn't an app name." (Installed.remove "../work");
   if not Sys.win32 then begin

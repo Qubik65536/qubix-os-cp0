@@ -77,15 +77,22 @@ fn standalone(folder: &Path) -> Option<Choice> {
     Some(Choice { name, path })
 }
 
-/// The installed app in a folder, if Home shows it: the folder has its name, the program can start, and no
-/// link is in the place of any of them.
+/// Whether Qubix OS uses a name itself, also when its program is missing. Home shows no installed app with one.
+fn is_taken(name: &str) -> bool {
+    let field = format!(".name = \"{name}\"");
+    let mut lines = include_str!("../../system/apps.zig").lines().map(str::trim_start);
+    matches!(name, "system" | "pinyin") || lines.any(|line| line.starts_with(".{ .kind = .") && line.contains(&field))
+}
+
+/// The installed app in a folder, if Home shows it: the folder has its name, which Qubix OS doesn't use itself, the program
+/// can start, and no link is in the place of any of them.
 fn complete(folder: &Path) -> Option<Choice> {
     let conf = folder.join("app.conf");
     let path = folder.join(format!("app{}", std::env::consts::EXE_SUFFIX));
     let is_own = fs::symlink_metadata(folder).ok()?.is_dir() && fs::symlink_metadata(&conf).ok()?.is_file();
     let name = is_own.then(|| read_small(&conf, MAX_CONF)).flatten().and_then(|conf| name_in(&conf))?;
     let has_program = can_start(&fs::symlink_metadata(&path).ok()?);
-    (has_program && folder.file_name()? == name.as_str()).then_some(Choice { name, path })
+    (has_program && folder.file_name()? == name.as_str() && !is_taken(&name)).then_some(Choice { name, path })
 }
 
 /// The apps in a folder that were built alone.
@@ -289,6 +296,15 @@ mod tests {
         assert_eq!(names(&installed(&apps)), ["pipe-manifest", "whole"]);
         put_program(&apps.join("pipe-manifest/zig-out/bin/pipe_manifest"));
         assert_eq!(names(&built_alone(&apps)), ["pipe-manifest"]);
+    }
+
+    #[test]
+    fn an_installed_app_with_a_name_of_qubix_os_is_left_out() {
+        let folder = crate::test_files::folder("taken-names");
+        for name in ["snake", "calculator", "system", "pinyin", "snake-2", "sky-notes"] {
+            install(&folder, name);
+        }
+        assert_eq!(names(&installed(&folder)), ["sky-notes", "snake-2"]);
     }
 
     #[test]

@@ -14,7 +14,7 @@ const names = [_][]const u8{
 /// Home shows this many installed apps.
 pub const room = 96;
 
-/// Whether Home would open an app of Qubix OS in place of an installed one with this name.
+/// Whether Qubix OS uses this name itself. Home shows no installed app with such a name.
 pub fn isTaken(name: []const u8) bool {
     for (names) |taken| if (std.mem.eql(u8, name, taken)) return true;
     return false;

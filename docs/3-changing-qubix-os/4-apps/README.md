@@ -56,7 +56,7 @@ The apps are in the order of Home. The name leads to the page about the design, 
 ![Home shows two installed apps on a page after the built-in ones.](../../pictures/home-installed.png)
 
 - An installed app comes on Home after the built-in ones, with its own icon. Several new ones come in order of name.
-- Home shows up to 96, and [no more can be installed](../3-system/15-how-apps-run.md#where-installed-apps-are). One with the name of a built-in app isn't shown twice.
+- Home shows up to 96, and [no more can be installed](../3-system/15-how-apps-run.md#where-installed-apps-are). One with a name that Qubix OS uses itself isn't shown.
 - It starts with the theme and the state of the device. Esc on its first screen quits it, and Home comes back with its tile selected.
 
 [The ./qubix Command](../../2-making-apps/06-qubix-command.md) installs apps. These are its choices, from Dec 22, 2026:

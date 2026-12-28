@@ -76,7 +76,7 @@ let names_of_system ~root =
   let lines = if Sys.file_exists path then String.split_on_char '\n' (Files.read path) else [] in
   List.filter_map (fun line -> name_in (String.trim line)) lines @ [ "system"; "pinyin" ]
 
-let taken_name name = Printf.sprintf "Qubix OS uses the name %s itself, so Home would open its own app. Choose another name." name
+let taken_name name = Printf.sprintf "Qubix OS uses the name %s itself, so Home wouldn't show the app. Choose another name." name
 
 (* A bare name means apps/<name> in the repository; anything with a slash is a path. *)
 let folder ~root ~cwd argument =

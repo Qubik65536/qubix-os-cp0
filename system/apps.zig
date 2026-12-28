@@ -187,6 +187,16 @@ pub const optional = [_]App{
 };
 const optional_count = 6;
 
+/// The names of the two programs of the system that aren't apps.
+const helpers = [_][]const u8{ "system", "pinyin" };
+
+/// Whether the system uses this name itself, also when a build has no program for it. No installed app shows under such a name.
+pub fn isTaken(name: []const u8) bool {
+    for (bundled ++ optional) |app| if (std.mem.eql(u8, app.name, name)) return true;
+    for (helpers) |helper| if (std.mem.eql(u8, helper, name)) return true;
+    return false;
+}
+
 fn iconOf(comptime text: []const u8) kit.IconBitmap {
     @setEvalBranchQuota(20_000);
     return kit.IconBitmap.parse(text) catch unreachable;

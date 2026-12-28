@@ -85,8 +85,8 @@ Created /home/ada/qubix-os/apps/my-app, a Counter app.
 Its screen is src/screens/counter.zig. ./qubix run my-app opens it, and ./qubix test my-app runs its tests.
 ```
 
-`new` never changes a folder that is there already. It also refuses the name of a built-in app, such as `files`: Home would open the built-in
-one instead.
+`new` never changes a folder that is there already. It also refuses a name that Qubix OS uses itself, such as `files`: Home wouldn't show the
+app.
 
 The program of the app has an underscore for each hyphen, as `my_app`. If its name is a word of the Zig language, such as `test`, the program
 is `test_app`. The app keeps its name.

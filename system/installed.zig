@@ -138,23 +138,6 @@ pub const Installed = struct {
         return app;
     }
 
-    /// Adds an installed app, unless the system comes with an app of that name. That one runs
-    /// the installed program when it has none of its own.
-    fn add(self: *Installed, app: App) void {
-        const list = &self.lists[self.current];
-        if (indexOf(list[0..self.bundled_count], app.name)) |index| {
-            const own = &list[index];
-            if (own.program != null) return std.log.info("left out the app in {s}: {s} comes with the system", .{ app.program.?, app.name });
-            own.program = app.program;
-            own.own_title = app.own_title;
-            own.background = app.background;
-            own.keeps_screen_on = app.keeps_screen_on;
-            return;
-        }
-        list[self.count] = app;
-        self.count += 1;
-    }
-
     /// Adds the apps in the apps folder.
     fn addOwn(self: *Installed, gpa: std.mem.Allocator, scratch: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
         const path = kit.paths.installedApps(scratch, environment) orelse return;
@@ -163,6 +146,11 @@ pub const Installed = struct {
         var entries = folder.iterate();
         while (entries.next(io) catch null) |entry| {
             if (entry.kind != .directory) continue;
+            // An older copy, from before the system used the name. The Store and ./qubix can take it away.
+            if (apps.isTaken(entry.name)) {
+                std.log.info("left out the app in {s}/{s}: Qubix OS uses this name itself", .{ path, entry.name });
+                continue;
+            }
             if (self.count == self.bundled_count + apps.max_installed) {
                 std.log.info("left out the app in {s}/{s}: Home has {d} already", .{ path, entry.name, apps.max_installed });
                 continue;
@@ -170,13 +158,15 @@ pub const Installed = struct {
             var app_folder = folder.openDir(io, entry.name, .{}) catch continue;
             defer app_folder.close(io);
             const app_path = std.fs.path.join(scratch, &.{ path, entry.name }) catch continue;
-            self.add(self.read(gpa, scratch, io, app_folder, app_path) catch |err| {
+            const app = self.read(gpa, scratch, io, app_folder, app_path) catch |err| {
                 if (err == error.ConfTooLong)
                     std.log.info("The app in {s} isn't used, because its app.conf has more than {d} bytes.", .{ app_path, max_conf })
                 else
                     std.log.info("left out the app in {s}: {t}", .{ app_path, err });
                 continue;
-            });
+            };
+            self.lists[self.current][self.count] = app;
+            self.count += 1;
         }
     }
 
@@ -300,26 +290,30 @@ test "an app that comes with the system runs when its program lies beside it, an
     try std.testing.expectEqual(null, indexOf(list, "catalogue"));
 }
 
-test "an added app doesn't show twice when the system comes with one of its name" {
+test "an installed app with a name of the system doesn't show, and takes no place on Home" {
     var sample: Sample = undefined;
     try sample.init();
     defer sample.deinit();
     const suffix = if (builtin.os.tag == .windows) ".exe" else "";
     try sample.write("qubix-christmas-tree" ++ suffix, .{}, "");
-    try sample.install("christmas-tree", "");
-    try sample.install("catalogue", "");
-    try sample.install("go", "");
+    // One with a program of the system, one with a place but no program, two optional ones without one, and the two that aren't apps.
+    for ([_][]const u8{ "christmas-tree", "go", "snake", "firework", "system", "pinyin" }) |name| try sample.install(name, "");
+    for (0..apps.max_installed) |index| {
+        var buffer: [8]u8 = undefined;
+        try sample.install(try std.fmt.bufPrint(&buffer, "b{d}", .{index}), "");
+    }
     var installed: Installed = .{};
     installed.findBundled(sample.arena.allocator(), std.testing.io, sample.environment.get("QUBIX_APPS").?);
     sample.load(&installed);
     const list = installed.all();
-    try std.testing.expectEqual(apps.bundled.len + 2, list.len);
+    try std.testing.expectEqual(apps.bundled.len + 1 + apps.max_installed, list.len);
     try std.testing.expect(std.mem.endsWith(u8, list[indexOf(list, "christmas-tree").?].program.?, "qubix-christmas-tree" ++ suffix));
-    // Without a program of the system the added app runs: Go in its own place, the demo as any
-    // installed app.
-    try std.testing.expect(std.mem.endsWith(u8, list[indexOf(list, "go").?].program.?, program_name));
-    try std.testing.expectEqual(apps.Kind.code, list[indexOf(list, "go").?].kind.?);
-    try std.testing.expectEqual(null, list[indexOf(list, "catalogue").?].kind);
+    try std.testing.expectEqual(null, list[indexOf(list, "go").?].program);
+    for ([_][]const u8{ "snake", "firework", "system", "pinyin" }) |name| try std.testing.expectEqual(null, indexOf(list, name));
+    for (0..apps.max_installed) |index| {
+        var buffer: [8]u8 = undefined;
+        try std.testing.expect(indexOf(list, try std.fmt.bufPrint(&buffer, "b{d}", .{index})) != null);
+    }
 }
 
 test "the name comes from app.conf" {

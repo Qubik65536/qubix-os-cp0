@@ -159,7 +159,7 @@ let is_built_in ~root folder (conf : App.conf) =
   let own = List.fold_left Filename.concat root own in
   List.mem conf.name (App.names_of_system ~root) && Sys.file_exists own && Unix.realpath own = Unix.realpath folder
 
-(* Another app of such a name would be installed, but Home would open the one of Qubix OS. *)
+(* Another app of such a name would be installed, but Home wouldn't show it. *)
 let check_name ~root folder (conf : App.conf) =
   if List.mem conf.name (App.names_of_system ~root) && not (is_built_in ~root folder conf) then
     Error ("app.conf: " ^ App.taken_name conf.name)

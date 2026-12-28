@@ -120,8 +120,9 @@ empty and may be run. A link in the place of the folder, the `app.conf` or the p
 place of one that works. A pipe in the place of a file is never opened, as that would wait for ever. [installed.zig](../../../system/installed.zig) reads up to 96 of them, together with the
 [official apps](19-official-apps.md#how-it-works), when the system starts and after an app quits. The official ones get the places that are left.
 
-The Store and `./qubix` install no app that would be one too many. They count the complete apps, without those that have a name of Qubix OS. Official apps don't
-count there, as Home would leave out one of them. The Store and the script for the device have a copy of the names or of the number, and
+The Store and `./qubix` install no app that would be one too many. They count the complete apps, without those that have a name of Qubix OS. Those
+are the names of all built-in apps, also of the optional ones that a build can leave out, and `system` and `pinyin`. Home never shows an installed app with one, so it takes no
+place. Official apps don't count there, as Home would leave out one of them. The Store and the script for the device have a copy of the names and of the number, and
 `dune test` compares them with [apps.zig](../../../system/apps.zig).
 
 ### The Clipboard

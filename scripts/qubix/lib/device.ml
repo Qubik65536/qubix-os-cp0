@@ -90,14 +90,18 @@ place() {
   elif is_complete "$apps/$1"; then echo app
   else echo damaged; fi
 }
-# Whether Home has a place for the app $1, as in installed.ml: it shows 96. A complete version of the app has one already. An app with the
-# name of a built-in one doesn't count, as Home shows that one.
+# The names that Qubix OS uses itself, as in system/apps.zig, also of programs that a build leaves out. Home shows no installed app with one.
+taken=" settings files terminal network ssh tailscale keyboard gps messages listener nfc infrared music camera recorder \
+scope tracker store calculator satellites aircraft radio editor python ocaml rust go trace bank-shot key-lab \
+snake tank-battle road-fighter catalogue christmas-tree firework system pinyin "
+# Whether Home has a place for the app $1, as in installed.ml: it shows 96. A complete version of the app has one already.
 has_room() {
   if [ "$(place "$1")" = app ]; then return 0; fi
   others=0
   for other in "$apps"/*; do
     other=${other##*/}
-    if [ "$other" != "$1" ] && [ ! -e "$programs/qubix-$other" ] && [ "$(place "$other")" = app ]; then others=$((others + 1)); fi
+    case "$taken" in *" $other "*) continue ;; esac
+    if [ "$other" != "$1" ] && [ "$(place "$other")" = app ]; then others=$((others + 1)); fi
   done
   [ $others -lt 96 ]
 }
