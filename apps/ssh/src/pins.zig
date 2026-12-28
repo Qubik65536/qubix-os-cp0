@@ -66,7 +66,7 @@ pub fn path(environment: *const std.process.Environ.Map, buffer: []u8) ?[]const 
 /// save would cut its end off, so that is an error too.
 pub fn load(io: std.Io, file_path: []const u8) !Pins {
     var buffer: [max_file_size + 1]u8 = undefined;
-    const text = std.Io.Dir.cwd().readFile(io, file_path, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
+    const text = kit.paths.readFile(io, .cwd(), file_path, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
     return if (text.len <= max_file_size) .parse(text) else error.FileTooBig;
 }
 

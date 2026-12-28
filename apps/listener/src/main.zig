@@ -62,7 +62,7 @@ fn problemOf(io: std.Io, err: anyerror) screen.Problem {
 
 /// Opens a recording for playing, and says whether it was read to its end.
 fn openRecording(io: std.Io, path: []const u8) !bool {
-    const text = try std.Io.Dir.cwd().readFile(io, path, &recorded);
+    const text = try kit.paths.readFile(io, .cwd(), path, &recorded);
     const is_whole = text.len <= longest_recording;
     // Without a line that isn't whole, as its last number could be a wrong one.
     playback = .init(try recording.Recording.init(if (is_whole) text else text[0 .. std.mem.lastIndexOfScalar(u8, text[0..longest_recording], '\n') orelse 0]));

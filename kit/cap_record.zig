@@ -10,6 +10,7 @@
 //! A cap may only be changed while the device is off, so the answer holds until the next start. After it the cap is
 //! probably still there, but nobody knows.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const events = @import("event.zig");
 const hardware = @import("hardware.zig");
@@ -53,7 +54,7 @@ fn parse(text: []const u8, boot: []const u8) ?Seen {
 
 fn readAt(io: std.Io, path: []const u8, boot: []const u8) ?Seen {
     var buffer: [max_size]u8 = undefined;
-    return parse(std.Io.Dir.cwd().readFile(io, path, &buffer) catch return null, boot);
+    return parse(paths.readFile(io, .cwd(), path, &buffer) catch return null, boot);
 }
 
 fn noteAt(io: std.Io, path: []const u8, boot: []const u8, cap: Cap) !void {
@@ -101,6 +102,17 @@ test "what an app found counts until the next start, and is known as the last on
     try std.testing.expectEqual(Seen{ .cap = .cc1101, .is_now = false }, readAt(io, path, &tomorrow).?);
     try noteAt(io, path, &tomorrow, .none);
     try std.testing.expectEqual(Seen{ .cap = .none, .is_now = true }, readAt(io, path, &tomorrow).?);
+    // A pipe in its place holds nothing up, and the next cap that is found takes its place.
+    if (builtin.os.tag != .windows) {
+        try std.Io.Dir.cwd().deleteFile(io, path);
+        var pipes: paths.TestPipes = try .make(io, &.{path});
+        const seen = readAt(io, path, &today);
+        const noted = noteAt(io, path, &today, .cc1101);
+        try pipes.expectNoWait();
+        try std.testing.expectEqual(null, seen);
+        try noted;
+        try std.testing.expectEqual(Seen{ .cap = .cc1101, .is_now = true }, readAt(io, path, &today).?);
+    }
     // A cap of a later version, or a damaged file, is no cap that we know.
     for ([_][]const u8{ "", "cap", "cap keyboard\n", "boot x\n" }) |text| try std.testing.expectEqual(null, parse(text, &today));
 }

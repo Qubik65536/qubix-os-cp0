@@ -141,7 +141,7 @@ pub const Receiver = struct {
     /// Who wants the receiver.
     fn claimant(self: *const Receiver, buffer: *[max_name]u8) ?[]const u8 {
         if (self.claim_length == 0 or builtin.os.tag == .freestanding) return null;
-        const text = std.Io.Dir.cwd().readFile(self.io, self.claim_buffer[0..self.claim_length], buffer) catch return null;
+        const text = paths.readFile(self.io, .cwd(), self.claim_buffer[0..self.claim_length], buffer) catch return null;
         const name = std.mem.trim(u8, text, " \r\n");
         return if (name.len > 0) name else null;
     }
@@ -157,8 +157,7 @@ pub const Receiver = struct {
         var buffer: [max_name]u8 = undefined;
         if (self.claimant(&buffer)) |name| if (!std.mem.eql(u8, name, self.name)) self.remember(name);
         const path = self.claim_buffer[0..self.claim_length];
-        paths.makeParent(self.io, path) catch {};
-        std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = path, .data = self.name }) catch |err| std.log.info("can't ask for the receiver: {t}", .{err});
+        paths.replaceFile(self.io, path, self.name) catch |err| std.log.info("can't ask for the receiver: {t}", .{err});
     }
 
     fn unclaim(self: *Receiver) void {
@@ -468,6 +467,13 @@ test "the app that asked last has the receiver, and the other goes on after it" 
     planes.stop();
     var buffer: [max_name]u8 = undefined;
     try std.testing.expectEqual(null, music.claimant(&buffer));
+    // A pipe in the place of the file holds nothing up, and the next app that asks takes its place.
+    var pipes: paths.TestPipes = try .make(io, &.{music.claim_buffer[0..music.claim_length]});
+    const nobody = music.claimant(&buffer);
+    music.claim();
+    try pipes.expectNoWait();
+    try std.testing.expectEqual(null, nobody);
+    try std.testing.expectEqualStrings("music", music.claimant(&buffer).?);
 }
 
 test "a program that needs a second signal ends, and one that works without the receiver is ended" {

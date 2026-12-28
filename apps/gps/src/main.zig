@@ -268,7 +268,7 @@ fn keepPower(keeper: *kit.helper.Keeper) void {
 
 /// The lines of a file, up to its limit.
 fn readRecording(io: std.Io, path: []const u8) !struct { text: []const u8, is_cut: bool } {
-    const text = try std.Io.Dir.cwd().readFile(io, path, &recorded);
+    const text = try kit.paths.readFile(io, .cwd(), path, &recorded);
     if (text.len <= longest_file) return .{ .text = text, .is_cut = false };
     // Without a line that isn't whole.
     return .{ .text = text[0 .. std.mem.lastIndexOfScalar(u8, text[0..longest_file], '\n') orelse 0], .is_cut = true };

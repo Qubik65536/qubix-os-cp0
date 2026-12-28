@@ -460,7 +460,7 @@ fn keptLines(old: []const u8, out: []u8) error{FileTooBig}![]const u8 {
 
 /// What the file has, or nothing when it isn't there. One byte more tells a file that is too long from one that just fits.
 fn readText(io: std.Io, file_path: []const u8, buffer: *[max_file_size + 1]u8) ![]const u8 {
-    return std.Io.Dir.cwd().readFile(io, file_path, buffer) catch |err| if (err == error.FileNotFound) "" else err;
+    return paths.readFile(io, .cwd(), file_path, buffer) catch |err| if (err == error.FileNotFound) "" else err;
 }
 
 /// The lines of the file, for an app that looks for its own there, such as the Store's address. A missing file has none, and one that
@@ -691,6 +691,26 @@ test "settings are saved and loaded again" {
     try save(io, file_path, &Values{});
     try std.testing.expectEqual(Values{}, load(io, file_path));
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "qubix/settings.conf.new", .{}));
+}
+
+test "a pipe in the place of the settings holds nothing up, and is never replaced" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const file_path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    var pipes: paths.TestPipes = try .make(io, &.{file_path});
+    var buffer: [max_file_size + 1]u8 = undefined;
+    const values = read(io, file_path);
+    const lines = readLines(io, file_path, &buffer);
+    const loaded = load(io, file_path);
+    const saved = save(io, file_path, &Values{ .volume = 20 });
+    try pipes.expectNoWait();
+    try std.testing.expectError(error.NotAFile, values);
+    try std.testing.expectError(error.NotAFile, lines);
+    try std.testing.expectEqual(Values{}, loaded);
+    if (saved) |_| return error.TestUnexpectedResult else |_| {}
+    try std.testing.expectEqual(.named_pipe, (try directory.dir.statFile(io, "settings.conf", .{})).kind);
 }
 
 test "long lines of other apps are read and kept, and hide no setting after them" {

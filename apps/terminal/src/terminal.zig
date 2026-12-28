@@ -57,6 +57,7 @@ fn describeError(err: anyerror) []const u8 {
         error.InvalidUtf8 => "The text isn't UTF-8.",
         error.TooLong => "The text is too long.",
         error.NoFolder => "No home folder is set.",
+        error.NotAFile => "It isn't a file.",
         error.ReadFailed => "Reading failed.",
         else => @errorName(err),
     };
@@ -1698,7 +1699,7 @@ test "a program copies with OSC 52, and a clipboard that can't be used says so" 
     try waitFor(terminal, "ready");
     clipboard.share(terminal);
     _ = terminal.handleKey(ctrl_v);
-    try std.testing.expectEqualStrings("Can't paste: Reading failed.", said(terminal));
+    try std.testing.expectEqualStrings("Can't paste: It isn't a file.", said(terminal));
     const theme = kit.BuiltInTheme.default.load();
     terminal.render(&test_canvas, .{ .theme = &theme, .status = .{} });
     _ = press(terminal, .enter, false);

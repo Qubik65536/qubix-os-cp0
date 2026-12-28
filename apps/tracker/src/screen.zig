@@ -122,7 +122,7 @@ pub const Tracker = struct {
         self.file_problem = null;
         self.known_length = null;
         var text: [patterns.max_file_size]u8 = undefined;
-        const read = std.Io.Dir.cwd().readFile(self.io, path, &text) catch |err| {
+        const read = kit.paths.readFile(self.io, .cwd(), path, &text) catch |err| {
             if (err != error.FileNotFound) {
                 std.log.info("can't read {s}: {t}", .{ path, err });
                 self.can_save = false;
@@ -153,7 +153,7 @@ pub const Tracker = struct {
     /// What another program has done to the file. One that is gone can be made again, and is news only when it had a mistake.
     fn onDisk(self: *const Tracker, path: []const u8) enum { same, changed, unreadable } {
         var text: [patterns.max_file_size]u8 = undefined;
-        const read = std.Io.Dir.cwd().readFile(self.io, path, &text) catch |err| return if (err != error.FileNotFound) .unreadable else if (self.can_save) .same else .changed;
+        const read = kit.paths.readFile(self.io, .cwd(), path, &text) catch |err| return if (err != error.FileNotFound) .unreadable else if (self.can_save) .same else .changed;
         const known = self.known_buffer[0 .. self.known_length orelse return .changed];
         return if (std.mem.eql(u8, read, known)) .same else .changed;
     }

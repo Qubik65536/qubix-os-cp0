@@ -202,7 +202,7 @@ pub const Tailscale = struct {
         var path: [max_path]u8 = undefined;
         const relative = std.fmt.bufPrint(&name, format, arguments) catch return "";
         const full = std.fmt.bufPrint(&path, "{s}/{s}", .{ self.source.sample, relative }) catch return "";
-        return std.Io.Dir.cwd().readFile(self.io, full, &sample_buffer) catch "";
+        return kit.paths.readFile(self.io, .cwd(), full, &sample_buffer) catch "";
     }
 
     pub fn selectedDevice(self: *const Tailscale) ?*const Device {

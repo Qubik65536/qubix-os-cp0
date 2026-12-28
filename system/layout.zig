@@ -436,7 +436,7 @@ pub fn pathBeside(settings_path: []const u8, buffer: []u8) ?[]const u8 {
 /// The text of the file, or none when there is no file. One that can't be read is an error, and so is one that is longer than
 /// any that Home writes: whoever took its start for the whole would lose the rest with the next save.
 fn read(io: std.Io, path: []const u8, buffer: *[max_text + 1]u8) ![]const u8 {
-    const text = std.Io.Dir.cwd().readFile(io, path, buffer) catch |err| return if (err == error.FileNotFound) "" else err;
+    const text = kit.paths.readFile(io, .cwd(), path, buffer) catch |err| return if (err == error.FileNotFound) "" else err;
     return if (text.len > max_text) error.FileTooBig else text;
 }
 

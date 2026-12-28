@@ -285,7 +285,7 @@ pub const Satellites = struct {
 
     /// Reads a file, or as many whole lines of it as fit.
     pub fn read(self: *Satellites, io: std.Io, path: []const u8, name: []const u8) ![]const u8 {
-        const text = try std.Io.Dir.cwd().readFile(io, path, &self.file);
+        const text = try kit.paths.readFile(io, .cwd(), path, &self.file);
         if (text.len <= library.max_file) return text;
         self.cut = name;
         self.notice_left_ms = notice_ms;

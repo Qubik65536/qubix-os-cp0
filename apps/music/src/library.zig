@@ -317,7 +317,7 @@ pub const Library = struct {
         const songs = self.list();
         songs.clear();
         const path = self.cache_path orelse return;
-        const text = Dir.cwd().readFile(self.io, path, &songs.text) catch return;
+        const text = kit.paths.readFile(self.io, .cwd(), path, &songs.text) catch return;
         // A file that fills the room may have been cut.
         if (text.len == songs.text.len) return;
         songs.used = text.len;

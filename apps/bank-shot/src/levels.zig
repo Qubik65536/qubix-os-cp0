@@ -201,7 +201,7 @@ pub const File = struct {
     /// any that the game writes: saving the start of it would lose the rest.
     pub fn load(self: File) !Progress {
         var buffer: [Progress.max_file_size + 1]u8 = undefined;
-        const text = std.Io.Dir.cwd().readFile(self.io, self.path, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
+        const text = kit.paths.readFile(self.io, .cwd(), self.path, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
         return if (text.len > Progress.max_file_size) error.FileTooBig else .parse(text);
     }
 

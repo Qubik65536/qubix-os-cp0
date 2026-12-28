@@ -285,7 +285,7 @@ pub const Store = struct {
             .folder => {
                 var place: [sources.max_place]u8 = undefined;
                 const path = source.indexPlace(&place) catch |err| return self.failLoading(err);
-                const text = std.Io.Dir.cwd().readFile(io, path, &self.index) catch |err| return self.failLoading(err);
+                const text = kit.paths.readFile(io, .cwd(), path, &self.index) catch |err| return self.failLoading(err);
                 // A file that fills the memory may go on after it.
                 if (text.len == max_index) self.failLoading(error.TooBig) else self.useIndex(text);
             },
@@ -300,7 +300,7 @@ pub const Store = struct {
     pub fn addOfficial(self: *Store, options: OfficialOptions, origin_path: ?[]const u8) void {
         self.origin_path = origin_path;
         var buffer: [16]u8 = undefined;
-        const kept = if (origin_path) |path| std.Io.Dir.cwd().readFile(self.io, path, &buffer) catch "" else "";
+        const kept = if (origin_path) |path| kit.paths.readFile(self.io, .cwd(), path, &buffer) catch "" else "";
         self.origin = std.meta.stringToEnum(Origin, std.mem.trim(u8, kept, " \r\n")) orelse .official;
         self.official = .{};
         self.official.?.start(self.io, options);

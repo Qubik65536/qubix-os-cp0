@@ -500,15 +500,14 @@ pub const BluetoothLe = struct {
         var buffer: [64]u8 = undefined;
         const adapter: []const u8 = if (before.adapter) |*address| &address.text else "";
         const text = std.fmt.bufPrint(&buffer, "{d} {d} {s}\n", .{ @intFromBool(before.pairable), before.pairable_seconds, adapter }) catch unreachable;
-        kit.paths.makeParent(self.io, path) catch {};
-        std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = path, .data = text }) catch |err| std.log.info("can't write {s}: {t}", .{ path, err });
+        kit.paths.replaceFile(self.io, path, text) catch |err| std.log.info("can't write {s}: {t}", .{ path, err });
     }
 
     /// Reads what a crash has left behind. False when there is nothing.
     fn readState(self: *BluetoothLe) bool {
         const path = self.state_path orelse return false;
         var buffer: [64]u8 = undefined;
-        const text = std.Io.Dir.cwd().readFile(self.io, path, &buffer) catch |err| if (err == error.FileNotFound) return false else "";
+        const text = kit.paths.readFile(self.io, .cwd(), path, &buffer) catch |err| if (err == error.FileNotFound) return false else "";
         // A file that makes no sense, or can't be read, is the safe side: nobody can pair.
         if (self.before == null) self.before = Before.parse(text) orelse .{};
         return true;
@@ -2388,6 +2387,22 @@ test "a saved computer is forgotten in BlueZ too" {
     try fake.expectClean(.{ .pairable_seconds = 7 });
     try std.testing.expectEqual(.failed, app.forgetting);
     try std.testing.expectEqualStrings(reasons.off, app.problem);
+}
+
+test "a pipe in the place of the settings holds nothing up, and is the safe side" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path: [128]u8 = undefined;
+    fake.app = .{ .io = test_io, .environment = undefined, .state_path = try std.fmt.bufPrint(&path, ".zig-cache/tmp/{s}/bluetooth", .{directory.sub_path}) };
+    var pipes: kit.paths.TestPipes = try .make(test_io, &.{fake.app.state_path.?});
+    const is_there = fake.app.readState();
+    fake.app.writeState(.{ .pairable = true });
+    try pipes.expectNoWait();
+    try std.testing.expect(is_there);
+    try std.testing.expectEqual(Before{}, fake.app.before.?);
+    fake.app.before = null;
+    try std.testing.expect(fake.app.readState());
+    try std.testing.expectEqual(Before{ .pairable = true }, fake.app.before.?);
 }
 
 test "settings that make no sense are the safe side" {

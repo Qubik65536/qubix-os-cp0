@@ -88,7 +88,7 @@ pub const Ledger = struct {
     pub fn load(self: *Ledger, budget: *Budget, now_ms: u64) void {
         const now_minute = now_ms / airtime.minute_ms;
         var buffer: [max_size]u8 = undefined;
-        const text = std.Io.Dir.cwd().readFile(self.io, self.path, &buffer) catch |err| {
+        const text = kit.paths.readFile(self.io, .cwd(), self.path, &buffer) catch |err| {
             if (err == error.FileNotFound) return;
             std.log.info("the airtime can't be read: {t}", .{err});
             return budget.put(now_minute, budget.limit_us);
@@ -344,6 +344,19 @@ test "a damaged record counts as an hour that is used up, until it has passed" {
         ledger.load(&next, 161 * minute_ms);
         try std.testing.expect(next.used(161 * minute_ms) > 0 and next.remaining(161 * minute_ms) > 0);
     }
+}
+
+test "a pipe in the place of the record holds nothing up, and counts as an hour that is used up" {
+    var folder: TestFolder = .{ .directory = std.testing.tmpDir(.{}) };
+    defer folder.directory.cleanup();
+    try folder.directory.dir.createDirPath(std.testing.io, "qubix");
+    var budget: Budget = .init(.europe);
+    var ledger = try folder.ledger('a');
+    var pipes: kit.paths.TestPipes = try .make(std.testing.io, &.{ledger.path});
+    ledger.load(&budget, 100 * minute_ms);
+    try pipes.expectNoWait();
+    try std.testing.expectEqual(0, budget.remaining(100 * minute_ms));
+    try std.testing.expectEqual(budget.limit_us, budget.remaining(161 * minute_ms));
 }
 
 test "a record that can't be written says so" {

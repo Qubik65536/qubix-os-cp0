@@ -357,8 +357,16 @@ pub const Receiver = struct {
         var buffer: [64]u8 = undefined;
         const adapter: []const u8 = if (before.adapter) |*address| address else "";
         const text = std.fmt.bufPrint(&buffer, "{d} {d} {d} {d} {s}\n", .{ @intFromBool(before.discoverable), @intFromBool(before.pairable), before.discoverable_seconds, before.pairable_seconds, adapter }) catch unreachable;
-        kit.paths.makeParent(self.io, path) catch {};
-        std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = path, .data = text }) catch |err| std.log.info("can't write {s}: {t}", .{ path, err });
+        kit.paths.replaceFile(self.io, path, text) catch |err| std.log.info("can't write {s}: {t}", .{ path, err });
+    }
+
+    /// Reads what a crash has left behind.
+    fn readState(self: *Receiver) void {
+        const path = self.state_path orelse return;
+        var buffer: [64]u8 = undefined;
+        const text = kit.paths.readFile(self.io, .cwd(), path, &buffer) catch |err| if (err == error.FileNotFound) return else "";
+        // A file that makes no sense, or can't be read, is the safe side: nobody finds this device, and nobody can pair.
+        self.before = Before.parse(text) orelse .{};
     }
 
     /// Puts the adapter back to what it was, once it can be reached.
@@ -784,12 +792,7 @@ pub const Receiver = struct {
     pub fn start(self: *Receiver, environment: *const std.process.Environ.Map) void {
         self.environment = environment;
         if (self.is_sample) return;
-        if (self.state_path) |path| {
-            var buffer: [64]u8 = undefined;
-            if (std.Io.Dir.cwd().readFile(self.io, path, &buffer) catch null) |text| {
-                self.before = Before.parse(text) orelse .{};
-            }
-        }
+        self.readState();
         self.connect();
     }
 
@@ -1528,6 +1531,20 @@ test "sound without a name counts as playing, also when the player tells of a pa
     try fake.changed(phone ++ "/fd0", transport_interface, &.{.{ "State", .{ .text = "idle" } }});
     try fake.pass(60_000);
     try std.testing.expect(!device.isPlaying());
+}
+
+test "a pipe in the place of the settings holds nothing up, and is the safe side" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path: [128]u8 = undefined;
+    var receiver: Receiver = .{ .io = test_io, .state_path = try std.fmt.bufPrint(&path, ".zig-cache/tmp/{s}/receiver", .{directory.sub_path}) };
+    var pipes: kit.paths.TestPipes = try .make(test_io, &.{receiver.state_path.?});
+    receiver.readState();
+    receiver.writeState(.{ .discoverable = true });
+    try pipes.expectNoWait();
+    try std.testing.expectEqual(Before{}, receiver.before.?);
+    receiver.readState();
+    try std.testing.expectEqual(Before{ .discoverable = true }, receiver.before.?);
 }
 
 test "a settings file that makes no sense is the safe side" {

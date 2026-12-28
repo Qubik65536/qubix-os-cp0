@@ -201,9 +201,7 @@ pub const Simulation = struct {
         var buffer: [1024]u8 = undefined;
         var out: std.Io.Writer = .fixed(&buffer);
         try choices.format(&out);
-        const cwd = std.Io.Dir.cwd();
-        if (std.fs.path.dirname(self.path)) |folder| try cwd.createDirPath(self.io, folder);
-        try cwd.writeFile(self.io, .{ .sub_path = self.path, .data = out.buffered() });
+        try kit.paths.replaceFile(self.io, self.path, out.buffered());
     }
 
     fn restartErased(context: *const anyopaque) anyerror!void {

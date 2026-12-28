@@ -12,6 +12,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const kit = @import("kit");
 
 pub const max_networks = 6;
 pub const max_name = 32;
@@ -150,7 +151,7 @@ pub fn samplePath(environment: *const std.process.Environ.Map, buffer: []u8) ?[]
 /// Reads a saved scan. A missing file is an error, so that setup can say so.
 pub fn readFile(io: std.Io, path: []const u8) !Scan {
     var buffer: [16 * 1024]u8 = undefined;
-    return parse(try std.Io.Dir.cwd().readFile(io, path, &buffer));
+    return parse(try kit.paths.readFile(io, .cwd(), path, &buffer));
 }
 
 /// The interface in /proc/net/wireless, which has two lines of headings first.

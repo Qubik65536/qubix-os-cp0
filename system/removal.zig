@@ -402,7 +402,7 @@ fn Task(comptime Owner: type, comptime work: fn (*Owner) void) type {
 /// nothing: then an app is copied rather than lost.
 fn isOffered(io: std.Io, list: []const u8, package: []const u8) bool {
     const gpa = std.heap.page_allocator;
-    const text = std.Io.Dir.cwd().readFileAlloc(io, list, gpa, .limited(max_list)) catch return false;
+    const text = kit.paths.readFileAlloc(io, .cwd(), list, gpa, .limited(max_list)) catch return false;
     defer gpa.free(text);
     var rest: []const u8 = text;
     while (std.mem.cut(u8, rest, "\"package\"")) |parts| {
@@ -802,7 +802,7 @@ pub const Job = struct {
         const root = try std.Io.Dir.cwd().openDir(self.io, self.tools.root, .{});
         defer root.close(self.io);
         const entry = self.entry.get();
-        const text = root.readFileAlloc(self.io, entry[1..], arena, .limited(max_entry)) catch return error.MissingFile;
+        const text = kit.paths.readFileAlloc(self.io, root, entry[1..], arena, .limited(max_entry)) catch return error.MissingFile;
         try out.writeFile(self.io, .{ .sub_path = entry_name, .data = text, .flags = .{ .permissions = repack.private_file } });
         // A relative one starts in the folder above the entries, as the programs do.
         const icon = desktop.valueOf(text, "Icon") orelse return;
@@ -811,7 +811,7 @@ pub const Job = struct {
         // Without a picture the tile has an icon of Qubix's.
         const stat = root.statFile(self.io, path[1..], .{}) catch return;
         if (stat.kind != .file or stat.size > max_picture) return;
-        const picture = root.readFileAlloc(self.io, path[1..], arena, .limited(max_picture + 1)) catch return;
+        const picture = kit.paths.readFileAlloc(self.io, root, path[1..], arena, .limited(max_picture + 1)) catch return;
         try out.writeFile(self.io, .{ .sub_path = picture_name, .data = picture, .flags = .{ .permissions = repack.private_file } });
     }
 

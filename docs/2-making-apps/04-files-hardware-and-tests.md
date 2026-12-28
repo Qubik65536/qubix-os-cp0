@@ -36,8 +36,8 @@ pub fn save(io: std.Io, file_path: []const u8, pins: *const Pins) !void {
 In another language, make the new file so that it fails when the name is taken, with the rights of the old one, and then rename it. The games do this in Rust, in
 [replace.rs](../../apps/arcade/src/replace.rs).
 
-**Open only ordinary files that you find in a folder.** Such a folder can also have a named pipe, and opening one waits until another program writes to it. `kit.paths.openFile` and
-`kit.paths.readFile` never wait. They fail with `error.NotAFile` for anything else than an ordinary file, also behind a link.
+**Open only ordinary files,** also for your own settings. A named pipe can be in the place of any file, and opening one waits until another program writes to it. `kit.paths.openFile`,
+`kit.paths.readFile` and `kit.paths.readFileAlloc` never wait. They fail with `error.NotAFile` for anything else than an ordinary file, also behind a link.
 
 **The start of a line can be another choice.** A file can be longer than your app reads, and then the last line may be cut: `volume 100` becomes a 10. Read one byte more than you allow, and give the text to
 `kit.paths.wholeLines`. It leaves out the line that is cut. When your app has a line of its own in `settings.conf`, `kit.settings.readLines` does both.
@@ -69,8 +69,7 @@ details.
 
 > [!WARNING]
 > Before you plug in a cap, read [the hardware page](../3-changing-qubix-os/5-hardware.md#caps): turn the device off first, and never
-> power the LoRa cap without its antenna. **GPS, Listener and the other apps for caps haven't been tried with their
-> hardware yet.**
+> power the LoRa cap without its antenna. **Listener hasn't been tried with its cap yet.** The page of each app says what was.
 
 **The emulator uses no hardware,** even on a Linux computer that has some. Ask `kit.hardware.mayUse` before your app opens a
 device, changes the system or uses an account of the computer: it says no in the emulator, unless you set `QUBIX_HARDWARE=real`. **It is a question, not a lock:** nothing stops an app

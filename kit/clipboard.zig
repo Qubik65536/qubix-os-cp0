@@ -54,7 +54,7 @@ pub fn read(io: std.Io, environment: *const Map, buffer: []u8) ![]const u8 {
     if (!has_files) return "";
     var path: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const place = pathOf(environment, &path) orelse return "";
-    const file = std.Io.Dir.cwd().openFile(io, place, .{}) catch |err| return if (err == error.FileNotFound) "" else err;
+    const file = paths.openFile(io, .cwd(), place, .{}) catch |err| return if (err == error.FileNotFound) "" else err;
     defer file.close(io);
     var reader = file.reader(io, &.{});
     const text = buffer[0..try reader.interface.readSliceShort(buffer)];
@@ -100,6 +100,26 @@ test "a text is read as it was written, and the next one takes its place" {
     var count: usize = 0;
     while (try entries.next(io)) |_| count += 1;
     try std.testing.expectEqual(1, count);
+}
+
+test "a pipe in the place of the clipboard holds nothing up, and the next text takes its place" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder: [1024]u8 = undefined;
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("XDG_RUNTIME_DIR", try folderOf(&directory, &folder));
+    try directory.dir.createDirPath(io, "qubix");
+    var path: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    var pipes: paths.TestPipes = try .make(io, &.{pathOf(&environment, &path).?});
+    const text = read(io, &environment, &test_buffer);
+    const written = write(io, &environment, "new");
+    try pipes.expectNoWait();
+    try std.testing.expectError(error.NotAFile, text);
+    try written;
+    try std.testing.expectEqualStrings("new", try read(io, &environment, &test_buffer));
 }
 
 test "a text that is too long or not UTF-8 is refused, and the last one stays" {

@@ -27,6 +27,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const Command = @import("command.zig").Command;
 const hardware = @import("hardware.zig");
+const paths = @import("paths.zig");
 const wav = @import("wav.zig");
 
 const Map = std.process.Environ.Map;
@@ -249,7 +250,7 @@ pub fn openSpec(io: std.Io, spec_text: ?[]const u8, device_name: ?[]const u8, ra
     switch (parseSpec(text)) {
         .tone => |tone| input.source = .{ .tone = tone },
         .file => |path| {
-            const bytes = std.Io.Dir.cwd().readFile(io, path, file_buffer) catch {
+            const bytes = paths.readFile(io, .cwd(), path, file_buffer) catch {
                 input.problem = "Can't read the QUBIX_AUDIO_IN file.";
                 return input;
             };
@@ -625,6 +626,18 @@ test "a missing file is a problem, not a crash" {
     const input = openSpec(std.testing.io, "/no/such/file.wav", null, 16000, &buffer);
     try std.testing.expect(input.problem != null);
     try std.testing.expectEqual(Source.none, input.source);
+}
+
+test "a pipe is no recording, and holds nothing up" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/talk.wav", .{directory.sub_path});
+    var pipes: paths.TestPipes = try .make(std.testing.io, &.{path});
+    var buffer: [64]u8 = undefined;
+    const input = openSpec(std.testing.io, path, null, 16000, &buffer);
+    try pipes.expectNoWait();
+    try std.testing.expect(input.problem != null and input.source == .none);
 }
 
 test "the device's samples are read as they come, and its end is a problem" {

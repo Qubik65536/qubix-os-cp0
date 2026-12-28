@@ -7,7 +7,7 @@ const kit = @import("kit");
 /// The text of a file, or null when it is missing. One that fills the buffer can go on after it, so it
 /// counts as one that can't be read: a save would cut its end off.
 pub fn load(io: std.Io, file_path: []const u8, buffer: []u8) !?[]const u8 {
-    const text = std.Io.Dir.cwd().readFile(io, file_path, buffer) catch |err| return if (err == error.FileNotFound) null else err;
+    const text = kit.paths.readFile(io, .cwd(), file_path, buffer) catch |err| return if (err == error.FileNotFound) null else err;
     return if (text.len < buffer.len) text else error.FileTooBig;
 }
 

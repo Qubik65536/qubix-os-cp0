@@ -3357,7 +3357,7 @@ test "a clipboard that can't be read or written says so, and Editor's own copy w
     // A folder with something in it stands where the clipboard should be.
     try directory.dir.createDirPath(std.testing.io, "home/.local/state/qubix/clipboard/folder");
     _ = pressCtrl(editor, 'v');
-    try std.testing.expectEqualStrings("The clipboard failed: a read error.", said(editor));
+    try std.testing.expectEqualStrings("The clipboard failed: it isn't a regular file.", said(editor));
     try std.testing.expectEqualStrings(Editor.example_code, editor.document().?.bytes());
     _ = pressCtrl(editor, 'c');
     try std.testing.expect(std.mem.startsWith(u8, said(editor), "Copied here only: "));

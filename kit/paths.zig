@@ -119,7 +119,7 @@ pub fn music(io: std.Io, environment: *const Map, buffer: []u8) ?[]const u8 {
         else
             std.fmt.bufPrint(&path_buffer, "{s}/.config/user-dirs.dirs", .{home_folder});
         var text: [max_user_dirs + 1]u8 = undefined;
-        if (std.Io.Dir.cwd().readFile(io, path catch return null, &text) catch null) |found| {
+        if (readFile(io, .cwd(), path catch return null, &text) catch null) |found| {
             if (userFolder(wholeLines(found, max_user_dirs), "XDG_MUSIC_DIR", home_folder, buffer)) |folder| return folder;
         }
     }
@@ -193,6 +193,14 @@ pub fn readFile(io: std.Io, folder: std.Io.Dir, path: []const u8, buffer: []u8) 
     const file = try openFile(io, folder, path, .{});
     defer file.close(io);
     return buffer[0..try file.readPositionalAll(io, buffer, 0)];
+}
+
+/// Reads all of an ordinary file, as `openFile` opens it, into memory of its own. One that reaches the limit gives error.StreamTooLong.
+pub fn readFileAlloc(io: std.Io, folder: std.Io.Dir, path: []const u8, gpa: std.mem.Allocator, limit: std.Io.Limit) ![]u8 {
+    const file = try openFile(io, folder, path, .{});
+    defer file.close(io);
+    var reader = file.reader(io, &.{});
+    return reader.interface.allocRemaining(gpa, limit) catch |err| if (err == error.ReadFailed) reader.err.? else err;
 }
 
 /// For the tests of the kit and of apps: named pipes to which no program writes. If an open does wait for
@@ -470,6 +478,10 @@ test "only an ordinary file is opened, and a pipe is never waited for" {
     try file.writePositionalAll(io, "M", 0);
     file.close(io);
     try std.testing.expectEqualStrings("Mine", try readFile(io, folder, "notes", &buffer));
+    const all = try readFileAlloc(io, folder, "notes", std.testing.allocator, .limited(5));
+    defer std.testing.allocator.free(all);
+    try std.testing.expectEqualStrings("Mine", all);
+    try std.testing.expectError(error.StreamTooLong, readFileAlloc(io, folder, "notes", std.testing.allocator, .limited(3)));
     if (builtin.os.tag == .windows) return;
     var path: [128]u8 = undefined;
     var pipes: TestPipes = try .make(io, &.{try std.fmt.bufPrint(&path, ".zig-cache/tmp/{s}/pipe", .{directory.sub_path})});
@@ -482,6 +494,7 @@ test "only an ordinary file is opened, and a pipe is never waited for" {
         openAtOnce(io, folder, "pipe", .{}),
         openAtOnce(io, folder, "to-pipe", .{}),
         openFile(io, folder, "to-notes", .{ .follow_symlinks = false }),
+        readFileAlloc(io, folder, "pipe", std.testing.allocator, .limited(5)),
     };
     try pipes.expectNoWait();
     inline for (problems) |problem| try std.testing.expectError(error.NotAFile, problem);

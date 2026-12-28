@@ -164,7 +164,7 @@ pub const Channels = struct {
     /// Reads a scan saved in a file, as in the emulator.
     pub fn readFile(self: *Channels, io: std.Io, path: []const u8) void {
         self.since_scan_ms = 0;
-        const text = std.Io.Dir.cwd().readFile(io, path, &scan_output) catch {
+        const text = kit.paths.readFile(io, .cwd(), path, &scan_output) catch {
             self.failed = true;
             return self.fail(.failed, "There is no saved scan to read.");
         };

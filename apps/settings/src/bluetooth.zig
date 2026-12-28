@@ -135,10 +135,9 @@ fn isLineOf(line: []const u8, path: []const u8) bool {
 /// Takes a device off the list of the app Keyboard, which reads it when it opens or comes to the front.
 /// Its line would still offer to connect, though the pairing is gone.
 fn takeOffKeyboard(io: std.Io, file_path: []const u8, device: []const u8) !void {
-    const cwd = std.Io.Dir.cwd();
     // More than the app ever writes.
     var old_buffer: [2048]u8 = undefined;
-    const old = cwd.readFile(io, file_path, &old_buffer) catch |err| return if (err == error.FileNotFound) {} else err;
+    const old = kit.paths.readFile(io, .cwd(), file_path, &old_buffer) catch |err| return if (err == error.FileNotFound) {} else err;
     if (old.len == old_buffer.len) return error.FileTooBig;
     var new_buffer: [2048]u8 = undefined;
     var new: std.Io.Writer = .fixed(&new_buffer);

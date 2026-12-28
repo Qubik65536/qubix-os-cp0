@@ -90,7 +90,7 @@ pub fn main(init: std.process.Init) !void {
     if (std.mem.eql(u8, source, "sample")) {
         radar.source = .{ .sample = .{} };
     } else if (source.len > 0) {
-        if (std.Io.Dir.cwd().readFile(io, source, &recorded)) |text| {
+        if (kit.paths.readFile(io, .cwd(), source, &recorded)) |text| {
             radar.playFile(text, longest_file);
         } else |err| std.log.info("can't read {s}: {t}", .{ source, err });
     } else {

@@ -196,7 +196,7 @@ pub const Ssh = struct {
             var text: [max_config_size + 1]u8 = undefined;
         };
         var is_cut = false;
-        if (std.Io.Dir.cwd().readFile(self.io, self.config_path[0..self.config_path_len], &buffer.text)) |text| {
+        if (kit.paths.readFile(self.io, .cwd(), self.config_path[0..self.config_path_len], &buffer.text)) |text| {
             is_cut = text.len > max_config_size;
             // The start of a name is the name of another computer, so a line that isn't whole is left out.
             const whole = if (is_cut) text[0 .. std.mem.lastIndexOfScalar(u8, text, '\n') orelse 0] else text;

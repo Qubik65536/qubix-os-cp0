@@ -81,8 +81,7 @@ pub fn findProgram(io: std.Io, environment: *const std.process.Environ.Map, name
 fn writeStateFile(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map, name: []const u8, data: []const u8) ?[]const u8 {
     var path_buffer: [max_path]u8 = undefined;
     const path = kit.paths.state(environment, name, &path_buffer) orelse return null;
-    kit.paths.makeParent(io, path) catch return null;
-    std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = data }) catch return null;
+    kit.paths.replaceFile(io, path, data) catch return null;
     return arena.dupe(u8, path) catch null;
 }
 

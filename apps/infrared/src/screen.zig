@@ -147,7 +147,7 @@ fn fingerprint(text: []const u8) u64 {
 
 /// The whole file, or null when there is none.
 fn readFile(io: std.Io, path: []const u8) !?[]const u8 {
-    const text = std.Io.Dir.cwd().readFile(io, path, &file_text) catch |err| return if (err == error.FileNotFound) null else err;
+    const text = kit.paths.readFile(io, .cwd(), path, &file_text) catch |err| return if (err == error.FileNotFound) null else err;
     return if (text.len > longest_file) error.FileTooBig else text;
 }
 

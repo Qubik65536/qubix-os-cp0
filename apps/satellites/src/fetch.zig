@@ -144,7 +144,7 @@ pub const Fetcher = struct {
         var to: [std.Io.Dir.max_path_bytes]u8 = undefined;
         const temporary = self.pathOf(temporary_name, &from) orelse return .no_folder;
         const path = self.pathOf(group.fileName(), &to) orelse return .no_folder;
-        const text = cwd.readFile(self.io, temporary, buffer) catch return .not_saved;
+        const text = kit.paths.readFile(self.io, .cwd(), temporary, buffer) catch return .not_saved;
         if (library.countIn(text) == 0) return .not_elements;
         cwd.rename(temporary, cwd, path, self.io) catch return .not_saved;
         return null;
@@ -153,7 +153,7 @@ pub const Fetcher = struct {
     fn noteRefusal(self: *Fetcher) void {
         var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
         const path = self.pathOf(refused_name, &buffer) orelse return;
-        std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = path, .data = "" }) catch {};
+        kit.paths.replaceFile(self.io, path, "") catch {};
     }
 
     /// Asked on each tick. True once, when a run has ended and brought something. The buffer has room

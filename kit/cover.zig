@@ -4,6 +4,7 @@
 //! keys that were pressed meanwhile. They must not act on what comes back to the screen.
 
 const std = @import("std");
+const paths = @import("paths.zig");
 
 /// The note of the display of the device. Only the count, which belongs to root, can write there.
 const device_note = "/run/qubix-covered";
@@ -80,7 +81,7 @@ const Note = struct {
 
     fn load(io: std.Io, path: []const u8) Note {
         var buffer: [max_text]u8 = undefined;
-        return .parse(std.Io.Dir.cwd().readFile(io, path, &buffer) catch return .{});
+        return .parse(paths.readFile(io, .cwd(), path, &buffer) catch return .{});
     }
 };
 
@@ -91,7 +92,7 @@ pub fn write(io: std.Io, environment: ?*const std.process.Environ.Map, span: Spa
     var note: Note = .load(io, path);
     note.put(span);
     var text_buffer: [Note.max_text]u8 = undefined;
-    std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = note.format(&text_buffer) }) catch {};
+    paths.replaceFile(io, path, note.format(&text_buffer)) catch {};
 }
 
 /// Whether a count had the display then.

@@ -110,7 +110,7 @@ const Task = struct {
         switch (self.work) {
             .file => |path| {
                 self.fetched = (try std.Io.Dir.cwd().statFile(self.io, path, .{})).mtime.toSeconds();
-                const text = std.Io.Dir.cwd().readFileAlloc(self.io, path, gpa, .limited(official.max_bytes)) catch |err|
+                const text = kit.paths.readFileAlloc(self.io, .cwd(), path, gpa, .limited(official.max_bytes)) catch |err|
                     return if (err == error.StreamTooLong) error.TooBig else err;
                 defer gpa.free(text);
                 self.catalogue = try Catalogue.parse(gpa, text);

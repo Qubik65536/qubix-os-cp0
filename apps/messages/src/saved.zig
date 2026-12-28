@@ -175,7 +175,7 @@ pub const File = struct {
         // One more than there may be, to tell a file that is too long.
         var buffer: [max_file_size + 1]u8 = undefined;
         defer std.crypto.secureZero(u8, &buffer);
-        const text = std.Io.Dir.cwd().readFile(self.io, self.path orelse return .{}, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
+        const text = kit.paths.readFile(self.io, .cwd(), self.path orelse return .{}, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
         return if (text.len > max_file_size) error.FileTooBig else .parse(text);
     }
 
@@ -214,7 +214,7 @@ pub const File = struct {
         var buffer: [max_file_size]u8 = undefined;
         defer std.crypto.secureZero(u8, &buffer);
         // Without a file there is no permission.
-        const file = std.Io.Dir.cwd().openFile(self.io, path, .{ .mode = .read_write }) catch |err| return if (err == error.FileNotFound) {} else err;
+        const file = kit.paths.openFile(self.io, .cwd(), path, .{ .mode = .read_write }) catch |err| return if (err == error.FileNotFound) {} else err;
         defer file.close(self.io);
         const text = buffer[0..try file.readPositionalAll(self.io, &buffer, 0)];
         var start: usize = 0;
@@ -384,6 +384,23 @@ test "settings that can't be read are neither lost nor replaced, and without a f
         try std.testing.expectEqualStrings("Ada", file.load().name.get());
         try std.testing.expectEqual(1, file.load().count);
     }
+}
+
+test "a pipe in the place of the settings holds nothing up, gives no permission and stays" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    var file: File = .{ .io = io, .path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/messages.conf", .{directory.sub_path}) };
+    var pipes: kit.paths.TestPipes = try .make(io, &.{file.path.?});
+    const saved = file.load();
+    const withdrawn = file.withdraw();
+    const written = file.save(&saved);
+    try pipes.expectNoWait();
+    try std.testing.expectEqual(null, saved.confirmed);
+    try std.testing.expectError(error.NotAFile, withdrawn);
+    try std.testing.expectError(error.Unreadable, written);
+    try std.testing.expectEqual(.named_pipe, (try directory.dir.statFile(io, "messages.conf", .{})).kind);
 }
 
 test "a permission is withdrawn however the lines end" {

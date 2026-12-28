@@ -112,7 +112,7 @@ fn markOf(settings: *const stations.Settings, has_dial: bool) u64 {
 
 /// The whole file, or null when there is none.
 fn readFile(system: System) !?[]const u8 {
-    const text = std.Io.Dir.cwd().readFile(system.io, system.path, &file_text) catch |err| return if (err == error.FileNotFound) null else err;
+    const text = kit.paths.readFile(system.io, .cwd(), system.path, &file_text) catch |err| return if (err == error.FileNotFound) null else err;
     return if (text.len < file_text.len) text else error.FileTooBig;
 }
 

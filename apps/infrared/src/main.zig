@@ -26,7 +26,7 @@ var samples: [1 << 18]u32 = undefined;
 var path_buffer: [1024]u8 = undefined;
 
 fn openSimulation(io: std.Io, path: []const u8, log_path: ?[]const u8) !screen.Port {
-    const all = try std.Io.Dir.cwd().readFile(io, path, &recorded);
+    const all = try kit.paths.readFile(io, .cwd(), path, &recorded);
     const is_whole = all.len <= longest_recording;
     // Without a number that isn't whole.
     const text = if (is_whole) all else all[0 .. std.mem.lastIndexOfAny(u8, all[0..longest_recording], " \t\n") orelse 0];

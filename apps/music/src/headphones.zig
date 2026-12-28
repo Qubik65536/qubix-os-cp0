@@ -74,7 +74,7 @@ pub const Headphones = struct {
     fn read(self: *Headphones, elapsed_ms: u32) ?bool {
         if (self.stand_in) |path| {
             var buffer: [8]u8 = undefined;
-            const text = Dir.cwd().readFile(self.io, path, &buffer) catch return null;
+            const text = kit.paths.readFile(self.io, .cwd(), path, &buffer) catch return null;
             return std.mem.startsWith(u8, text, "1");
         }
         if (!self.is_device) return null;

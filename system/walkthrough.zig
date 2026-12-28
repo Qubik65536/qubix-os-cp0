@@ -54,7 +54,7 @@ pub const State = struct {
     /// A missing file is a first launch. One that is there and can't be read whole is an error, and must stay as it is.
     pub fn load(io: std.Io, path: []const u8) !State {
         var buffer: [max_size + 1]u8 = undefined;
-        const text = std.Io.Dir.cwd().readFile(io, path, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
+        const text = kit.paths.readFile(io, .cwd(), path, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
         return if (text.len > max_size) error.FileTooBig else .parse(text);
     }
 
@@ -418,6 +418,23 @@ test "the state file is saved and read again" {
     try directory.dir.deleteFile(io, "qubix/setup.conf");
     try directory.dir.createDirPath(io, "qubix/setup.conf");
     if (State.load(io, path)) |_| return error.TestUnexpectedResult else |_| {}
+}
+
+test "pipes in the places of the files that the start reads hold nothing up, and stay" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffers: [3][128]u8 = undefined;
+    var files: [3][]const u8 = undefined;
+    for (&files, &buffers, [_][]const u8{ "setup.conf", "home.conf", "iw-scan.txt" }) |*file, *buffer, name| file.* = try std.fmt.bufPrint(buffer, ".zig-cache/tmp/{s}/{s}", .{ directory.sub_path, name });
+    var pipes: kit.paths.TestPipes = try .make(io, &files);
+    const state = State.load(io, files[0]);
+    const order = @import("layout.zig").load(io, files[1], &.{});
+    const scan = @import("wifi.zig").readFile(io, files[2]);
+    try pipes.expectNoWait();
+    try std.testing.expectError(error.NotAFile, state);
+    try std.testing.expectError(error.NotAFile, order);
+    try std.testing.expectError(error.NotAFile, scan);
 }
 
 test "the state file is beside the settings, and the emulator needs QUBIX_SETUP" {
