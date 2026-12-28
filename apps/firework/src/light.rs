@@ -1,5 +1,6 @@
 //! The picture of the scene, made of light. Stars leave trails that fade, each one glows into the sky around it, and
-//! all of it adds up to white. The water below shows the sky once more. Then the kit draws the picture as an image.
+//! all of it adds up. Light that is too bright for the screen keeps its colour, or every full sky would be white. The
+//! water below shows the sky once more. Then the kit draws the picture as an image.
 
 use arcade::{HEIGHT, WIDTH};
 use qubix::Rect;
@@ -38,6 +39,16 @@ pub fn shown(color: Rgb, x: usize, y: usize) -> [u8; 3] {
     let round =
         |value: f32, shade: f32| ((value.clamp(0.0, 255.0) / shade + up).floor() * shade).min(256.0 - shade) as u8;
     [round(color[0], 8.0), round(color[1], 4.0), round(color[2], 8.0)]
+}
+
+/// The nearest colour that the screen can show, with the same hue. Cut off at 255, orange would turn yellow and slate blue
+/// white.
+fn within(light: [u32; 3]) -> [u8; 3] {
+    let most = light[0].max(light[1]).max(light[2]);
+    if most <= 255 {
+        return light.map(|value| value as u8);
+    }
+    light.map(|value| (value * 255 / most) as u8)
 }
 
 pub struct Light {
@@ -165,6 +176,7 @@ impl Light {
     pub fn compose(&mut self, background: &[u8], takes: &[u8], first: usize) {
         self.soften();
         let mut glow = [0u16; ROW];
+        let mut sums = [0u16; ROW];
         for y in 0..H {
             self.glow_row(y, &mut glow);
             let range = y * ROW..(y + 1) * ROW;
@@ -173,22 +185,32 @@ impl Light {
                     *value = ((*value as u32 * *takes as u32) >> 8) as u16;
                 }
             }
-            let below = self.trails[range.clone()].iter().zip(&background[range.clone()]);
-            for ((out, (trail, below)), glow) in self.frame[range].iter_mut().zip(below).zip(&glow) {
-                *out = (*below as u16 + ((trail + glow) >> 4)).min(255) as u8;
+            let light = self.trails[range.clone()].iter().zip(&glow).zip(&background[range.clone()]);
+            for (sum, ((trail, glow), below)) in sums.iter_mut().zip(light) {
+                *sum = *below as u16 + ((trail + glow) >> 4);
+            }
+            // Few pixels are too bright. The others are faster when sixteen are asked for at once.
+            for (out, sums) in self.frame[range].as_chunks_mut::<48>().0.iter_mut().zip(sums.as_chunks::<48>().0) {
+                if sums.iter().fold(0, |most, sum| most.max(*sum)) <= 255 {
+                    *out = sums.map(|sum| sum as u8);
+                    continue;
+                }
+                for (out, sum) in out.as_chunks_mut::<3>().0.iter_mut().zip(sums.as_chunks::<3>().0) {
+                    *out = within(sum.map(u32::from));
+                }
             }
         }
     }
 
-    /// Adds light to one pixel, up to white.
+    /// Adds light to one pixel.
     pub fn add(&mut self, x: i32, y: i32, color: Rgb, strength: f32) {
         if x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT {
             return;
         }
         let at = y as usize * ROW + x as usize * 3;
-        for (out, value) in self.frame[at..at + 3].iter_mut().zip(color) {
-            *out = out.saturating_add((value * strength) as u8);
-        }
+        let out = &mut self.frame[at..at + 3];
+        let sum = within(std::array::from_fn(|at| out[at] as u32 + (color[at] * strength) as u32));
+        out.copy_from_slice(&sum);
     }
 
     /// A star. A bright one spills light into the pixels beside it.
@@ -302,13 +324,19 @@ mod tests {
     }
 
     #[test]
-    fn light_adds_up_to_white_and_stays_inside() {
+    fn light_adds_up_in_its_own_colour_and_stays_inside() {
         let mut light = Light::new();
         compose(&mut light);
-        for (x, y) in [(5, 5), (5, 5), (-1, 5), (5, -1), (W as i32, 0), (0, H as i32)] {
+        for (x, y) in [(5, 5), (-1, 5), (5, -1), (W as i32, 0), (0, H as i32)] {
             light.add(x, y, RED, 1.0);
         }
-        assert_eq!(light.at(5, 5), [255, 80, 0]);
+        assert_eq!(light.at(5, 5), [200, 40, 0]);
+        // Ten times too bright, it is as red as before.
+        for _ in 0..20 {
+            light.add(5, 5, RED, 1.0);
+        }
+        let [red, green, blue] = light.at(5, 5);
+        assert!(red == 255 && (44..=52).contains(&green) && blue == 0, "{red} {green} {blue}");
         light.star(-3.0, 900.0, RED, 2.0);
         light.put(-1, 0, RED);
         assert_eq!(light.at(0, 0), [0, 0, 0]);

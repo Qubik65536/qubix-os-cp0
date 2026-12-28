@@ -9,7 +9,7 @@ pub const MAX_PARTICLES: usize = 2400;
 pub const WATER_LINE: f32 = 137.0;
 /// The part of its life at which a particle starts to fade.
 const FADES_FROM: f32 = 0.6;
-/// A star is white at first, for so many seconds.
+/// A star is white with heat at first, for so many seconds.
 const HOT_SECONDS: f32 = 0.18;
 
 /// How a particle shines.
@@ -30,7 +30,7 @@ pub enum Then {
     Nothing,
     /// It splits into four stars that fly apart as a cross.
     Cross,
-    /// It breaks into a few white sparks.
+    /// It breaks into a few short sparks.
     Crackle,
     /// It bursts into a whole new ball of stars.
     Ball,
@@ -130,7 +130,7 @@ impl Particle {
         }
     }
 
-    /// How white it is, from the heat of the burst: 1 at first, and soon 0.
+    /// How hot it is from the burst: 1 at first, and soon 0.
     pub fn heat(&self) -> f32 {
         (1.0 - self.age / HOT_SECONDS).max(0.0)
     }

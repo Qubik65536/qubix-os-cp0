@@ -190,10 +190,11 @@ it is.
 | F and X, Fn+H and Esc work as in Christmas Tree, and Z and C move left and right. | Whoever knows one of the two knows the other. F gives more, and X gives less. |
 | Space, Enter and the digits launch. In Christmas Tree they pause and change the colours. | To launch is what people come for, so it has the largest keys. The colours went to P, and the pause to S. |
 | Its colours are its own, not the theme's. Only **Theme** and the texts over the scene, except the greeting, follow the theme. | The scene is artwork, like a photo. |
-| The palette Qubix is the default. Of 100 rockets 65 are slate blue `#56728B`, orange `#FF7E30`, both in one, or light cores of one with trails of the other. Yours are too. | These are the two colours of Qubix OS, in every theme. The others stay varied, so the sky doesn't get dull. |
-| It is 65 and not just over half. | A row of five has one colour, and still most rockets of every few minutes must be Qubix. |
+| The palette Qubix is the default. Of 100 rockets 75 are slate blue `#56728B`, orange `#FF7E30`, both in one, or stars of one with trails of the other. The rocket itself, the first flash and the last sparks have the colour too. Yours are the same. | These are the two colours of Qubix OS, in every theme. The others stay varied, so the sky doesn't get dull. |
+| It is 75 and not just over half. | A row of five has one colour, and still most rockets of every few minutes must be Qubix. |
+| Light that is too bright for the screen keeps its colour. | It used to end in white. With 65 of 100 rockets in the two colours, fewer than half of the lit pixels had one of them, and slate blue looked silver. |
 | A fan has only small bursts. | Five large ones would look like one. |
-| The stars of slate blue are a lighter step of the same hue, and their trails are the colour itself. | The blue alone is too dark for a star at night. |
+| The stars of slate blue are a brighter step of the same hue, and their trails are the colour itself. | The blue alone is too dark for a star at night. |
 | The boat with its lantern marks the launch place. | A mark that belongs to the picture needs no explanation. |
 | The greeting names the coming year only in December. | In any other month people would think that the date is wrong. |
 | The countdown shows only when the clock agrees with the status about the minute. | A wrong countdown is worse than none. |

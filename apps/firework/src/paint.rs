@@ -5,7 +5,7 @@ use arcade::{Sprite, WIDTH};
 
 use crate::light::{Light, HORIZON};
 use crate::palette::{mix, Palette, Rgb};
-use crate::patterns::{trail_of, EMBER, FLASH_SECONDS, WHITE};
+use crate::patterns::{heat_of, trail_of, FLASH_SECONDS};
 use crate::scene::Scene;
 use crate::show::Show;
 
@@ -24,11 +24,11 @@ const BOAT_TOP: i32 = HORIZON as i32 + 1;
 
 /// Draws the show into the light. `steps` says how many steps it made since the last time.
 pub fn draw(light: &mut Light, scene: &mut Scene, show: &mut Show, palette: &Palette, time: f32, steps: u32) {
-    let white = palette.tones[WHITE as usize];
-    let ember = palette.tones[EMBER as usize];
     scene.paint(palette);
     light.fade(steps);
-    let seen = |tone: u8, heat: f32| -> Rgb { mix(palette.tones[tone as usize], white, heat * 0.85) };
+    let seen = |tone: u8, heat: f32| -> Rgb {
+        mix(palette.tones[tone as usize], palette.tones[heat_of(tone) as usize], heat * 0.85)
+    };
     for star in show.pool.iter_mut() {
         let strength = star.light();
         let color = seen(star.tone_now(), star.heat());
@@ -40,11 +40,12 @@ pub fn draw(light: &mut Light, scene: &mut Scene, show: &mut Show, palette: &Pal
         light.glow(star.x, star.y, color, strength * STAR_GLOW);
     }
     for rocket in &mut show.rockets {
+        let tone = rocket.colours.rocket();
         if steps > 0 {
-            light.trail((rocket.drawn_x, rocket.drawn_y), (rocket.x, rocket.y), ember, 0.75);
+            light.trail((rocket.drawn_x, rocket.drawn_y), (rocket.x, rocket.y), seen(trail_of(tone), 0.0), 0.75);
         }
         (rocket.drawn_x, rocket.drawn_y) = (rocket.x, rocket.y);
-        light.glow(rocket.x, rocket.y, ember, ROCKET_GLOW);
+        light.glow(rocket.x, rocket.y, seen(tone, 0.0), ROCKET_GLOW);
     }
     for flash in &show.effects.flashes {
         let left = 1.0 - flash.age / FLASH_SECONDS;
@@ -57,7 +58,7 @@ pub fn draw(light: &mut Light, scene: &mut Scene, show: &mut Show, palette: &Pal
         light.star(star.x, star.y, seen(star.tone_now(), star.heat()), star.light());
     }
     for rocket in &show.rockets {
-        light.star(rocket.x, rocket.y, mix(ember, white, 0.7), 1.2);
+        light.star(rocket.x, rocket.y, seen(rocket.colours.rocket(), 0.8), 1.2);
     }
     light.reflect(time);
     draw_boat(light, show.place, palette, time);
@@ -95,12 +96,12 @@ fn draw_boat(light: &mut Light, place: f32, palette: &Palette, time: f32) {
 mod tests {
     use super::draw;
     use crate::light::Light;
-    use crate::palette::{palette, tests::themes, COUNT};
+    use crate::palette::{is_qubix, palette, tests::themes, COUNT};
     use crate::particles::{MAX_PARTICLES, STEP};
     use crate::patterns::Pattern;
     use crate::scene::Scene;
     use crate::show::{Show, PACES};
-    use arcade::Random;
+    use arcade::{Random, WIDTH};
     use std::time::Instant;
 
     #[test]
@@ -131,6 +132,58 @@ mod tests {
                     assert!(sum(&light, x, y) > dark + 600, "{} at {x}, {y}: {dark}", palette.name);
                 }
             }
+        }
+    }
+
+    /// What the lit pixels of the sky show, in parts of 100: orange, slate blue, any other colour, and no colour.
+    fn seen(palette_index: usize, seed: u64, seconds: f32) -> [f32; 4] {
+        let palette = palette(palette_index, &themes()[0]);
+        let (mut light, mut scene, mut show) = (Light::new(), Scene::new(), Show::new(Random::new(seed)));
+        show.is_qubix = is_qubix(palette_index);
+        let mut counts = [0u32; 4];
+        for frame in 0..(seconds / STEP) as usize / 2 {
+            show.step(true, 2);
+            show.step(true, 2);
+            draw(&mut light, &mut scene, &mut show, &palette, 0.0, 2);
+            if frame % 15 != 0 {
+                continue;
+            }
+            for (x, y) in (0..70).flat_map(|y| (0..WIDTH as usize).map(move |x| (x, y))) {
+                let [red, green, blue] = light.at(x, y).map(f32::from);
+                let (most, least) = (red.max(green).max(blue), red.min(green).min(blue));
+                if most < 110.0 {
+                    continue;
+                }
+                let hue = if most == red {
+                    60.0 * (green - blue) / (most - least).max(1.0)
+                } else if most == green {
+                    120.0 + 60.0 * (blue - red) / (most - least).max(1.0)
+                } else {
+                    240.0 + 60.0 * (red - green) / (most - least).max(1.0)
+                };
+                let kind = match (hue, (most - least) / most) {
+                    (_, 0.0..0.2) => 3,
+                    (10.0..36.0, 0.35..) => 0,
+                    (195.0..222.0, _) => 1,
+                    _ => 2,
+                };
+                counts[kind] += 1;
+            }
+        }
+        let all: u32 = counts.iter().sum();
+        counts.map(|count| 100.0 * count as f32 / all as f32)
+    }
+
+    #[test]
+    fn the_sky_of_the_qubix_palette_shows_mostly_orange_and_slate_blue() {
+        for seed in 1..3 {
+            let [orange, blue, other, none] = seen(0, seed, 240.0);
+            assert!(orange + blue > 52.0, "{seed}: {orange} orange and {blue} blue of 100");
+            assert!(orange > 25.0 && blue > 12.0, "{seed}: {orange} orange and {blue} blue of 100");
+            // It is still varied, and not white.
+            assert!(other > 10.0 && none < 20.0, "{seed}: {other} others and {none} without a colour of 100");
+            let [orange, blue, ..] = seen(1, seed, 240.0);
+            assert!(orange + blue < 45.0, "{seed}: Festival has {orange} orange and {blue} blue of 100");
         }
     }
 

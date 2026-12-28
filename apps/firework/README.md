@@ -39,8 +39,8 @@ A frame is drawn in this order:
 
 1. The trails of the frame before fade. After half a second about half of their light is left. Each star then draws its new piece of the trail.
 2. Each star adds to a coarse glow, one value for 8 by 8 pixels. It is spread twice and blended between.
-3. The trails and the glow are added to the picture of the city, up to white. Houses take less of the glow than the sky.
-4. The stars are added.
+3. The trails and the glow are added to the picture of the city. Houses take less of the glow than the sky.
+4. The stars are added. Where the light gets too bright for the screen, all three channels are lowered together (`within`). Cut off one by one, orange would turn yellow, and slate blue white.
 5. The water repeats every third row above it, moved by waves.
 6. Dots in a fixed order hide the steps between the few shades that the screen has.
 
@@ -50,7 +50,7 @@ The city is drawn once for each palette, and after that only copied.
 
 A palette has six colours for shells. `Show::colours` takes two different ones, each with the same chance. Some patterns also have gold or white stars.
 
-**In the palette Qubix** 65 of 100 shells take the colours of Qubix OS instead (`QUBIX_SHELLS`), also those from the boat and those of a finale. `Show::qubix_colours` chooses one of six ways, each with the same chance. So each has about 11 of 100 shells:
+**In the palette Qubix** 75 of 100 shells take the colours of Qubix OS instead (`QUBIX_SHELLS`), also those from the boat and those of a finale. `Show::qubix_colours` chooses one of six ways, each with the same chance. So each has 12 or 13 of 100 shells:
 
 | First Colour | Second Colour | Trails |
 | --- | --- | --- |
@@ -59,10 +59,10 @@ A palette has six colours for shells. `Show::colours` takes two different ones, 
 | Slate Blue | Orange | As Each Star |
 | Orange | Slate Blue | As Each Star |
 | Slate Blue | Slate Blue | Orange |
-| Light Orange | Light Orange | Slate Blue |
+| Orange | Orange | Slate Blue |
 
-In such a shell the second colour takes the place of gold and white. Only the first moment of a star and short sparks stay white. The colours are fixed at the top of `palette.rs`. The stars of slate blue are a lighter step of its hue, and
-their trails are the blue itself. All rockets of one figure share one choice, so the colours come in groups. A test watches ten minutes of six shows, and in each at least half of the shells must have the two colours.
+In such a shell the second colour takes the place of gold and white. The first moment of a star and the short sparks, which are white in other shells, are a lighter step of its colour (`heat_of`), and its rocket rises in its first colour. The colours are fixed at the top of `palette.rs`. The stars of slate blue are a brighter step of its hue, and
+their trails are the blue itself. All rockets of one figure share one choice, so the colours come in groups. A test watches ten minutes of six shows, and in each at least 60 of 100 shells must have the two colours. Another one draws eight minutes of the show and counts the lit pixels of the sky: more than half must be orange or slate blue, at least 10 of 100 of another colour, and fewer than 20 without any.
 
 ### The Year and Midnight
 
@@ -146,12 +146,12 @@ the year once more, alone and with its two colours swapped.
 
 ## How Fast It Is
 
-These times are from Dec 26, 2026, in release mode on a laptop. A tick has 33 ms. [Tested](../../docs/3-changing-qubix-os/4-apps/23-games.md#tested) says what the show takes on the device.
+These times are from Dec 28, 2026, in release mode on a laptop. A tick has 33 ms. [Tested](../../docs/3-changing-qubix-os/4-apps/23-games.md#tested) says what the show takes on the device.
 
 | Sky | Particles | Two Steps | One Drawing | Slowest of 100 Drawings |
 | --- | --- | --- | --- | --- |
-| Usual | 307 | 0.001 ms | 0.10 ms | 0.14 ms |
-| Full | 2,192 | 0.008 ms | 0.16 ms | 0.19 ms |
+| Usual | 307 | 0.001 ms | 0.13 ms | 0.17 ms |
+| Full | 2,192 | 0.008 ms | 0.22 ms | 0.27 ms |
 
 The time until the kit has the picture on the screen is not in it. Measure again with `cargo test --release -- --ignored --nocapture measure`.
 

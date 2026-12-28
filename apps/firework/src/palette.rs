@@ -6,7 +6,7 @@
 
 use qubix::{Color, Theme};
 
-use crate::patterns::{BLUE, EMBER, GOLD, LIGHT_BLUE, LIGHT_ORANGE, ORANGE, SHELL_TONES, TONES, WHITE};
+use crate::patterns::{BLUE, EMBER, GOLD, HOT_BLUE, HOT_ORANGE, LIGHT_BLUE, ORANGE, SHELL_TONES, TONES, WHITE};
 
 /// Red, green and blue, from 0 to 255.
 pub type Rgb = [f32; 3];
@@ -55,9 +55,13 @@ const GLOWING: u32 = 0xFF9A50;
 /// a theme may have others.
 const SLATE_BLUE: u32 = 0x56728B;
 const WARM_ORANGE: u32 = 0xFF7E30;
-/// The same slate blue as bright as it gets, because the blue itself is too dark for a star.
+/// The same slate blue as bright as it gets, for the greeting. For a star it is too near to white.
 const BRIGHT_BLUE: u32 = 0x9ED1FF;
-const BRIGHT_ORANGE: u32 = 0xFFB484;
+/// The slate blue of a star. The blue itself is too dark for one, so this is a brighter and stronger one of its hue.
+const GLOWING_BLUE: u32 = 0x6BA6DB;
+/// The two colours in the heat of a burst.
+const HEATED_BLUE: u32 = 0xA9D2F7;
+const HEATED_ORANGE: u32 = 0xFFB27E;
 
 /// The night, the horizon, the hills, the city and the water, from above to below.
 const fn fixed(name: &'static str, shells: [u32; 6], greeting: (u32, u32), scene: [u32; 5]) -> Palette {
@@ -67,8 +71,9 @@ const fn fixed(name: &'static str, shells: [u32; 6], greeting: (u32, u32), scene
     [tones[1], tones[2], tones[3], tones[4], tones[5]] = [hex(b), hex(c), hex(d), hex(e), hex(f)];
     (tones[GOLD as usize], tones[WHITE as usize], tones[EMBER as usize]) =
         (hex(WARM_GOLD), hex(WARM_WHITE), hex(GLOWING));
-    (tones[BLUE as usize], tones[LIGHT_BLUE as usize]) = (hex(SLATE_BLUE), hex(BRIGHT_BLUE));
-    (tones[ORANGE as usize], tones[LIGHT_ORANGE as usize]) = (hex(WARM_ORANGE), hex(BRIGHT_ORANGE));
+    (tones[BLUE as usize], tones[LIGHT_BLUE as usize]) = (hex(SLATE_BLUE), hex(GLOWING_BLUE));
+    (tones[HOT_BLUE as usize], tones[HOT_ORANGE as usize]) = (hex(HEATED_BLUE), hex(HEATED_ORANGE));
+    tones[ORANGE as usize] = hex(WARM_ORANGE);
     Palette {
         name,
         tones,

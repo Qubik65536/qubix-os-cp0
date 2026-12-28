@@ -8,16 +8,17 @@ use arcade::Random;
 use crate::particles::{Look, Particle, Pool, Then, STEP};
 
 /// The colours that a shell may have are the first ones of a palette. After them come three with a job, and then the
-/// two colours of Qubix, each with a lighter step for what has to glow.
+/// two colours of Qubix: the slate blue with a step that shines like a star, and both as they are in the heat of a burst.
 pub const SHELL_TONES: u8 = 6;
 pub const GOLD: u8 = 6;
 pub const WHITE: u8 = 7;
 pub const EMBER: u8 = 8;
 pub const BLUE: u8 = 9;
 pub const LIGHT_BLUE: u8 = 10;
-pub const ORANGE: u8 = 11;
-pub const LIGHT_ORANGE: u8 = 12;
-pub const TONES: usize = 13;
+pub const HOT_BLUE: u8 = 11;
+pub const ORANGE: u8 = 12;
+pub const HOT_ORANGE: u8 = 13;
+pub const TONES: usize = 14;
 
 /// How strong a trail of another colour is at least, so that both colours show.
 const LEAST_TRAIL: f32 = 0.6;
@@ -45,14 +46,33 @@ impl Colours {
     pub fn is_qubix(self) -> bool {
         self.first >= BLUE
     }
+
+    /// The colour of its rocket. One with the colours of Qubix shows on the way up what comes.
+    pub fn rocket(self) -> u8 {
+        if self.is_qubix() {
+            self.first
+        } else {
+            EMBER
+        }
+    }
 }
 
-/// The colour of the trail of a star. The light steps leave the colour that they are a step of.
+/// The colour of the trail of a star.
 pub fn trail_of(tone: u8) -> u8 {
     match tone {
-        LIGHT_BLUE => BLUE,
-        LIGHT_ORANGE => ORANGE,
+        LIGHT_BLUE | HOT_BLUE => BLUE,
+        HOT_ORANGE => ORANGE,
         _ => tone,
+    }
+}
+
+/// The colour of a star in the heat of its burst, and of the short sparks at its end. The colours of Qubix stay what they
+/// are, and all others are white then.
+pub fn heat_of(tone: u8) -> u8 {
+    match tone {
+        BLUE | LIGHT_BLUE | HOT_BLUE => HOT_BLUE,
+        ORANGE | HOT_ORANGE => HOT_ORANGE,
+        _ => WHITE,
     }
 }
 
@@ -291,7 +311,9 @@ pub fn burst(
             let flight = Flight { reach: 40.0 * size, drag: 2.6, gravity: 16.0, life: (0.8, 2.0) };
             ball(random, 96, |random, direction, _| {
                 let star = flight.star(random, at, direction, gold);
-                pool.add(Particle { bright: 0.7, trail: 0.35, then: Then::Crackle, ..star });
+                // In the colours of Qubix it breaks into sparks of the other one.
+                let later = if colours.is_qubix() { tone } else { gold };
+                pool.add(Particle { later, turn: 0.9, bright: 0.7, trail: 0.35, then: Then::Crackle, ..star });
             });
             power = 0.7;
         }
@@ -359,6 +381,7 @@ fn next_stage(pool: &mut Pool, random: &mut Random, effects: &mut Effects, last:
     match last.then {
         Then::Nothing => {}
         Then::Cross => {
+            let spark = heat_of(last.later);
             let flight = Flight { reach: 15.0, drag: 3.2, gravity: 14.0, life: (0.7, 0.95) };
             // The cross stands in the direction of the flight, as the shell is made.
             let angle = last.vy.atan2(last.vx) + PI / 4.0;
@@ -367,17 +390,18 @@ fn next_stage(pool: &mut Pool, random: &mut Random, effects: &mut Effects, last:
                 let star = flight.star(random, at, (cosine, sine), last.later);
                 pool.add(Particle { bright: 1.3, trail: 0.8, trail_tone: last.trail_tone, ..star });
             }
-            pool.add(Particle { bright: 1.8, ..Particle::new(last.x, last.y, 0.0, 0.0, 0.08, WHITE) });
+            pool.add(Particle { bright: 1.8, ..Particle::new(last.x, last.y, 0.0, 0.0, 0.08, spark) });
             effects.crackles += 1;
         }
         Then::Crackle => {
+            let spark = heat_of(last.later);
             let flight = Flight { reach: 7.0, drag: 6.0, gravity: 10.0, life: (0.12, 0.35) };
             for _ in 0..4 {
                 let (sine, cosine) = random.range(0.0, TAU).sin_cos();
                 let push = random.range(0.4, 1.0);
-                pool.add(flight.star(random, at, (cosine * push, sine * push), WHITE));
+                pool.add(flight.star(random, at, (cosine * push, sine * push), spark));
             }
-            pool.add(Particle { bright: 1.9, ..Particle::new(last.x, last.y, 0.0, 0.0, 0.07, WHITE) });
+            pool.add(Particle { bright: 1.9, ..Particle::new(last.x, last.y, 0.0, 0.0, 0.07, spark) });
             effects.crackles += 1;
         }
         Then::Ball => {
@@ -451,7 +475,7 @@ mod tests {
 
     #[test]
     fn a_shell_in_the_two_colours_has_no_other_one() {
-        for pattern in Pattern::ALL {
+        for pattern in Pattern::ALL.into_iter().chain([Pattern::Year(2027)]) {
             for (first, second, trail) in
                 [(LIGHT_BLUE, LIGHT_BLUE, None), (ORANGE, LIGHT_BLUE, None), (LIGHT_BLUE, LIGHT_BLUE, Some(ORANGE))]
             {
@@ -459,14 +483,12 @@ mod tests {
                 burst(&mut pool, &mut random, &mut effects, pattern, (160.0, 50.0), Colours { first, second, trail });
                 while !pool.is_empty() {
                     for star in pool.iter() {
-                        // The sparks of a crackle are white in any shell.
-                        assert!(
-                            star.tone >= BLUE || star.tone == WHITE && star.life < 0.4,
-                            "{pattern:?} {}",
-                            star.tone
-                        );
-                        assert!(star.tone == WHITE || star.trail_tone == trail);
-                        assert!(trail.is_none() || star.tone == WHITE || star.trail >= LEAST_TRAIL);
+                        // Neither the heat of the burst nor a spark is white.
+                        let tones = [star.tone, star.later, heat_of(star.tone_now()), trail_of(star.tone_now())];
+                        assert!(tones.iter().all(|tone| *tone >= BLUE), "{pattern:?} {tones:?}");
+                        let is_spark = [HOT_BLUE, HOT_ORANGE].contains(&star.tone);
+                        assert!(is_spark || star.trail_tone == trail);
+                        assert!(trail.is_none() || is_spark || star.trail >= LEAST_TRAIL);
                     }
                     step(&mut pool, &mut random, &mut effects);
                 }

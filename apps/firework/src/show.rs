@@ -5,7 +5,7 @@ use arcade::Random;
 
 use crate::particles::{Look, Particle, Pool, STEP};
 use crate::patterns::{self, Colours, Effects, Pattern};
-use crate::patterns::{BLUE, EMBER, LIGHT_BLUE, LIGHT_ORANGE, ORANGE, SHELL_TONES};
+use crate::patterns::{BLUE, LIGHT_BLUE, ORANGE, SHELL_TONES};
 
 /// How lively the show is, from calm to wild.
 pub const PACES: [&str; 5] = ["Calm", "Gentle", "Lively", "Festive", "Wild"];
@@ -31,9 +31,9 @@ const HEIGHTS: (f32, f32) = (52.0, 84.0);
 /// The time from one finale to the next, in seconds of the show, and the quiet after one.
 const FINALE_GAP: (f32, f32) = (60.0, 85.0);
 const AFTER_FINALE: f32 = 5.0;
-/// Of 100 shells, how many have the colours of Qubix in its palette. A little more than half are sure to be over half
-/// in every few minutes, though a sweep has five of one kind.
-const QUBIX_SHELLS: u32 = 65;
+/// Of 100 shells, how many have the colours of Qubix in its palette: three for each other one, so that they are the most in
+/// every few minutes, though a sweep has five of one kind.
+const QUBIX_SHELLS: u32 = 75;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Rocket {
@@ -44,7 +44,7 @@ pub struct Rocket {
     pub drawn_x: f32,
     pub drawn_y: f32,
     pub pattern: Pattern,
-    colours: Colours,
+    pub colours: Colours,
 }
 
 /// A rocket that waits for its moment.
@@ -114,8 +114,8 @@ impl Show {
         self.pool.is_empty() && self.rockets.is_empty() && self.cues.is_empty() && self.effects.flashes.is_empty()
     }
 
-    /// One of the ways to use the two colours of Qubix: one of them, both in one shell, or light cores of one with
-    /// trails of the other.
+    /// One of the ways to use the two colours of Qubix: one of them, both in one shell, or stars of one with trails of the
+    /// other.
     fn qubix_colours(&mut self) -> Colours {
         let (first, second, trail) = match self.random.below(6) {
             0 => (LIGHT_BLUE, LIGHT_BLUE, None),
@@ -123,7 +123,7 @@ impl Show {
             2 => (LIGHT_BLUE, ORANGE, None),
             3 => (ORANGE, LIGHT_BLUE, None),
             4 => (LIGHT_BLUE, LIGHT_BLUE, Some(ORANGE)),
-            _ => (LIGHT_ORANGE, LIGHT_ORANGE, Some(BLUE)),
+            _ => (ORANGE, ORANGE, Some(BLUE)),
         };
         Colours { first, second, trail }
     }
@@ -327,7 +327,8 @@ impl Show {
             }
             if self.random.chance(55) {
                 let (vx, life) = (self.random.range(-9.0, 9.0), self.random.range(0.25, 0.7));
-                let spark = Particle::new(rocket.x, rocket.y + 2.0, vx, rocket.vy * -0.06, life, EMBER);
+                let spark =
+                    Particle::new(rocket.x, rocket.y + 2.0, vx, rocket.vy * -0.06, life, rocket.colours.rocket());
                 let (gravity, phase) = (34.0, self.random.unit());
                 self.pool.add(Particle { gravity, phase, bright: 0.6, look: Look::Glitter, ..spark });
             }
@@ -359,6 +360,7 @@ impl Show {
 mod tests {
     use super::*;
     use crate::particles::MAX_PARTICLES;
+    use crate::patterns::EMBER;
 
     fn show(seed: u64) -> Show {
         Show::new(Random::new(seed))
@@ -478,7 +480,9 @@ mod tests {
                 seen.extend(show.rockets[from..].iter().map(|rocket| rocket.colours));
             }
             let own: Vec<_> = seen.iter().filter(|colours| colours.is_qubix()).collect();
-            assert!(own.len() * 2 >= seen.len(), "pace {pace}: {} of {}", own.len(), seen.len());
+            assert!(own.len() * 10 >= seen.len() * 6, "pace {pace}: {} of {}", own.len(), seen.len());
+            // Its rockets rise in the colour that they burst in, and the others with an ember.
+            assert!(seen.iter().all(|shell| shell.rocket() == if shell.is_qubix() { shell.first } else { EMBER }));
             let tones = |colour: u8| own.iter().filter(|shell| shell.trail.is_none() && shell.first == colour).count();
             assert!(tones(LIGHT_BLUE) > 5 && tones(ORANGE) > 5, "one colour, or both");
             assert!(own.iter().any(|shell| shell.first == shell.second && shell.trail.is_none()));
