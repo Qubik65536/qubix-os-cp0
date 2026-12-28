@@ -123,6 +123,11 @@ pub const Places = struct {
         at: i64 = 0,
     };
 
+    /// What place.conf has, or nothing when it isn't there. One byte more than `max_file` says that it is too long.
+    fn readSettings(io: std.Io, path: []const u8, buffer: *[max_file + 1]u8) ![]const u8 {
+        return paths.readFile(io, .cwd(), path, buffer) catch |err| if (err == error.FileNotFound) "" else err;
+    }
+
     fn parseSettings(self: *Places, text: []const u8) void {
         var lines = std.mem.tokenizeAny(u8, text, "\r\n");
         while (lines.next()) |line| {
@@ -137,27 +142,30 @@ pub const Places = struct {
     pub fn refresh(self: *Places, io: std.Io, environment: *const Map) void {
         if (!has_files) return;
         var path: [std.Io.Dir.max_path_bytes]u8 = undefined;
-        var buffer: [max_file]u8 = undefined;
-        const text = std.Io.Dir.cwd().readFile(io, fixPath(environment, &path) orelse return, &buffer) catch return;
-        self.fix = parseFix(text) orelse self.fix;
+        var buffer: [max_file + 1]u8 = undefined;
+        const text = paths.readFile(io, .cwd(), fixPath(environment, &path) orelse return, &buffer) catch return;
+        self.fix = parseFix(paths.wholeLines(text, max_file)) orelse self.fix;
     }
 
     pub fn load(io: std.Io, environment: *const Map) Places {
         var self: Places = .{};
         if (!has_files) return self;
         var path: [std.Io.Dir.max_path_bytes]u8 = undefined;
-        var buffer: [max_file]u8 = undefined;
+        var buffer: [max_file + 1]u8 = undefined;
         if (paths.config(environment, "place.conf", &path)) |place| {
-            if (std.Io.Dir.cwd().readFile(io, place, &buffer)) |text| self.parseSettings(text) else |_| {}
+            if (readSettings(io, place, &buffer)) |text| self.parseSettings(paths.wholeLines(text, max_file)) else |err| std.log.info("can't read {s}: {t}", .{ place, err });
         }
         self.refresh(io, environment);
         return self;
     }
 
+    /// A file that can't be read whole stays as it is, as nobody knows what would be lost.
     fn save(self: *const Places, io: std.Io, environment: *const Map) !void {
         if (!has_files) return;
         var path: [std.Io.Dir.max_path_bytes]u8 = undefined;
         const file = paths.config(environment, "place.conf", &path) orelse return error.NoFolder;
+        var old: [max_file + 1]u8 = undefined;
+        if ((try readSettings(io, file, &old)).len > max_file) return error.FileTooBig;
         var buffer: [max_file]u8 = undefined;
         var writer: std.Io.Writer = .fixed(&buffer);
         try writer.print("# The place that Satellites and Aircraft use: that of GPS, or the one below.\nuse {t}\n", .{self.use});
@@ -353,6 +361,45 @@ test "the place comes from the last fix or by hand, and is kept for the next app
         const stat = try std.Io.Dir.cwd().statFile(io, keeper.path, .{});
         try std.testing.expectEqual(0o600, stat.permissions.toMode() & 0o777);
     }
+}
+
+test "a place that is cut off in a long file is none, and the file stays" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const dir = directory.dir;
+    var home: [128]u8 = undefined;
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_HOME", try std.fmt.bufPrint(&home, ".zig-cache/tmp/{s}", .{directory.sub_path}));
+    const name = ".config/qubix/place.conf";
+    try dir.createDirPath(io, ".config/qubix");
+    const line = "\nplace 51.4779 N, 0.0015 W";
+    const start = "\nplace 51.4779 1";
+    var text: [2 * max_file]u8 = @splat('#');
+    @memcpy(text[max_file - line.len ..][0..line.len], line);
+    try dir.writeFile(io, .{ .sub_path = name, .data = text[0..max_file] });
+    try std.testing.expect(Places.load(io, &environment).hand != null);
+    // The longitude goes on past what is read: 12.5 and not 1.
+    @memset(&text, '#');
+    @memcpy(text[max_file - start.len ..][0..start.len], start);
+    @memcpy(text[max_file..][0..4], "2.5\n");
+    const long = text[0 .. max_file + 4];
+    try dir.writeFile(io, .{ .sub_path = name, .data = long });
+    var places: Places = .load(io, &environment);
+    try std.testing.expectEqual(null, places.hand);
+    places.hand = sample;
+    try std.testing.expectError(error.FileTooBig, places.save(io, &environment));
+    var read: [2 * max_file]u8 = undefined;
+    try std.testing.expectEqualStrings(long, try dir.readFile(io, name, &read));
+    if (builtin.os.tag == .windows) return;
+    // Neither does a pipe hold it up, and it stays a pipe.
+    try dir.deleteFile(io, name);
+    var path: [160]u8 = undefined;
+    var pipes: paths.TestPipes = try .make(io, &.{try std.fmt.bufPrint(&path, "{s}/{s}", .{ environment.get("QUBIX_HOME").?, name })});
+    try std.testing.expectEqual(null, Places.load(io, &environment).hand);
+    try std.testing.expectError(error.NotAFile, places.save(io, &environment));
+    try pipes.expectNoWait();
 }
 
 test "a damaged fix is no place" {

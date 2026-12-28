@@ -58,7 +58,7 @@ The place never leaves the device, and no log has it.
 | File | What Is in It |
 | --- | --- |
 | `~/.local/state/qubix/last-fix` | It has the last fix. GPS writes the first one at once, then one a minute while the place changes by 100 m or more, and every 10 minutes at rest. A recording that GPS plays back is never written. |
-| `~/.config/qubix/place.conf` | It has a place typed by hand, such as `51.4779 -0.0015` or `51.4779 N, 0.0015 W`, and which of the two counts. |
+| `~/.config/qubix/place.conf` | It has a place typed by hand, such as `51.4779 -0.0015` or `51.4779 N, 0.0015 W`, and which of the two counts. One that can't be read, or has more than 512 bytes, is never replaced, and the screen says that the place isn't saved. |
 
 ## Tested
 
