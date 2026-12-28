@@ -59,6 +59,9 @@ const register = struct {
     const fifo = 0x3F;
 };
 
+/// The bytes that each of its two memories holds.
+const memory_size = 64;
+
 /// The states of the chip that matter here, from its register MARCSTATE.
 const state_idle = 0x01;
 const state_receive = 0x0D;
@@ -240,16 +243,17 @@ pub const Traffic = struct {
         };
     }
 
-    /// How many bytes came in. While one arrives the answer can be wrong, says the chip's errata, so two answers have
-    /// to agree. Null when there were more than it holds.
+    /// How many bytes came in. While one arrives the answer can be wrong, says the chip's errata (SWRZ020), so two answers in a row have
+    /// to agree. Without that nothing may be read yet, and the look counts as failed. Null when there were more than the memory holds:
+    /// the chip has a flag for it, but may also say 65 without the flag.
     fn waiting(chip: anytype) !?u8 {
         var last = try status(chip, register.receive_bytes);
         for (0..8) |_| {
             const again = try status(chip, register.receive_bytes);
-            if (again == last) break;
+            if (again == last) return if (last > memory_size) null else last;
             last = again;
         }
-        return if (last & 0x80 != 0) null else last;
+        return error.Unsettled;
     }
 
     /// Expects a chip that was reset, since each speed writes only what it needs. That is for `Device`, which knows how long to wait.
@@ -515,10 +519,10 @@ pub const Device = struct {
 const FakeChip = struct {
     registers: [0x40]u8 = @splat(0),
     state: u8 = state_idle,
-    received: [64]u8 = undefined,
+    received: [memory_size]u8 = undefined,
     received_len: usize = 0,
     has_overflow: bool = false,
-    sent: [64]u8 = undefined,
+    sent: [memory_size]u8 = undefined,
     sent_len: usize = 0,
     /// Packets put on the air.
     count: usize = 0,
@@ -528,6 +532,8 @@ const FakeChip = struct {
     fails_in: ?usize = null,
     /// It fails after it has done what it was told.
     fails_late: bool = false,
+    /// What it says first when it is asked how many bytes came in.
+    counts: []const u8 = &.{},
     /// Nobody is there, and the line stays at this level.
     line: ?u8 = null,
     /// How many accesses it got.
@@ -546,6 +552,12 @@ const FakeChip = struct {
         }
         self.received[self.received_len] = byte;
         self.received_len += 1;
+    }
+
+    fn countNow(self: *FakeChip) u8 {
+        if (self.counts.len == 0) return @as(u8, @intCast(self.received_len)) | @as(u8, if (self.has_overflow) 0x80 else 0);
+        defer self.counts = self.counts[1..];
+        return self.counts[0];
     }
 
     fn next(self: *FakeChip) u8 {
@@ -609,7 +621,7 @@ const FakeChip = struct {
         } else for (bytes[1..]) |*byte| {
             byte.* = switch (address) {
                 register.fifo => self.next(),
-                register.receive_bytes => @as(u8, @intCast(self.received_len)) | @as(u8, if (self.has_overflow) 0x80 else 0),
+                register.receive_bytes => self.countNow(),
                 register.state => self.state,
                 register.rssi => self.signal,
                 else => self.registers[address],
@@ -796,6 +808,59 @@ test "a packet that comes slowly is waited for, and damage is dropped" {
     try std.testing.expectEqual(null, try traffic.receive(&chip, 1200, &buffer));
     chip.hear("Still here", true);
     try std.testing.expectEqualStrings("Still here", (try traffic.receive(&chip, 1300, &buffer)).?);
+}
+
+test "nothing is read before two answers agree how much came in, and more than the memory holds starts anew" {
+    var chip: FakeChip = .{};
+    var traffic = try testTraffic(&chip, .north_america);
+    var buffer: [frame.max_packet]u8 = undefined;
+    // A bad answer before the length is read, and one in the middle of a packet.
+    chip.hear("Hello", true);
+    chip.counts = &.{ 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 0, &buffer));
+    try std.testing.expectEqual(8, chip.received_len);
+    try std.testing.expect(try traffic.channelBusy(&chip));
+    chip.counts = &.{ 8, 7, 8, 8, 64, 0, 64, 0, 64, 0, 64, 0, 64 };
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 20, &buffer));
+    try std.testing.expectEqual(7, chip.received_len);
+    try std.testing.expectEqualStrings("Hello", (try traffic.receive(&chip, 40, &buffer)).?);
+    try std.testing.expect(!try traffic.channelBusy(&chip));
+    // The length was read, but the transfer failed, and nobody knows how much is left.
+    chip.hear("Lost", true);
+    chip.counts = &.{ 7, 7, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+    chip.fails_in = 2;
+    chip.fails_late = true;
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 60, &buffer));
+    chip.fails_late = false;
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 80, &buffer));
+    chip.hear("Found", true);
+    try std.testing.expectEqualStrings("Found", (try traffic.receive(&chip, 100, &buffer)).?);
+    // The longest packet fills the memory.
+    const longest: [parts.max_size]u8 = @splat('x');
+    chip.hear(&longest, true);
+    try std.testing.expectEqual(memory_size, chip.received_len);
+    try std.testing.expectEqualStrings(&longest, (try traffic.receive(&chip, 120, &buffer)).?);
+    // One byte more came in, with the flag and without it.
+    for ([_]u8{ 65, 65 | 0x80 }) |count| {
+        chip.hear(&longest, true);
+        chip.counts = &.{ count, count };
+        try std.testing.expectEqual(null, try traffic.receive(&chip, 140, &buffer));
+        try std.testing.expectEqual(0, chip.received_len);
+        try std.testing.expectEqual(state_receive, chip.state);
+        chip.hear("Hello again", true);
+        try std.testing.expectEqualStrings("Hello again", (try traffic.receive(&chip, 160, &buffer)).?);
+    }
+}
+
+test "a cap that never settles on an answer is a fault" {
+    var chip: FakeChip = .{};
+    var traffic = try testTraffic(&chip, .north_america);
+    var buffer: [frame.max_packet]u8 = undefined;
+    for (0..100) |step| {
+        chip.counts = &.{ 1, 2, 1, 2, 1, 2, 1, 2, 1 };
+        if (traffic.receive(&chip, step * 50, &buffer)) |heard| try std.testing.expectEqual(null, heard) else |err| return std.testing.expectEqual(error.RadioFailed, err);
+    }
+    return error.TestUnexpectedResult;
 }
 
 test "a cap that fails for a moment doesn't stop the radio" {
