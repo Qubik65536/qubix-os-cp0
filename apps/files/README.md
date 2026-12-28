@@ -70,7 +70,8 @@ Files keeps no settings. The selection of each folder is only in memory.
 
 - A folder that cannot be read says so in its place. An entry without a readable size says `No Access`.
 - An error or Esc deletes the hidden copy, and nothing else has changed. Esc works until the original is being deleted.
-- If the original of a move cannot be deleted, or if it or its copy changed meanwhile, both stay, and the screen says `Copied, but the original stays.`.
+- If the original of a move cannot be deleted, or if it or its copy changed meanwhile, both stay, and the screen says `Copied, but the original stays.`. Before Files deletes anything in a folder, it tries `rmdir`: that never deletes a folder with something in it, but it fails at once if the folder itself may not go, for example from one without write permission. Then nothing in it is touched.
+- If the deletion fails later, some entries are gone already. The screen then says `Copied. Part of the original stays.`, and the folders that stay keep their permissions. The copy is whole.
 - After a power cut the hidden copy stays. The next paste deletes it, as there is a record of it. Files deletes no hidden entry without one, whatever its name is. Without room for a record the paste goes on, and then a hidden copy would stay.
 - If the power goes between the two renames of a replaced folder, the old one keeps its `.qubix-replaced-` name. No paste deletes it.
 - Where no second task can start, the paste runs at once and the screen waits.

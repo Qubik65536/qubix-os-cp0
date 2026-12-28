@@ -244,6 +244,8 @@ const Trial = struct {
     holds_original: std.atomic.Value(bool) = .init(false),
     /// No file may be read again to compare it, so the marks alone have to say that nothing changed.
     has_only_marks: bool = false,
+    /// How many entries of the original go before the disk fails.
+    removals: ?u64 = null,
 };
 
 /// Says on the disk, before there is a hidden copy, which one it will be. While the copy runs the
@@ -334,6 +336,8 @@ pub const Paste = struct {
     /// The move made a whole copy, but the original couldn't be deleted for this reason.
     /// error.Changed when the two aren't the same any more.
     original_stays: ?anyerror = null,
+    /// How many entries of the original are gone. If it stays, more than none means that only a part of it does.
+    removed: u64 = 0,
     /// The files of a move as they were copied: the mark of each original, and that of its copy without a name.
     copied: std.AutoHashMapUnmanaged(u64, u64) = .empty,
     /// The entries of the original that are still what was copied.
@@ -524,6 +528,13 @@ pub const Paste = struct {
         while (try entries.next(io)) |entry| try self.compare(folder, entry.name, copied, entry.name, depth + 1);
     }
 
+    /// Deletes a file, a link or an empty folder of the original.
+    fn drop(self: *Paste, from: Dir, name: []const u8, is_folder: bool) !void {
+        if (self.trial.removals) |most| if (self.removed >= most) return error.InputOutput;
+        try if (is_folder) from.deleteDir(self.io, name) else from.deleteFile(self.io, name);
+        self.removed += 1;
+    }
+
     /// Deletes the original, entry by entry, each only if its copy is still the same. One that came
     /// meanwhile stays, and so do the folders around it.
     fn retire(self: *Paste, from: Dir, name: []const u8, to: Dir, new: []const u8, depth: usize) !void {
@@ -531,20 +542,25 @@ pub const Paste = struct {
         const stat = from.statFile(io, name, .{ .follow_symlinks = false }) catch |err| return if (err == error.FileNotFound) {} else err;
         if (stat.kind != .directory) {
             try self.compareEntry(from, name, stat, to, new);
-            return from.deleteFile(io, name);
+            return self.drop(from, name, false);
         }
         if (depth == max_depth) return error.Changed;
         var copied = try to.openDir(io, new, .{ .follow_symlinks = false });
         defer copied.close(io);
-        // Nothing can be deleted in a folder without write permission.
-        if (File.Permissions.has_executable_bit and stat.permissions.toMode() & 0o700 != 0o700) from.setFilePermissions(io, name, .fromMode(0o700), .{}) catch {};
+        // With something in it, this deletes nothing, but the system looks first whether the folder itself may go. If not, as in a
+        // folder without write permission, everything in it stays too.
+        if (self.drop(from, name, true)) return else |err| if (err != error.DirNotEmpty) return err;
+        // Nothing can be deleted in a folder without write permission. It gets its own permissions back if it stays.
+        const is_closed = File.Permissions.has_executable_bit and stat.permissions.toMode() & 0o700 != 0o700;
+        if (is_closed) from.setFilePermissions(io, name, .fromMode(0o700), .{}) catch {};
+        errdefer if (is_closed) from.setFilePermissions(io, name, .fromMode(stat.permissions.toMode() & 0o7777), .{}) catch {};
         var folder = try from.openDir(io, name, .{ .iterate = true, .follow_symlinks = false });
         defer folder.close(io);
         // Some file systems skip entries when others are deleted meanwhile, so it looks again.
         for (0..16) |_| {
             var entries = folder.iterate();
             while (try entries.next(io)) |entry| try self.retire(folder, entry.name, copied, entry.name, depth + 1);
-            from.deleteDir(io, name) catch |err| if (err == error.DirNotEmpty) continue else return err;
+            self.drop(from, name, true) catch |err| if (err == error.DirNotEmpty) continue else return err;
             return;
         }
         return error.DirNotEmpty;
@@ -685,6 +701,7 @@ pub const Paste = struct {
         self.replaces = request.replaces;
         self.trouble.length = 0;
         self.original_stays = null;
+        self.removed = 0;
         self.phase.store(.counting, .release);
         for ([_]*std.atomic.Value(u64){ &self.bytes, &self.total_bytes, &self.entries, &self.total_entries }) |value| value.store(0, .monotonic);
         self.cancels.store(false, .release);
@@ -1212,14 +1229,67 @@ test "a missing right stops the paste, names the file and leaves nothing half do
     try std.testing.expectError(error.AccessDenied, trying.paste("trip", .{}));
     try std.testing.expectEqualStrings("", test_paste.trouble.slice());
     try trying.directory.dir.setFilePermissions(io, "to", .fromMode(0o755), .{});
-    // The copy is whole but the original can't go: both stay, and the move says so.
-    try trying.directory.dir.setFilePermissions(io, "from", .fromMode(0o555), .{});
-    test_paste.trial.is_other_disk = true;
-    try trying.write("from/trip/plan.md", "the plan");
-    try trying.paste("trip", .{ .is_move = true });
-    try expectTrip(&trying, "to");
-    try std.testing.expectEqual(error.AccessDenied, test_paste.original_stays.?);
-    try trying.directory.dir.setFilePermissions(io, "from", .fromMode(0o755), .{});
+}
+
+test "a folder that may not go from its own folder stays whole, with its permissions" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_]std.posix.mode_t{ 0o755, 0o555 }) |mode| for ([_]std.posix.mode_t{ 0o555, 0o755 }) |around| {
+        errdefer std.debug.print("{o} in {o}\n", .{ mode, around });
+        var trying: Trying = undefined;
+        try trying.init();
+        defer trying.deinit();
+        if (!permissionsCount(&trying)) return error.SkipZigTest;
+        const dir = trying.directory.dir;
+        try makeTrip(&trying);
+        try dir.setFilePermissions(io, "from/trip", .fromMode(mode), .{});
+        try dir.setFilePermissions(io, "from", .fromMode(around), .{});
+        test_paste.trial.is_other_disk = true;
+        try trying.paste("trip", .{ .is_move = true });
+        try dir.setFilePermissions(io, "from", .fromMode(0o755), .{});
+        try expectTrip(&trying, "to");
+        try std.testing.expectEqual(mode, (try dir.statFile(io, "to/trip", .{})).permissions.toMode() & 0o777);
+        if (around == 0o755) {
+            try std.testing.expectEqual(null, test_paste.original_stays);
+            try trying.expectOnly("from", &.{});
+            continue;
+        }
+        try std.testing.expectEqual(error.AccessDenied, test_paste.original_stays.?);
+        try std.testing.expectEqual(0, test_paste.removed);
+        try expectTrip(&trying, "from");
+        try std.testing.expectEqual(mode, (try dir.statFile(io, "from/trip", .{})).permissions.toMode() & 0o777);
+    };
+}
+
+test "a removal that fails halfway says so, and what stays keeps its permissions" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    // The trip has six entries with itself.
+    for (0..7) |removals| {
+        errdefer std.debug.print("after {d}\n", .{removals});
+        var trying: Trying = undefined;
+        try trying.init();
+        defer trying.deinit();
+        const dir = trying.directory.dir;
+        try makeTrip(&trying);
+        try dir.setFilePermissions(io, "from/trip", .fromMode(0o555), .{});
+        test_paste.trial.is_other_disk = true;
+        test_paste.trial.removals = removals;
+        try trying.paste("trip", .{ .is_move = true });
+        try expectTrip(&trying, "to");
+        try std.testing.expectEqual(removals, test_paste.removed);
+        if (removals == 6) {
+            try std.testing.expectEqual(null, test_paste.original_stays);
+            try trying.expectOnly("from", &.{});
+            continue;
+        }
+        try std.testing.expectEqual(error.InputOutput, test_paste.original_stays.?);
+        for ([_][]const u8{ "from/trip", "from/trip/day" }) |path| {
+            const stat = dir.statFile(io, path, .{}) catch |err| if (err == error.FileNotFound and !std.mem.eql(u8, path, "from/trip")) continue else return err;
+            try std.testing.expectEqual(0o555, stat.permissions.toMode() & 0o777);
+        }
+        if (removals == 0) try expectTrip(&trying, "from");
+    }
 }
 
 test "a pipe is refused rather than waited for" {

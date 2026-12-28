@@ -684,7 +684,7 @@ pub const Files = struct {
         self.taken = null;
         if (self.paste.original_stays) |err| {
             std.log.info("can't delete the original: {t}", .{err});
-            self.message = "Copied, but the original stays.";
+            self.message = if (self.paste.removed == 0) "Copied, but the original stays." else "Copied. Part of the original stays.";
         }
     }
 
@@ -2183,6 +2183,29 @@ test "a paste that fails says why and names the file" {
         try std.testing.expectEqualStrings(case.message, files.message.?);
         // A notification is one line of the content box.
         try std.testing.expect(kit.mono.measure(case.message) <= content_width - 2 * kit.ui.Space.medium.pixels());
+    }
+}
+
+test "a move whose original can't go says whether all of it stays" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_][]const u8{ "Copied, but the original stays.", "Copied. Part of the original stays." }, 0..) |message, removals| {
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        var home_buffer: [paths.max_path]u8 = undefined;
+        const home = try makeHome(&directory, &home_buffer);
+        try directory.dir.createDirPath(io, "home/plan/more");
+        try directory.dir.writeFile(io, .{ .sub_path = "home/plan/one", .data = "one" });
+        test_files.init(io, home, null);
+        const files = &test_files;
+        files.paste.trial.is_other_disk = true;
+        files.paste.trial.removals = removals;
+        try pasteInto(files, "plan", 'x', "photos");
+        try std.testing.expectEqualStrings(message, files.message.?);
+        try std.testing.expect(kit.mono.measure(message) <= content_width - 2 * kit.ui.Space.medium.pixels());
+        var buffer: [8]u8 = undefined;
+        try std.testing.expectEqualStrings("one", try directory.dir.readFile(io, "home/photos/plan/one", &buffer));
+        _ = try directory.dir.statFile(io, "home/plan", .{});
     }
 }
 
