@@ -44,7 +44,7 @@ Use the name of your user and the address of the device instead of `ada@192.0.2.
 
    ```sh
    scp qubix-os_0.1.0_arm64.deb ada@192.0.2.7:
-   ssh -t ada@192.0.2.7 sudo apt install ./qubix-os_0.1.0_arm64.deb
+   ssh -t ada@192.0.2.7 "sudo apt update && sudo apt install ./qubix-os_0.1.0_arm64.deb"
    ```
 
 2. Restart the device once if you use Bluetooth.
@@ -55,12 +55,13 @@ You can also do it without a computer. In a terminal on the device, type:
 
 ```sh
 curl -fLO https://github.com/Qubik65536/qubix-os-cp0/releases/download/v0.1.0/qubix-os_0.1.0_arm64.deb &&
+sudo apt update &&
 sudo apt install ./qubix-os_0.1.0_arm64.deb
 ```
 
-`&&` runs the next line only if the one before it worked. If `curl` shows an error, nothing is installed: type both lines again.
+`&&` runs the next line only if the one before it worked. If `curl` shows an error, nothing is installed: type all lines again.
 
-**The device needs the internet for this.** `apt`, the program that installs packages, also installs what Qubix OS needs: Rime, for Chinese input, and
+**The device needs the internet for this.** `apt update` fetches the newest lists of packages. `apt`, the program that installs packages, also installs what Qubix OS needs: Rime, for Chinese input, and
 programs that some apps use, such as `python3` for Python. To leave out the programs for apps, add `--no-install-recommends` after `apt install`.
 
 ### Build the Package Yourself

@@ -6,7 +6,7 @@ you choose which one starts.
 | File | What It Is For |
 | --- | --- |
 | `qubix-os_…_arm64.deb` | It installs Qubix OS on your CardputerZero. |
-| `qubix-emulator-macos.zip`, `-linux.zip` or `-windows.zip` | It shows Qubix OS in a window on your computer. You need no device. |
+| `qubix-emulator-macos.zip`, `-linux.zip` or `-windows.zip` | It shows Qubix OS in a window on your computer. You need no device. The one for macOS needs a Mac with Apple silicon, and the others a 64-bit PC. |
 | `yaegi-linux-arm64.tar.gz` | It is Go's prompt for the Go app on the device. You need it only for that. |
 
 ## Install It on the Device
@@ -14,6 +14,7 @@ you choose which one starts.
 Copy the `.deb` file to the device, and type this in the folder with the file:
 
 ```sh
+sudo apt update
 sudo apt install ./qubix-os_*_arm64.deb
 ```
 

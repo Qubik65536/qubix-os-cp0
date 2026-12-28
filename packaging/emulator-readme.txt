@@ -6,6 +6,7 @@ on a CardputerZero in a window. You need no device.
 
 Start "qubix-emulator" in this folder. Keep the other files beside it.
 
+- The programs for macOS need a Mac with Apple silicon.
 - macOS may block the programs, because they aren't signed. In a terminal, type
   xattr -dr com.apple.quarantine and the path of this folder.
 - If Linux says "Permission denied", type chmod +x qubix-* in this folder.

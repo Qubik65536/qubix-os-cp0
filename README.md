@@ -35,7 +35,7 @@ Rust or OCaml.
 ## Try It on Your Computer
 
 **Without building anything:** take the file for macOS, Linux or Windows from the [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest), unpack it, and start
-`qubix-emulator`. The README in it helps if your system blocks it.
+`qubix-emulator`. The one for macOS needs a Mac with Apple silicon, and the others a 64-bit PC. The README in it helps if your system blocks it.
 
 **From the source:** You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
 [rustup](https://rustup.rs). [Set Up Your Computer](docs/2-making-apps/01-set-up-your-computer.md) has the commands to install them, and
@@ -74,6 +74,7 @@ the [UI Kit Catalogue](docs/catalogue.html) with **Download raw file** on GitHub
 Download `qubix-os_0.1.0_arm64.deb` from the [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest), copy it to the device, and type this there:
 
 ```sh
+sudo apt update
 sudo apt install ./qubix-os_0.1.0_arm64.deb
 ```
 
