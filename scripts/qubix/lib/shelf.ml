@@ -35,6 +35,18 @@ let code_of name =
   let plain = String.concat "" (String.split_on_char '-' name) |> String.uppercase_ascii in
   String.sub plain 0 (min 8 (String.length plain))
 
+(* UTF-8 without control characters, such as a tab: isPlainText in apps/store/src/catalogue.zig. The Store leaves out an app with any
+   other title or summary. *)
+let is_plain text =
+  let is_control character = let code = Uchar.to_int character in code < 0x20 || (code >= 0x7f && code < 0xa0) in
+  let rec from at =
+    at >= String.length text
+    ||
+    let found = String.get_utf_8_uchar text at in
+    Uchar.utf_decode_is_valid found && (not (is_control (Uchar.utf_decode_uchar found))) && from (at + Uchar.utf_decode_length found)
+  in
+  from 0
+
 (* The lines of app.conf that the shelf needs and that a new app doesn't have yet. *)
 let conf_findings ~name text =
   let value key = Option.value (App.value text key) ~default:"" in
@@ -45,26 +57,32 @@ let conf_findings ~name text =
   in
   let title = if value "title" = "" then title_of name else value "title" in
   let long label text most = if String.length text > most then [ Correct (Printf.sprintf "The %s in app.conf has %d bytes. The Store shows %d at most." label (String.length text) most) ] else [] in
+  let strange label text =
+    if is_plain text then [] else [ Correct (Printf.sprintf "The %s in app.conf has a tab, another control character, or bytes that aren't UTF-8. Write plain text on one line." label) ]
+  in
   let problems =
     (if missing = [] then [] else [ Correct ("app.conf needs the lines " ^ String.concat " | " missing ^ ", with your own text.") ])
     @ (if value "version" = "" || is_version (value "version") then []
        else [ Correct (Printf.sprintf "The version %S in app.conf isn't valid. Write one such as 1.0.0." (value "version")) ])
     @ long "title" title max_title
+    @ strange "title" title
     @ long "summary" (value "summary") max_summary
+    @ strange "summary" (value "summary")
   in
   if problems = [] then [ Good "app.conf has a version, summary, author and licence." ] else problems
 
-(* The rows of an icon, or None when it isn't 24 lines of 24 dots and hashes. *)
+(* The rows of an icon, or None when it isn't 24 lines of 24 dots and hashes. The package has the file as it is, so nothing is trimmed:
+   for kit/icon.zig a space more makes another icon. Lines may end with a carriage return and a newline, and empty ones don't count. *)
 let icon_rows text =
-  let rows = String.split_on_char '\n' text |> List.map String.trim |> List.filter (( <> ) "") in
+  let rows = String.map (function '\r' -> '\n' | mark -> mark) text |> String.split_on_char '\n' |> List.filter (( <> ) "") in
   let is_row row = String.length row = icon_size && String.for_all (fun mark -> mark = '.' || mark = '#') row in
   if List.length rows = icon_size && List.for_all is_row rows then Some rows else None
 
 let icon_findings ~example text =
   match text with
   | None -> [ Correct "There is no icon. Draw one in icon.txt: 24 lines of 24 marks, . and #." ]
-  | Some text when icon_rows text = None -> [ Correct "The icon isn't 24 lines of 24 marks, . and #." ]
-  | Some text when Some text = example -> [ Correct "The icon is still the one of the example. Draw your own in icon.txt." ]
+  | Some text when icon_rows text = None -> [ Correct "The icon isn't 24 lines of 24 marks, . and #. A space counts as a mark too." ]
+  | Some text when icon_rows text = Option.bind example icon_rows -> [ Correct "The icon is still the one of the example. Draw your own in icon.txt." ]
   | Some _ -> [ Good "The icon is 24 by 24." ]
 
 let readme_findings = function
@@ -138,20 +156,28 @@ let private_findings folder =
   in
   match List.concat_map of_file (files_in folder) with [] -> [ Good "No key, address or home folder is in the files." ] | found -> found
 
+(* A file of the app, or None when it is missing, no ordinary file, or can't be read. *)
+let own_file folder name = match Files.read (Filename.concat folder name) with text -> Some text | exception Sys_error _ -> None
+
+(* The package takes the text of this file, so another name isn't enough. *)
+let licence_file = "LICENSE"
+
 let licence_findings folder =
-  let is_licence name = List.exists (fun prefix -> String.starts_with ~prefix (String.uppercase_ascii name)) [ "LICENSE"; "LICENCE"; "COPYING" ] in
-  if Array.exists is_licence (Sys.readdir folder) then [ Good "The licence is there." ]
-  else [ Correct "There is no LICENSE file. Without one nobody may share or change the app." ]
+  let is_similar name =
+    List.exists (fun prefix -> String.starts_with ~prefix (String.uppercase_ascii name)) [ "LICENSE"; "LICENCE"; "COPYING" ] && own_file folder name <> None
+  in
+  if own_file folder licence_file <> None then [ Good "The licence is there." ]
+  else
+    match List.find_opt is_similar (List.sort compare (Array.to_list (Sys.readdir folder))) with
+    | Some name -> [ Correct (Printf.sprintf "The licence is in %s. Name the file LICENSE, as the package takes the text from there." name) ]
+    | None -> [ Correct "There is no LICENSE file that can be read. Without one nobody may share or change the app." ]
 
 let name_findings ~built_in name =
   if List.mem name built_in then [ Correct ("app.conf: " ^ App.taken_name name) ] else []
 
 (* Everything that can be seen without building. [example] is the icon a new app starts with. *)
 let look_through ~built_in ~example folder (conf : App.conf) =
-  let read name =
-    let path = Filename.concat folder name in
-    if Sys.file_exists path then Some (Files.read path) else None
-  in
+  let read = own_file folder in
   name_findings ~built_in conf.name
   @ conf_findings ~name:conf.name (Option.value (read "app.conf") ~default:"")
   @ icon_findings ~example (read conf.icon)
@@ -241,6 +267,6 @@ let check ~root ~cwd argument =
     let* () = if is_device_program program then Ok () else Error "The build for the device isn't a program for arm64 Linux." in
     let read name = Files.read (Filename.concat folder name) in
     let into = List.fold_left Filename.concat folder [ "zig-out"; "store" ] in
-    let* size = pack ~into ~name:conf.name ~conf:(read "app.conf") ~icon:(read conf.icon) ~program ~licences:(licences ~root ~language:conf.language ~name:conf.name (read "LICENSE")) in
+    let* size = pack ~into ~name:conf.name ~conf:(read "app.conf") ~icon:(read conf.icon) ~program ~licences:(licences ~root ~language:conf.language ~name:conf.name (read licence_file)) in
     show [ Good (Printf.sprintf "It is built for the device, as a package of %d KB." ((size + 1023) / 1024)) ];
     Ok (Printf.sprintf "\n%s %s.\n\nThe package for the Store is in %s." by_hand argument into)

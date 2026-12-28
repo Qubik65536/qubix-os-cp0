@@ -38,7 +38,11 @@ these words:
 
 **The lines of `app.conf`** have limits: `title`, the name on Home and in the Store, has up to 32 bytes,
 `summary` 160 and `version` 24. A version starts with a digit, such as `1.0.0`. Without a `title`,
-`my-app` is shown as `My App`.
+`my-app` is shown as `My App`. Title and summary are plain text in UTF-8, in any language, without tabs and other control characters.
+
+**The icon** has rows of exactly 24 marks. A space counts as a mark too, so put none before or after a row.
+
+**The licence** has to be in a file with the name `LICENSE`. A file such as `COPYING` or `LICENSE.md` doesn't count, as the package takes the text from `LICENSE`.
 
 ## What Only You Can See
 

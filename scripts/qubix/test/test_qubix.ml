@@ -1459,6 +1459,47 @@ let shelf () =
   put "LICENSE" "MIT\n";
   put "icon.txt" icon;
   check "nothing left" (List.for_all (function Shelf.Good _ -> true | _ -> false) (look "pixel-pet"));
+  (* The Store leaves out an app with such a title or summary. Its test in apps/store/src/catalogue.zig has the same rule. *)
+  let with_line line = String.concat "\n" (List.filter (fun old -> not (String.starts_with ~prefix:"summary" line && String.starts_with ~prefix:"summary" old)) (String.split_on_char '\n' conf)) ^ line ^ "\n" in
+  List.iter
+    (fun key ->
+      List.iter
+        (fun (what, text, expected) ->
+          put "app.conf" (with_line (key ^ " = " ^ text));
+          check (Printf.sprintf "a %s with %s" key what) (corrections "pixel-pet" = expected))
+        [ ("a tab", "A\tpet", 1); ("a control character of two bytes", "A\xC2\x85pet", 1); ("the last control character", "A\x7Fpet", 1);
+          ("half a character", "A pet \xE4\xBD", 1); ("half a character inside", "A \xE4\xBD pet", 1); ("Chinese", "像素宠物", 0); ("a hard space", "A\xC2\xA0pet", 0) ])
+    [ "title"; "summary" ];
+  put "app.conf" conf;
+  (* The package has the icon as it is in the folder, and the kit takes no row with a space. *)
+  let rows = String.split_on_char '\n' (String.trim icon) in
+  let one_row change = String.concat "\n" (List.mapi (fun at row -> if at = 7 then change row else row) rows) ^ "\n" in
+  let example_rows = String.split_on_char '\n' (String.trim (Option.get example)) in
+  List.iter
+    (fun (what, text, expected) ->
+      put "icon.txt" text;
+      check ("an icon with " ^ what) (corrections "pixel-pet" = expected))
+    [ ("a space before a row", one_row (( ^ ) " "), 1); ("a space after a row", one_row (fun row -> row ^ " "), 1); ("a tab after a row", one_row (fun row -> row ^ "\t"), 1);
+      ("a row of spaces", icon ^ "  \n", 1); ("the line ends of Windows", String.concat "\r\n" rows ^ "\r\n", 0); ("an empty line at the end", icon ^ "\n\n", 0);
+      ("the pixels of the example", String.concat "\r\n" example_rows, 1) ];
+  put "icon.txt" icon;
+  (* Only LICENSE goes into the package. *)
+  Sys.remove (Filename.concat app "LICENSE");
+  let is_named name = List.exists (function Shelf.Correct text -> Str_find.contains text ("The licence is in " ^ name ^ ".") | _ -> false) (look "pixel-pet") in
+  check "no licence" (corrections "pixel-pet" = 1);
+  List.iter
+    (fun name ->
+      put name "MIT\n";
+      check ("only " ^ name) (corrections "pixel-pet" = 1 && is_named name);
+      Sys.remove (Filename.concat app name))
+    [ "COPYING"; "LICENSE.md" ];
+  Files.make_folder (Filename.concat app "LICENSES");
+  check "a folder with a similar name" (corrections "pixel-pet" = 1 && not (is_named "LICENSES"));
+  Files.make_folder (Filename.concat app "LICENSE");
+  check "a folder with this name" (corrections "pixel-pet" = 1);
+  Files.remove (Filename.concat app "LICENSE");
+  put "LICENSE" "MIT\n";
+  check "a licence again" (corrections "pixel-pet" = 0);
   put "app.conf" "name = pixel-pet\nlanguage = zig\nversion = new\nsummary = s\nauthor = Ada\nlicence = MIT\n";
   check "a bad version" (corrections "pixel-pet" = 1);
   put "src/key.txt" ("-----BEGIN PRIVATE" ^ " KEY-----");
@@ -1475,6 +1516,7 @@ let shelf () =
     (fun text -> check ("the package has " ^ text) (Str_find.contains package text))
     [ "LICENSES.txt"; "=== pixel-pet ===\n\nMine.\n"; "Reserved Font Name \"Monaspace\""; "Fusion Pixel Font"; "The Android Open Source Project";
       "Copyright (c) Zig contributors"; "musl as a whole is licensed" ];
+  check "the package has the icon as it was" (Str_find.contains package (String.sub icon 0 (String.length icon)));
   check "it has no licence of another language" (not (Str_find.contains package "The Rust Project"));
   Files.remove app
 
@@ -1557,6 +1599,20 @@ let with_stand_ins name programs act =
   Unix.putenv "PATH" path;
   Files.remove base
 
+(* Makes named pipes to which nothing writes, and checks that [act] waits for none of them. If it does, each pipe is opened for a moment
+   after ten seconds, so that the test fails and doesn't hang. *)
+let with_pipes label pipes act =
+  List.iter (fun pipe -> Files.remove pipe; Files.make_folder (Filename.dirname pipe); Unix.mkfifo pipe 0o600) pipes;
+  let rescue = "sleep 10; for round in 1 2 3 4 5 6 7 8 9; do for pipe; do exec 3<>\"$pipe\"; sleep 0.1; exec 3>&-; done; done" in
+  let null = Unix.openfile "/dev/null" [ O_RDWR ] 0 in
+  let began = Unix.gettimeofday () in
+  let id = Unix.create_process "/bin/sh" (Array.of_list ([ "sh"; "-c"; rescue; "sh" ] @ pipes)) null null null in
+  Unix.close null;
+  act ();
+  check (label ^ ": nothing waits for a pipe") (Unix.gettimeofday () -. began < 10.);
+  Unix.kill id Sys.sigkill;
+  ignore (Unix.waitpid [] id)
+
 (* Whose session the commands of the device are for, with a stand-in for /proc and /run/user. *)
 let sessions () =
   let read path = Files.read (Filename.concat (repository ()) path) in
@@ -1599,20 +1655,6 @@ let sessions () =
       Files.make_folder (at [ "run"; "0" ]);
       is "only services" "Nobody is logged in" 1;
       Files.make_folder (at [ "run"; "1001" ]);
-(* Makes named pipes to which nothing writes, and checks that [act] waits for none of them. If it does, each pipe is opened for a moment
-   after ten seconds, so that the test fails and doesn't hang. *)
-let with_pipes label pipes act =
-  List.iter (fun pipe -> Files.remove pipe; Files.make_folder (Filename.dirname pipe); Unix.mkfifo pipe 0o600) pipes;
-  let rescue = "sleep 10; for round in 1 2 3 4 5 6 7 8 9; do for pipe; do exec 3<>\"$pipe\"; sleep 0.1; exec 3>&-; done; done" in
-  let null = Unix.openfile "/dev/null" [ O_RDWR ] 0 in
-  let began = Unix.gettimeofday () in
-  let id = Unix.create_process "/bin/sh" (Array.of_list ([ "sh"; "-c"; rescue; "sh" ] @ pipes)) null null null in
-  Unix.close null;
-  act ();
-  check (label ^ ": nothing waits for a pipe") (Unix.gettimeofday () -. began < 10.);
-  Unix.kill id Sys.sigkill;
-  ignore (Unix.waitpid [] id)
-
       program "60" "1001" "/dev/null";
       is "the only session" "-u user-1001 -- env HOME=/home/user-1001" 0;
       Files.make_folder (at [ "run"; "1000" ]);
@@ -1722,6 +1764,10 @@ let light_pin () =
         [ ("\nbrightness 100", 8191, 100); ("\nbrightness 100", 8192, 100); ("\nbrightness 100", 8193, 30); ("\nbrightness 80", 8193, 30);
           ("\nbrightness 100\n", 8193, 30); ("\nbrightness 100\nv", 8193, 100); ("\rbrightness 100\rv", 8193, 100);
           ("\nbrightness 60\nbrightness 100", 8201, 60) ];
+      with_pipes "the settings" [ at [ "home"; ".config"; "qubix"; "settings.conf" ] ] (fun () ->
+          put [ "lights"; "backlight"; "brightness" ] "0\n";
+          check "a pipe has no brightness" (snd (begin_with "qubix\n") = 0 && Files.read (at [ "lights"; "backlight"; "brightness" ]) = "100\n"));
+      Sys.remove (at [ "home"; ".config"; "qubix"; "settings.conf" ]);
       put [ "home"; ".config"; "qubix"; "settings.conf" ] (String.make 8193 'x');
       check "one long line has no brightness" (snd (begin_with "qubix\n") = 0 && Files.read (at [ "lights"; "backlight"; "brightness" ]) = "100\n");
       (* The file is looked for in the same order as in the test of kit/settings.zig. *)
@@ -1764,10 +1810,6 @@ let light_pin () =
       List.iter (fun (name, value) -> Unix.putenv name value) moved;
       Unix.putenv "HOME" home)
 
-      with_pipes "the settings" [ at [ "home"; ".config"; "qubix"; "settings.conf" ] ] (fun () ->
-          put [ "lights"; "backlight"; "brightness" ] "0\n";
-          check "a pipe has no brightness" (snd (begin_with "qubix\n") = 0 && Files.read (at [ "lights"; "backlight"; "brightness" ]) = "100\n"));
-      Sys.remove (at [ "home"; ".config"; "qubix"; "settings.conf" ]);
 (* A stand-in that looks for the pattern in the command lines of the file "processes". Without the file nothing runs. *)
 let pgrep = {|if [ -e "$FAKE/pgrep-status" ]; then exit "$(cat "$FAKE/pgrep-status")"; fi
 [ "$1" = -f ] && [ -e "$FAKE/processes" ] && grep -Eq "$2" "$FAKE/processes"|}
@@ -1903,6 +1945,21 @@ esac|} );
           ignore (is "the choice alone still works" [ session ] 0 (asked [ "set"; "stock" ]));
           ignore (is "and the way back after crashes" back 0 (asked ~state:"failed" [ "return" ])));
       Files.remove (at [ "processes" ]);
+      (* A pipe in the place of a file holds up no start of a session, and a new choice takes its place. *)
+      let default = at (config @ [ "launcher" ]) and reason = at (config @ [ "launcher-reason" ]) in
+      let is_file path = Files.kind path = Files.File in
+      let launcher arguments = run (at [ "qubix" ]) ("launcher" :: arguments) in
+      ignore (asked [ "status" ]);
+      with_pipes "the launchers" [ default; reason; at marker ] (fun () ->
+          check "a pipe is no choice" (snd (launcher [ "begin" ]) = 0 && not (there marker));
+          put [ "state" ] "ended";
+          check "the status with pipes" (launcher [ "status" ] = ("Running    None\nNext Boot  Stock\n", 0));
+          check "a choice over a pipe" (snd (launcher [ "set"; "qubix" ]) = 0 && is_file default && Files.read default = "qubix\n"));
+      with_pipes "the marks" [ at marker; reason ] (fun () ->
+          check "a start over a pipe" (snd (launcher [ "begin" ]) = 0 && is_file (at marker));
+          put [ "state" ] "failed";
+          check "a reason over a pipe" (snd (launcher [ "return" ]) = 0 && (not (there marker)) && is_file reason));
+      with_pipes "the mark of an open launcher" [ at marker ] (fun () -> check "an open over a pipe" (snd (launcher [ "open"; "qubix" ]) = 0 && is_file (at marker)));
       Unix.putenv "HOME" home)
 
 (* Who has the screen while a test copy starts and ends. The programs are stand-ins, and files say what runs: "copy" is the test
@@ -1945,21 +2002,6 @@ while case "$1" in --*) true ;; *) false ;; esac; do shift; done
   ]
 
 let handoff () =
-      (* A pipe in the place of a file holds up no start of a session, and a new choice takes its place. *)
-      let default = at (config @ [ "launcher" ]) and reason = at (config @ [ "launcher-reason" ]) in
-      let is_file path = Files.kind path = Files.File in
-      let launcher arguments = run (at [ "qubix" ]) ("launcher" :: arguments) in
-      ignore (asked [ "status" ]);
-      with_pipes "the launchers" [ default; reason; at marker ] (fun () ->
-          check "a pipe is no choice" (snd (launcher [ "begin" ]) = 0 && not (there marker));
-          put [ "state" ] "ended";
-          check "the status with pipes" (launcher [ "status" ] = ("Running    None\nNext Boot  Stock\n", 0));
-          check "a choice over a pipe" (snd (launcher [ "set"; "qubix" ]) = 0 && is_file default && Files.read default = "qubix\n"));
-      with_pipes "the marks" [ at marker; reason ] (fun () ->
-          check "a start over a pipe" (snd (launcher [ "begin" ]) = 0 && is_file (at marker));
-          put [ "state" ] "failed";
-          check "a reason over a pipe" (snd (launcher [ "return" ]) = 0 && (not (there marker)) && is_file reason));
-      with_pipes "the mark of an open launcher" [ at marker ] (fun () -> check "an open over a pipe" (snd (launcher [ "open"; "qubix" ]) = 0 && is_file (at marker)));
   with_stand_ins "handoff" handoff_programs (fun ~at ~put ~run ->
       Unix.putenv "QUBIX_DEVICE_UID" "1000";
       (* The device has dash. *)
@@ -2830,6 +2872,17 @@ exec /bin/mv "$@"|} );
           ("an empty list", ""); ("a list without its end", String.sub whole 0 (String.length whole / 2)); ("a list without the schema", without_schema whole);
           ("an older list without the schema", without_schema of_older); ("an older list without its end", String.sub of_older 0 (String.length of_older - 4));
         ];
+      with_pipes "Rime-ice" [ list ] (fun () -> is "a pipe as the list" "it isn't clear which of them you added" (ice [ "remove" ]));
+      Sys.remove list;
+      Files.write list whole;
+      let mark = [ "data"; "qubix"; "rime-ice.old"; "moved-out" ] in
+      with_pipes "an interrupted change" [ at mark ] (fun () -> is "a pipe as the mark" "Its files wait in " (ice [ "remove" ]));
+      Files.remove (at [ "data"; "qubix"; "rime-ice.old" ]);
+      let lock = at [ "data"; "qubix"; "rime-ice.lock" ] in
+      with_pipes "two at once" [ lock ] (fun () -> is "a pipe as the lock" "is no ordinary file." (ice [ "remove" ]));
+      Sys.remove lock;
+      with_pipes "a dictionary" [ at [ "feed" ] ] (fun () -> is "a pipe as the dictionary" "or it can't be read" (ice [ "install"; at [ "feed" ] ]));
+      version "nothing has changed" "2";
       Sys.remove list;
       Unix.symlink "nowhere" list;
       is "a list that leads nowhere" "it isn't clear which of them you added" (ice [ "remove" ]);
@@ -2872,17 +2925,6 @@ let rust_libraries () =
   (* Dune's folder can be set from outside too. *)
   List.iter
     (fun folder -> check (folder ^ " links what dune has just built") (Str_find.contains (Files.read (Filename.concat root (folder ^ "/build.zig"))) {|"DUNE_BUILD_DIR", "_build"|}))
-      with_pipes "Rime-ice" [ list ] (fun () -> is "a pipe as the list" "it isn't clear which of them you added" (ice [ "remove" ]));
-      Sys.remove list;
-      Files.write list whole;
-      let mark = [ "data"; "qubix"; "rime-ice.old"; "moved-out" ] in
-      with_pipes "an interrupted change" [ at mark ] (fun () -> is "a pipe as the mark" "Its files wait in " (ice [ "remove" ]));
-      Files.remove (at [ "data"; "qubix"; "rime-ice.old" ]);
-      let lock = at [ "data"; "qubix"; "rime-ice.lock" ] in
-      with_pipes "two at once" [ lock ] (fun () -> is "a pipe as the lock" "is no ordinary file." (ice [ "remove" ]));
-      Sys.remove lock;
-      with_pipes "a dictionary" [ at [ "feed" ] ] (fun () -> is "a pipe as the dictionary" "or it can't be read" (ice [ "install"; at [ "feed" ] ]));
-      version "nothing has changed" "2";
     [ "templates/ocaml"; "templates/starter/ocaml" ];
   let build =
     {|const std = @import("std");
