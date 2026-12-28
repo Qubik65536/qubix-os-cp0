@@ -448,7 +448,9 @@ pub const Repack = struct {
         const stem = std.mem.cutSuffix(u8, std.fs.path.basenamePosix(path), ".desktop").?;
         const root = std.Io.Dir.cwd().openDir(self.io, self.tools.root, .{}) catch return stem;
         defer root.close(self.io);
-        const text = root.readFileAlloc(self.io, path[1..], self.arena, .limited(max_entry)) catch return stem;
+        const buffer = self.arena.alloc(u8, max_entry + 1) catch return stem;
+        const text = kit.paths.readFile(self.io, root, path[1..], buffer) catch return stem;
+        if (text.len > max_entry) return stem;
         return desktop.valueOf(text, "Name") orelse stem;
     }
 
