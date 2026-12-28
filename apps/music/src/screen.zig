@@ -48,6 +48,8 @@ const max_failures = 10;
 /// A question that has just come up takes no answer yet: the key was meant for what was there.
 const unready_ms = 600;
 
+/// The longest file of the look that is read. Music writes one short line.
+const max_look_file = 256;
 const notice_ms = 1500;
 const problem_ms = 5000;
 
@@ -297,11 +299,17 @@ pub const Music = struct {
         self.values = self.kept;
     }
 
+    /// What the file of the look has, or nothing when it isn't there. One byte more than `max_look_file` says that it is too long.
+    fn readLookFile(self: *const Music, path: []const u8, buffer: *[max_look_file + 1]u8) ![]const u8 {
+        return kit.paths.readFile(self.io, .cwd(), path, buffer) catch |err| if (err == error.FileNotFound) "" else err;
+    }
+
     /// The file has one line: look = record.
     fn readLook(self: *Music) void {
-        var buffer: [256]u8 = undefined;
-        const text = std.Io.Dir.cwd().readFile(self.io, self.config_path orelse return, &buffer) catch return;
-        var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+        const path = self.config_path orelse return;
+        var buffer: [max_look_file + 1]u8 = undefined;
+        const text = self.readLookFile(path, &buffer) catch |err| return std.log.info("can't read {s}: {t}", .{ path, err });
+        var lines = std.mem.tokenizeAny(u8, kit.paths.wholeLines(text, max_look_file), "\r\n");
         while (lines.next()) |line| {
             var parts = std.mem.splitScalar(u8, line, '=');
             if (!std.mem.eql(u8, std.mem.trim(u8, parts.first(), " \t"), "look")) continue;
@@ -309,12 +317,21 @@ pub const Music = struct {
         }
     }
 
+    /// A file that can't be read whole stays as it is, as nobody knows what would be lost.
+    fn replaceLook(self: *const Music, path: []const u8) !void {
+        var old: [max_look_file + 1]u8 = undefined;
+        if ((try self.readLookFile(path, &old)).len > max_look_file) return error.FileTooBig;
+        var buffer: [32]u8 = undefined;
+        try kit.paths.replaceFile(self.io, path, std.fmt.bufPrint(&buffer, "look = {t}\n", .{self.look}) catch unreachable);
+    }
+
+    /// Keeps the look, or says that it failed.
     fn saveLook(self: *Music) void {
         const path = self.config_path orelse return;
-        var buffer: [32]u8 = undefined;
-        kit.paths.makeParent(self.io, path) catch {};
-        std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = path, .data = std.fmt.bufPrint(&buffer, "look = {t}\n", .{self.look}) catch unreachable }) catch |err|
-            std.log.info("can't keep the look: {t}", .{err});
+        self.replaceLook(path) catch |err| {
+            std.log.info("can't save {s}: {t}", .{ path, err });
+            self.say(problem_ms, "The look isn't saved.", .{});
+        };
     }
 
     fn say(self: *Music, for_ms: u32, comptime format: []const u8, arguments: anytype) void {
@@ -1649,6 +1666,56 @@ test "the look is kept, and the volume is that of the system" {
     test_music.readLook();
     try std.testing.expectEqual(Look.minimal, test_music.look);
     test_music.close();
+}
+
+test "a file of the look that can't be read whole changes nothing, and stays when V is pressed" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const dir = directory.dir;
+    startSamples();
+    defer test_music.close();
+    var path: [128]u8 = undefined;
+    test_music.config_path = try std.fmt.bufPrint(&path, ".zig-cache/tmp/{s}/music.conf", .{directory.sub_path});
+    var text: [2 * max_look_file]u8 = @splat('#');
+    var read: [2 * max_look_file + 1]u8 = undefined;
+    // The file just fits, with and without the end of its line, and then the line goes on.
+    for ([_]struct { []const u8, usize, Look }{
+        .{ "\nlook = record", max_look_file, .record },
+        .{ "\nlook = record\n", max_look_file, .record },
+        .{ "\nlook = record-player\n", max_look_file + "-player\n".len, .cassette },
+    }) |case| {
+        const end, const size, const wanted = case;
+        @memcpy(text[size - end.len ..][0..end.len], end);
+        try dir.writeFile(io, .{ .sub_path = "music.conf", .data = text[0..size] });
+        test_music.look = .cassette;
+        test_music.readLook();
+        try std.testing.expectEqual(wanted, test_music.look);
+        tap("v");
+        try std.testing.expectEqual(wanted.after(), test_music.look);
+        const is_whole = size <= max_look_file;
+        try std.testing.expectEqualStrings(if (is_whole) "Minimal" else "The look isn't saved.", test_music.notice.text());
+        try std.testing.expectEqualStrings(if (is_whole) "look = minimal\n" else text[0..size], try dir.readFile(io, "music.conf", &read));
+    }
+    // Neither is a file that nobody may read replaced. Windows has no such permission, and nothing stops root.
+    if (builtin.os.tag == .windows) return;
+    try dir.writeFile(io, .{ .sub_path = "music.conf", .data = "look = record\n" });
+    try dir.setFilePermissions(io, "music.conf", .fromMode(0), .{});
+    if (dir.readFile(io, "music.conf", &read)) |_| {} else |_| {
+        test_music.readLook();
+        tap("v");
+        try std.testing.expectEqualStrings("The look isn't saved.", test_music.notice.text());
+        try dir.setFilePermissions(io, "music.conf", .fromMode(0o600), .{});
+        try std.testing.expectEqualStrings("look = record\n", try dir.readFile(io, "music.conf", &read));
+    }
+    // A pipe holds nothing up and stays a pipe.
+    try dir.deleteFile(io, "music.conf");
+    var pipes: kit.paths.TestPipes = try .make(io, &.{test_music.config_path.?});
+    test_music.readLook();
+    tap("v");
+    try pipes.expectNoWait();
+    try std.testing.expectEqualStrings("The look isn't saved.", test_music.notice.text());
+    try std.testing.expectEqual(.named_pipe, (try dir.statFile(io, "music.conf", .{})).kind);
 }
 
 test "every screen draws in both themes, with long names and without a length" {

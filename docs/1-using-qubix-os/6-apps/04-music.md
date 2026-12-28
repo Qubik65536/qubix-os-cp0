@@ -73,6 +73,7 @@ Next time, connect from the phone. It needs no new code.
 | `The headphones are out, but the sound may go on.` | Music couldn't mute the phone, and tries again every second. Press Space, or pause the music on the phone. |
 | `The other device may still be heard.` | It takes no keys and couldn't be muted. Pause it there. |
 | `X takes no keys: use its own.` | X stands for the name of the phone. It plays, but you control it there. |
+| `The look isn't saved.` | It lasts until you leave Music. The disk may be full, or the file `~/.config/qubix/music.conf` can't be read or is too long. Delete the file in [Files](01-files.md), and press **V** again. |
 | The music from a phone breaks off. | Restart the device once after you installed Qubix OS. It then lets Wi-Fi and Bluetooth take turns. |
 
 ## Good to Know
