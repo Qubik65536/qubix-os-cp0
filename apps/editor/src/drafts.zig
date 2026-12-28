@@ -138,7 +138,7 @@ fn take(io: std.Io, path: []const u8) !?std.Io.File {
 }
 
 /// Writes the draft of a file, replacing the last one of this document only once the new one is
-/// whole. Every other draft stays, and this one gets another number. The base is the content of the
+/// whole. Only the user can read it. Every other draft stays, and this one gets another number. The base is the content of the
 /// file that the edits started from, when it is known. The last one stays kept after an error.
 pub fn write(io: std.Io, drafts: []const u8, file_path: []const u8, bytes: []const u8, base: ?files.Content, last: ?Kept) !Kept {
     var header_buffer: [max_header]u8 = undefined;
@@ -156,14 +156,14 @@ pub fn write(io: std.Io, drafts: []const u8, file_path: []const u8, bytes: []con
     const held = if (can_lock) &lock else null;
     if (last) |own| {
         const path = draftPath(io, drafts, file_path, own.number, &path_buffer) orelse return error.NameTooLong;
-        if (files.saveHeld(io, path, start, bytes, false, .{ .content = own.content }, held)) |content| {
+        if (files.saveFor(io, .owner, path, start, bytes, false, .{ .content = own.content }, held)) |content| {
             own.release(io);
             return .{ .number = own.number, .content = content, .lock = lock };
         } else |err| if (err != error.Changed) return err;
     }
     for (1..max_drafts + 1) |number| {
         const path = draftPath(io, drafts, file_path, number, &path_buffer) orelse return error.NameTooLong;
-        const content = files.saveHeld(io, path, start, bytes, false, .nothing, held) catch |err| if (err == error.PathAlreadyExists) continue else return err;
+        const content = files.saveFor(io, .owner, path, start, bytes, false, .nothing, held) catch |err| if (err == error.PathAlreadyExists) continue else return err;
         if (last) |own| own.release(io);
         return .{ .number = number, .content = content, .lock = lock };
     }
@@ -296,6 +296,28 @@ test "a draft is read back only for its file, and says whether the file was save
     try std.testing.expectEqualStrings("draft two", read(io, drafts, file_path, 1, &test_draft).?.bytes);
     remove(io, drafts, file_path, last);
     try std.testing.expectEqual(null, read(io, drafts, file_path, 1, &test_draft));
+}
+
+test "only the user can read a draft, also one that replaces a draft of an older version" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var drafts_buffer: [256]u8 = undefined;
+    const drafts = try testFolder(&directory, "drafts", &drafts_buffer);
+    var file_buffer: [256]u8 = undefined;
+    const file_path = try testFolder(&directory, "notes.md", &file_buffer);
+    var path_buffer: [max_path + 32]u8 = undefined;
+    const path = draftPath(io, drafts, file_path, 1, &path_buffer).?;
+    var last: ?Kept = null;
+    for ([_][]const u8{ "one", "two" }) |bytes| {
+        last = try write(io, drafts, file_path, bytes, null, last);
+        try std.testing.expectEqual(1, last.?.number);
+        try std.testing.expectEqual(0o600, (try std.Io.Dir.cwd().statFile(io, path, .{})).permissions.toMode() & 0o777);
+        // Older versions wrote them like this.
+        try std.Io.Dir.cwd().setFilePermissions(io, path, .fromMode(0o644), .{});
+    }
+    last.?.release(io);
 }
 
 test "a full disk keeps the last draft whole" {

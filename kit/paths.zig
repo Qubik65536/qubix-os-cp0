@@ -239,6 +239,9 @@ const Permissions = std.Io.File.Permissions;
 /// Windows has no such rights: there a file takes those of its folder.
 const has_modes = @hasDecl(Permissions, "fromMode");
 
+/// For a new file that only its owner may read, such as a copy of a file that may be private.
+pub const private_file: Permissions = if (has_modes) .fromMode(0o600) else .default_file;
+
 /// The permissions for a new file that is to replace the one at a path. Other users get no more than they
 /// had, so a private file stays private. Create the new file with them: a change afterwards would leave a
 /// moment in which others can open it. Without an old file it is what every new file gets.
@@ -246,7 +249,7 @@ pub fn permissionsFor(io: std.Io, folder: std.Io.Dir, path: []const u8) Permissi
     if (!has_modes) return .default_file;
     const stat = folder.statFile(io, path, .{}) catch |err|
         // What can't be seen may be private.
-        return if (err == error.FileNotFound) .default_file else .fromMode(0o600);
+        return if (err == error.FileNotFound) .default_file else private_file;
     // The owner reads and writes the file in any case, as the app that saves it does.
     return .fromMode(0o600 | (stat.permissions.toMode() & 0o066));
 }

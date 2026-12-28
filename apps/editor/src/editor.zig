@@ -603,7 +603,8 @@ pub const Editor = struct {
         return self.saveOver(saved, if (saved.disk) |known| .{ .content = known } else .anything);
     }
 
-    /// Saves under a free name beside the file, and goes on with that one.
+    /// Saves under a free name beside the file, and goes on with that one. The file may have been private when it was opened, so only
+    /// the user can read the new one.
     fn saveBeside(self: *Editor, saved: *Document, first: usize) bool {
         var old_buffer: [max_path]u8 = undefined;
         const old = old_buffer[0..saved.path_len];
@@ -612,7 +613,7 @@ pub const Editor = struct {
             const beside = files.numbered(old, number, &saved.path_buffer) orelse break;
             saved.path_len = beside.len;
             // Another program may have taken the name since the question came.
-            saved.disk = files.save(self.io, beside, "", saved.bytes(), saved.crlf, .nothing) catch |err| {
+            saved.disk = files.saveFor(self.io, .owner, beside, "", saved.bytes(), saved.crlf, .nothing, null) catch |err| {
                 if (err == error.PathAlreadyExists) continue;
                 saved.path_len = old.len;
                 @memcpy(saved.path_buffer[0..old.len], old);
@@ -2868,6 +2869,7 @@ test "a save asks before it replaces what another program wrote, and keeping bot
     _ = pressCtrl(editor, 's');
     try std.testing.expectEqual(null, editor.conflict);
     try expectFile(&directory, "main 3.zig", "yzOriginal");
+    if (std.Io.File.Permissions.has_executable_bit) try std.testing.expectEqual(0o600, (try directory.dir.statFile(io, "main 3.zig", .{})).permissions.toMode() & 0o777);
 }
 
 test "replacing takes only what the question was about" {

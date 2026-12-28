@@ -36,6 +36,7 @@ start of a line moves the line back one level, and one undo takes back both.
 | Saving writes a new file and then renames it. | A save that fails leaves the old file as it was. |
 | Before it replaces a file, Editor compares what the disk has with what it last read or wrote. If they differ, it asks, and **Keep Both** is selected. | Enter loses neither text. The time of the file isn't enough, as it can stay the same. |
 | After Keep Both you go on in the new file. | Your next save doesn't ask again. |
+| Only you can read a draft, and the new file of Keep Both. | The file may be private, and a copy of its text must not be open to others. |
 | A save writes only files whose names it has just created. | A file that looks like a leftover may be someone's backup. |
 | A held Esc only warns about unsaved changes. A new press discards them, and the hint says so. | The Esc that leaves Edit would otherwise throw work away. |
 | A copy of unsaved work, a **draft**, is written 3 seconds after the last change, and at once when Editor leaves the front. | A crash, an empty battery or closing Editor in the [App Switcher](../3-system/04-app-switcher.md) loses little. |

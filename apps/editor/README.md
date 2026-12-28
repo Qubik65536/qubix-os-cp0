@@ -41,6 +41,8 @@ Saving never writes into the old file:
 4. The file on the disk is read once more. If it isn't as Editor last read or wrote it, the new file goes and Editor asks.
 5. A rename puts it in the place of the old file, in one step.
 
+The new file gets the permissions of the old one, and a file that wasn't there before gets the usual ones. Only you can read a draft or a copy beside the file, as the file may be private (`0600`).
+
 To notice a change, Editor keeps the size and a **hash** of the file, a short number made from its content. The time alone would miss a change, as a copy can keep the old time. For a copy beside the file, and where there was no file, the rename refuses to replace one.
 
 ### Drafts

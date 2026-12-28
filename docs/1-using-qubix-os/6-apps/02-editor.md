@@ -64,7 +64,7 @@ lost.
 
 Editor notices when another program wrote the file since you opened it, and asks when you save:
 
-- **Keep Both** saves your text beside it, for example as `notes 2.md`. You go on in that file.
+- **Keep Both** saves your text beside it, for example as `notes 2.md`. You go on in that file. Other users can't read it.
 - **Replace It with Mine** throws the other version away.
 - **Go On Editing** saves nothing yet. Esc does the same.
 

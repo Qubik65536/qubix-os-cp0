@@ -158,7 +158,8 @@ pub const Tracker = struct {
         return if (std.mem.eql(u8, read, known)) .same else .changed;
     }
 
-    /// Puts the pattern into a new file beside its own one, and gives the number in its name.
+    /// Puts the pattern into a new file beside its own one, and gives the number in its name. Its own one may be private, and
+    /// another program may have replaced it with one that isn't, so only the user can read the copy.
     fn saveCopy(self: *const Tracker, path: []const u8) !u8 {
         var text: [patterns.max_file_size]u8 = undefined;
         const contents = self.pattern.format(&text);
@@ -166,7 +167,7 @@ pub const Tracker = struct {
         for (2..last_copy + 1) |number| {
             var buffer: [1024]u8 = undefined;
             const copy = try std.fmt.bufPrint(&buffer, "{s}-{d}.txt", .{ stem, number });
-            std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = copy, .data = contents, .flags = .{ .exclusive = true } }) catch |err| {
+            std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = copy, .data = contents, .flags = .{ .exclusive = true, .permissions = kit.paths.private_file } }) catch |err| {
                 if (err == error.PathAlreadyExists) continue;
                 // It was made, and holds only a part.
                 std.Io.Dir.cwd().deleteFile(self.io, copy) catch {};
@@ -501,6 +502,10 @@ test "a file that changes while the app is in front stays, and the app's own pat
         var path: [64]u8 = undefined;
         const kept = try directory.dir.readFile(io, try std.fmt.bufPrint(&path, "{s}/{s}", .{ folder_name, copy_name }), &buffer);
         try std.testing.expectEqualDeep(mine, try Pattern.parse(kept, &line));
+        if (@import("builtin").os.tag != .windows) {
+            const stat = try directory.dir.statFile(io, try std.fmt.bufPrint(&path, "{s}/{s}", .{ folder_name, copy_name }), .{});
+            try std.testing.expectEqual(0o600, stat.permissions.toMode() & 0o777);
+        }
         try std.testing.expect(std.mem.startsWith(u8, tracker.file_problem.?, "File Changed, Yours Is P01-"));
         // The next change is saved as always.
         typeKeys(tracker, "++");

@@ -39,7 +39,7 @@ drum kick  --    hat   --    snare --    hat   kick  kick  --    hat   --    sna
 Each change is saved at once, into a new file that then takes the place of `p01.txt`. Before that the app compares `p01.txt` with what it last read or saved:
 
 - **It has changed, and the app comes to the front:** The app reads it again.
-- **It has changed since then:** The app puts its own pattern into `p01-2.txt`, or the next free number, and shows the file.
+- **It has changed since then:** The app puts its own pattern into `p01-2.txt`, or the next free number, and shows the file. Only you can read the copy, as `p01.txt` may be private.
 - **It can't be read:** Nothing is saved.
 
 ### The Synthesizer
