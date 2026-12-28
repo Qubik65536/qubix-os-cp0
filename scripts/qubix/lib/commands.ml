@@ -153,12 +153,12 @@ let open_app ~root ~cwd argument =
   let* language = language_named conf.language in
   Ok (folder, conf, language)
 
-(* Whether an app is one of those that come with Qubix OS, from its own folder in the repository. *)
+(* Whether an app is one of those that come with Qubix OS, from its own folder in the repository. Go, OCaml and Rust are built from
+   the folder of Python, so a folder of their name is somebody's own. *)
 let is_built_in ~root folder (conf : App.conf) =
-  let own = if conf.name = "catalogue" then [ "templates"; "zig" ] else [ "apps"; conf.name ] in
+  let own = match conf.name with "catalogue" -> [ "templates"; "zig" ] | "go" | "ocaml" | "rust" -> [ "apps"; "python" ] | name -> [ "apps"; name ] in
   let own = List.fold_left Filename.concat root own in
-  List.mem conf.name (App.names_of_system ~root)
-  && (not (List.mem conf.name App.helpers))
+  List.mem conf.name (App.built_in_names ~root)
   && Sys.file_exists own
   && Unix.realpath own = Unix.realpath folder
 

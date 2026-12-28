@@ -69,7 +69,8 @@ the right USB-C port, and check that `adb devices` lists it.
 | `./qubix`, `./qubix help` | It lists the commands. | Computer |
 
 - **`<app>`** is the name of a folder in `apps/`, such as `my-app`, or a path with a slash to a
-  folder anywhere else, such as `./my-app` or `~/code/my-app`.
+  folder anywhere else, such as `./my-app` or `~/code/my-app`. `push` also takes the name of any built-in app. A few of those have no folder of
+  their name in `apps/`: `catalogue`, `go`, `ocaml` and `rust`.
 - **`<name>`** is the name in the app's `app.conf`. Its tile shows the `title`, or the name in capitals: `my-app` is `My App`.
 - A command that fails says why and ends with exit status 1. A word that a command doesn't know, or one too many, stops it before it does
   anything.

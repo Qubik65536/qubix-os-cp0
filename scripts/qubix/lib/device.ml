@@ -607,13 +607,14 @@ let apps () =
       | _ -> unexpected first)
   | [] -> unexpected answer
 
-(* The app that a push opens: a built-in one by its name, as it is sent with the others, or one of one's own. The catalogue is the
-   built-in app that isn't in apps/. *)
+(* The app that a push opens: a built-in one by its name, as it is sent with the others, or one of one's own. Some built-in apps have no
+   folder of their name in apps/, such as catalogue and go. A folder that is there is looked at, so that nobody's own app is passed over. *)
 let app_to_open ~root ~cwd argument =
-  let argument = if argument = "catalogue" then List.fold_left Filename.concat root [ "templates"; "zig" ] else argument in
-  let* ((folder, conf, _) as app) = open_app ~root ~cwd argument in
-  let* () = Commands.check_name ~root folder conf in
-  Ok (if Commands.is_built_in ~root folder conf then `Built_in conf.App.name else `Own (conf.App.name, app))
+  if List.mem argument (App.built_in_names ~root) && Files.kind (App.folder ~root ~cwd argument) = Files.Nothing then Ok (`Built_in argument)
+  else
+    let* ((folder, conf, _) as app) = open_app ~root ~cwd argument in
+    let* () = Commands.check_name ~root folder conf in
+    Ok (if Commands.is_built_in ~root folder conf then `Built_in conf.App.name else `Own (conf.App.name, app))
 
 (* Builds, sends and opens Qubix. [app] is opened at start when given, by its name or its folder, as for ./qubix run. *)
 let push ~root ~cwd app =

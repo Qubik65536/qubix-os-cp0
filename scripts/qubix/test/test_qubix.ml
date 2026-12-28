@@ -179,6 +179,17 @@ let names_of_system () =
   check "an app of its own name" (Commands.check_name ~root (Filename.concat base "go") (conf "gone") = Ok ());
   check "Calculator itself" (Commands.is_built_in ~root (Filename.concat root "apps/calculator") (conf "calculator"));
   check "the catalogue itself" (Commands.is_built_in ~root (Filename.concat root "templates/zig") (conf "catalogue"));
+  (* Every app on Home opens by its name with a push, also one without a folder of that name, and by its folder if it has one. *)
+  let opens argument = match Device.app_to_open ~root ~cwd:root argument with Ok (`Built_in name) -> name | Ok (`Own _) -> "one's own" | Error _ -> "none" in
+  let names = App.built_in_names ~root in
+  check "the list is read" (List.for_all (fun name -> List.mem name names) [ "files"; "go"; "snake"; "catalogue" ]);
+  List.iter
+    (fun name ->
+      check ("push " ^ name) (opens name = name);
+      let folder = "apps/" ^ name in
+      if Sys.file_exists (Filename.concat root folder) then check ("push " ^ folder) (opens folder = name))
+    names;
+  List.iter (fun name -> check ("no app " ^ name) (opens name = "none")) [ "system"; "pinyin" ];
   Files.remove base
 
 (* compare may start with a catalogue in any language, so the names of its demos are read from each. *)
@@ -1183,11 +1194,13 @@ let device_apps () =
 
   (* A built-in app is sent with the others, by its name or its folder. So it needs no place on Home, and never gets there twice. *)
   let line name = Printf.sprintf "    .{ .kind = .demos, .icon = .files, .name = \"%s\" },\n" name in
-  Files.write (at [ "system"; "apps.zig" ]) (String.concat "" (List.map line [ "calculator"; "snake"; "catalogue" ]));
+  Files.write (at [ "system"; "apps.zig" ]) (String.concat "" (List.map line [ "calculator"; "snake"; "catalogue"; "go"; "ocaml"; "rust" ]));
   app "snake" "rust";
   Files.make_folder (at [ "templates"; "zig" ]);
   Files.write (at [ "templates"; "zig"; "app.conf" ]) "name = catalogue\nlanguage = zig\n";
-  Files.write (at (built @ [ "qubix-catalogue" ])) "new";
+  (* These have a program, and no folder of their name in apps/. *)
+  let without_folder = [ "catalogue"; "go"; "ocaml"; "rust" ] in
+  List.iter (fun name -> Files.write (at (built @ [ "qubix-" ^ name ])) "new") without_folder;
   let push_it argument = Device.push ~root:fake ~cwd:fake (Some argument) in
   let nothing_happens label expected act =
     let user = tree (at [ "user" ]) in
@@ -1201,17 +1214,37 @@ let device_apps () =
     let before = tree (at apps_there) in
     List.iter
       (fun (argument, name) ->
+        Files.remove (at [ "built" ]);
         is (label ^ ", push " ^ argument) "A test copy of Qubix OS runs on the device" (push_it argument);
         check (label ^ ": it opens " ^ name) (String.ends_with ~suffix:("device.sh run " ^ name ^ "\n") (Files.read (at [ "started" ])));
+        check (label ^ ": only Qubix OS is built for " ^ name) (List.length (String.split_on_char '\n' (String.trim (Files.read (at [ "built" ])))) = 1);
         check (label ^ ": Home has no second " ^ name) (tree (at apps_there) = before))
-      [ ("calculator", "calculator"); ("apps/calculator", "calculator"); ("./apps/calculator/", "calculator"); ("catalogue", "catalogue"); ("templates/zig", "catalogue") ];
+      ([ ("calculator", "calculator"); ("apps/calculator", "calculator"); ("./apps/calculator/", "calculator"); ("templates/zig", "catalogue") ]
+      @ List.map (fun name -> (name, name)) without_folder);
     (* This build has no Snake, and neither has the test copy. *)
     List.iter
       (fun argument ->
         nothing_happens (label ^ ", push " ^ argument) "error: This build has no snake, so nothing was sent." (fun () -> push_it argument);
         nothing_happens (label ^ ", install " ^ argument) "error: snake comes with Qubix OS, so it isn't installed on its own." (fun () -> install argument))
       [ "snake"; "apps/snake" ];
+    let go = at (built @ [ "qubix-go" ]) in
+    Unix.rename go (at [ "go" ]);
+    nothing_happens (label ^ ", push go without its program") "error: This build has no go, so nothing was sent." (fun () -> push_it "go");
+    Unix.rename (at [ "go" ]) go;
     Files.remove (at [ "built" ]);
+    (* A folder of such a name is somebody's own app. It is refused, and never passed over for the built-in one. *)
+    List.iter
+      (fun name ->
+        app name "zig";
+        let taken = "error: app.conf: Qubix OS uses the name " ^ name ^ " itself" in
+        List.iter
+          (fun argument ->
+            nothing_happens (label ^ ", push one's own " ^ argument) taken (fun () -> push_it argument);
+            nothing_happens (label ^ ", install one's own " ^ argument) taken (fun () -> install argument);
+            nothing_happens (label ^ ", run one's own " ^ argument) taken (fun () -> Commands.run ~root:fake ~cwd:fake argument |> Result.map (fun _ -> "")))
+          [ name; "apps/" ^ name ];
+        Files.remove (at [ "apps"; name ]))
+      without_folder;
     List.iter
       (fun name ->
         nothing_happens (label ^ ", push " ^ name) "error: There is no app in " (fun () -> push_it name);
@@ -1233,8 +1266,8 @@ let device_apps () =
   Files.remove (at apps_there);
   Unix.rename (at [ "kept" ]) (at apps_there);
   check "the apps are as before" (tree (at apps_there) = kept);
-  Sys.remove (at (built @ [ "qubix-catalogue" ]));
-  is "a push without the catalogue" "A test copy of Qubix OS runs on the device" (Device.push ~root:fake ~cwd:fake None);
+  List.iter (fun name -> Sys.remove (at (built @ [ "qubix-" ^ name ]))) without_folder;
+  is "a push without those" "A test copy of Qubix OS runs on the device" (Device.push ~root:fake ~cwd:fake None);
 
   (* A push over a test copy that runs. Nothing changes on the device before that one has ended, or if it doesn't end. *)
   let running () = Sys.file_exists (at [ "running" ]) in
