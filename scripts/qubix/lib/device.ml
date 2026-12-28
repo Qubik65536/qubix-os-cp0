@@ -558,13 +558,16 @@ let no_qubix = "Qubix isn't on the device yet. Install the package, or send a te
 let install ~root ~cwd argument =
   let* ((folder, conf, _) as app) = open_app ~root ~cwd argument in
   let* () = Commands.check_name ~root folder conf in
+  let built_in argument = Commands.built_in conf.name (Printf.sprintf "./qubix push %s sends your changes and opens it." argument) in
+  let* () = if Commands.is_built_in ~root folder conf then built_in (Commands.shell argument) else Ok () in
   let* serial = connected () in
   let* state = on_device ~serial [ "state"; conf.App.name ] in
   let* apps =
     match first_words 2 state with
     | [ "ready"; _; apps ] -> Ok apps
     | "missing" :: _ -> Error no_qubix
-    | "built-in" :: _ -> Error (Printf.sprintf "%s comes with Qubix OS, so Home has it already. ./qubix push %s sends your changes and opens it." conf.name conf.name)
+    (* The Qubix OS there may be newer than this repository, and have an app that isn't here. *)
+    | "built-in" :: _ -> built_in conf.name
     | "full" :: _ -> Error (Installed.home_full ~flag:" --device" conf.name)
     | _ -> unexpected state
   in
@@ -604,21 +607,30 @@ let apps () =
       | _ -> unexpected first)
   | [] -> unexpected answer
 
-(* Builds, sends and opens Qubix. [app] is opened at start when given: a built-in app by its
-   name, or an app of one's own, as for ./qubix run. *)
+(* The app that a push opens: a built-in one by its name, as it is sent with the others, or one of one's own. The catalogue is the
+   built-in app that isn't in apps/. *)
+let app_to_open ~root ~cwd argument =
+  let argument = if argument = "catalogue" then List.fold_left Filename.concat root [ "templates"; "zig" ] else argument in
+  let* ((folder, conf, _) as app) = open_app ~root ~cwd argument in
+  let* () = Commands.check_name ~root folder conf in
+  Ok (if Commands.is_built_in ~root folder conf then `Built_in conf.App.name else `Own (conf.App.name, app))
+
+(* Builds, sends and opens Qubix. [app] is opened at start when given, by its name or its folder, as for ./qubix run. *)
 let push ~root ~cwd app =
+  (* Known before the build, which takes minutes. *)
+  let* app = match app with None -> Ok `None | Some argument -> app_to_open ~root ~cwd argument in
   let* serial = connected () in
   let* user, home = where ~serial in
   let* prefix = build ~root in
   let dir = folder home in
   let* app, files =
     match app with
-    | Some name when Sys.file_exists (List.fold_left Filename.concat prefix [ "bin"; "qubix-" ^ name ]) -> Ok (name, [])
-    | Some argument ->
-        let* ((folder, conf, _) as app) = open_app ~root ~cwd argument in
-        let* () = Commands.check_name ~root folder conf in
-        build_app app |> Result.map (fun files -> (conf.App.name, files))
-    | None -> Ok ("", [])
+    | `None -> Ok ("", [])
+    | `Built_in name when Sys.file_exists (List.fold_left Filename.concat prefix [ "bin"; "qubix-" ^ name ]) -> Ok (name, [])
+    | `Built_in name ->
+        Error
+          (Printf.sprintf "This build has no %s, so nothing was sent. The apps in Rust need Rust on this computer, and once: rustup target add aarch64-unknown-linux-gnu." name)
+    | `Own (name, app) -> build_app app |> Result.map (fun files -> (name, files))
   in
   (* The builds take minutes, in which another user may have got the screen. *)
   let* now = where ~serial in

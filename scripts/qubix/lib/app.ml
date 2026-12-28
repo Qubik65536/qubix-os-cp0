@@ -64,6 +64,9 @@ let read_conf folder =
   else if Sys.file_exists folder then Error (folder ^ " has no app.conf.")
   else Error ("There is no app in " ^ folder ^ ".")
 
+(* The programs of Qubix OS that aren't apps. *)
+let helpers = [ "system"; "pinyin" ]
+
 (* The names that Qubix OS uses itself: its apps, from the lists of system/apps.zig that Home shows, and its two other
    programs. new, check and install ask this one list. *)
 let names_of_system ~root =
@@ -74,7 +77,7 @@ let names_of_system ~root =
     | _ -> None
   in
   let lines = if Sys.file_exists path then String.split_on_char '\n' (Files.read path) else [] in
-  List.filter_map (fun line -> name_in (String.trim line)) lines @ [ "system"; "pinyin" ]
+  List.filter_map (fun line -> name_in (String.trim line)) lines @ helpers
 
 let taken_name name = Printf.sprintf "Qubix OS uses the name %s itself, so Home wouldn't show the app. Choose another name." name
 

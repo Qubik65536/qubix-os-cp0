@@ -749,7 +749,7 @@ let guide () =
       check ("the command still says: " ^ message) (Str_find.contains source message))
     [
       "adb isn't on this computer's PATH."; "There is no device on ADB."; "More than one device is on ADB: "; "Qubix isn't on the device yet.";
-      "Qubix isn't running on the device, so the keys would go to the stock launcher."; " comes with Qubix OS, so Home has it already.";
+      "Qubix isn't running on the device, so the keys would go to the stock launcher."; " comes with Qubix OS, so it isn't installed on its own.";
       "OCaml apps have no build for the device yet."; "There is no app in "; " has no app.conf."; " isn't a valid name."; " already exists.";
       "There is no folder for installed apps, "; " isn't a regular file."; " isn't on ADB any more, "; "The test copy didn't start."; "Another program keeps the screen: "; "The test copy still runs after 20 seconds and keeps the screen.";
     ]
@@ -1180,6 +1180,61 @@ let device_apps () =
   check "an app that the build left out goes" (names bin = [ "mine"; "qubix-calculator"; "qubix-pinyin"; "qubix-system" ]);
   check "the others are new" (Files.read (at (bin @ [ "qubix-calculator" ])) = "new");
   check "an installed app stays" (Sys.file_exists (at (there @ [ "app" ])));
+
+  (* A built-in app is sent with the others, by its name or its folder. So it needs no place on Home, and never gets there twice. *)
+  let line name = Printf.sprintf "    .{ .kind = .demos, .icon = .files, .name = \"%s\" },\n" name in
+  Files.write (at [ "system"; "apps.zig" ]) (String.concat "" (List.map line [ "calculator"; "snake"; "catalogue" ]));
+  app "snake" "rust";
+  Files.make_folder (at [ "templates"; "zig" ]);
+  Files.write (at [ "templates"; "zig"; "app.conf" ]) "name = catalogue\nlanguage = zig\n";
+  Files.write (at (built @ [ "qubix-catalogue" ])) "new";
+  let push_it argument = Device.push ~root:fake ~cwd:fake (Some argument) in
+  let nothing_happens label expected act =
+    let user = tree (at [ "user" ]) in
+    List.iter (fun name -> Files.remove (at [ name ])) [ "called"; "started" ];
+    is label expected (act ());
+    let called = if Sys.file_exists (at [ "called" ]) then Files.read (at [ "called" ]) else "" in
+    check (label ^ ": the test copy runs on, and nothing is sent")
+      (Sys.file_exists (at [ "running" ]) && tree (at [ "user" ]) = user && not (Str_find.contains called " push" || Sys.file_exists (at [ "started" ])))
+  in
+  let built_ins label =
+    let before = tree (at apps_there) in
+    List.iter
+      (fun (argument, name) ->
+        is (label ^ ", push " ^ argument) "A test copy of Qubix OS runs on the device" (push_it argument);
+        check (label ^ ": it opens " ^ name) (String.ends_with ~suffix:("device.sh run " ^ name ^ "\n") (Files.read (at [ "started" ])));
+        check (label ^ ": Home has no second " ^ name) (tree (at apps_there) = before))
+      [ ("calculator", "calculator"); ("apps/calculator", "calculator"); ("./apps/calculator/", "calculator"); ("catalogue", "catalogue"); ("templates/zig", "catalogue") ];
+    (* This build has no Snake, and neither has the test copy. *)
+    List.iter
+      (fun argument ->
+        nothing_happens (label ^ ", push " ^ argument) "error: This build has no snake, so nothing was sent." (fun () -> push_it argument);
+        nothing_happens (label ^ ", install " ^ argument) "error: snake comes with Qubix OS, so it isn't installed on its own." (fun () -> install argument))
+      [ "snake"; "apps/snake" ];
+    Files.remove (at [ "built" ]);
+    List.iter
+      (fun name ->
+        nothing_happens (label ^ ", push " ^ name) "error: There is no app in " (fun () -> push_it name);
+        nothing_happens (label ^ ", install " ^ name) "error: There is no app in " (fun () -> install name);
+        app name "zig";
+        nothing_happens (label ^ ", push an app named " ^ name) ("error: app.conf: Qubix OS uses the name " ^ name ^ " itself") (fun () -> push_it name);
+        Files.remove (at [ "apps"; name ]))
+      [ "system"; "pinyin" ];
+    check (label ^ ": nothing is built for them") (not (Sys.file_exists (at [ "built" ])))
+  in
+  let kept = tree (at apps_there) in
+  Unix.rename (at apps_there) (at [ "kept" ]);
+  Files.make_folder (at apps_there);
+  built_ins "no installed app";
+  List.iter put (List.init 96 (Printf.sprintf "app-%d"));
+  built_ins "a full Home";
+  put "snake";
+  is "an older copy goes" "Uninstalled snake from the device" (Device.uninstall "snake");
+  Files.remove (at apps_there);
+  Unix.rename (at [ "kept" ]) (at apps_there);
+  check "the apps are as before" (tree (at apps_there) = kept);
+  Sys.remove (at (built @ [ "qubix-catalogue" ]));
+  is "a push without the catalogue" "A test copy of Qubix OS runs on the device" (Device.push ~root:fake ~cwd:fake None);
 
   (* A push over a test copy that runs. Nothing changes on the device before that one has ended, or if it doesn't end. *)
   let running () = Sys.file_exists (at [ "running" ]) in

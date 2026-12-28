@@ -191,8 +191,8 @@ Uninstalled my-app from the device, from the installed Qubix OS. A running Home 
   OS, or to the test copy if there is no other. `uninstall` and `apps` choose the same way. Each one
   says which it was. If that changes during a build, the command stops and sends nothing.
 - **Languages.** Zig, C++ and Rust apps run on the device. OCaml apps have no build for it yet.
-- **Built-in apps** come with Qubix OS, so `install` refuses them. To try a change to Calculator, use
-  `./qubix run calculator` or `./qubix push calculator`.
+- **Built-in apps** come with Qubix OS, so `install` refuses them, also if the Qubix OS on the device was built without them. To try a change to
+  Calculator, use `./qubix run calculator` or `./qubix push calculator`.
 - **Another device.** A command stays with the device that it found at its start, also after a long build. If you unplug that one, the command stops
   and says so. It never goes on with another device: run it again for that one.
 - **Several users.** The device's user is the one whose program has the screen. If nobody has it, it is the only one with a session. If two could be
@@ -276,7 +276,8 @@ runs and the launcher from before has the screen. Run `push` again.
 of its log, and the launcher from before comes back. If another program keeps the screen, the test copy doesn't start. `stop` too waits
 until the test copy has ended.
 
-**With an app open.** `./qubix push calculator` opens a built-in app at once. `./qubix push my-app`
+**With an app open.** `./qubix push calculator` opens a built-in app at once, and so does its folder, `./qubix push apps/calculator`. If this
+build has left the app out, nothing is sent, and a test copy that runs goes on. `./qubix push my-app`
 installs your own in the test copy and opens it. The greeting and the offer of the tour are left out
 then.
 
@@ -487,7 +488,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `The test copy still runs after 20 seconds and keeps the screen.` | It may be waiting for an app. Press a key on the device and try again. If it doesn't answer, restart the device. The same goes for `The test copy from before still runs …`, and then nothing was sent. |
 | `The test copy has ended, but the launcher from before, …, didn't come back.` | Restart the device. |
 | `Qubix isn't running.` | After `stop` it means that no test copy runs. `stop` doesn't end an installed Qubix OS. |
-| `… comes with Qubix OS, so Home has it already.` | Use `./qubix push <app>` to try a change to a built-in app. |
+| `… comes with Qubix OS, so it isn't installed on its own.` | Use `./qubix push <app>` to try a change to a built-in app. |
 | `OCaml apps have no build for the device yet.` | Use the app in the emulator, or write it in another language. |
 | `There is no app in ….` | Check the name. A folder outside `apps/` needs a slash, such as `./my-app`. |
 | `… has no app.conf.` | The folder isn't an app. Make one with `./qubix new`. |

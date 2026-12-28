@@ -157,7 +157,10 @@ let open_app ~root ~cwd argument =
 let is_built_in ~root folder (conf : App.conf) =
   let own = if conf.name = "catalogue" then [ "templates"; "zig" ] else [ "apps"; conf.name ] in
   let own = List.fold_left Filename.concat root own in
-  List.mem conf.name (App.names_of_system ~root) && Sys.file_exists own && Unix.realpath own = Unix.realpath folder
+  List.mem conf.name (App.names_of_system ~root)
+  && (not (List.mem conf.name App.helpers))
+  && Sys.file_exists own
+  && Unix.realpath own = Unix.realpath folder
 
 (* Another app of such a name would be installed, but Home wouldn't show it. *)
 let check_name ~root folder (conf : App.conf) =
@@ -165,13 +168,15 @@ let check_name ~root folder (conf : App.conf) =
     Error ("app.conf: " ^ App.taken_name conf.name)
   else Ok ()
 
+(* The answer to installing one of those. It may be missing on Home, if the build there left it out. *)
+let built_in name hint = Error (Printf.sprintf "%s comes with Qubix OS, so it isn't installed on its own. %s" name hint)
+
 (* Builds the app and copies its program, app.conf and icon into the apps folder. Returns its name, its folder there,
    and a note. *)
 let install ~root ~cwd argument =
   let* folder, conf, language = open_app ~root ~cwd argument in
   let* () = check_name ~root folder conf in
-  if is_built_in ~root folder conf then
-    Error (Printf.sprintf "%s comes with Qubix OS, so Home has it already. ./qubix run %s opens it." conf.name (shell argument))
+  if is_built_in ~root folder conf then built_in conf.name (Printf.sprintf "./qubix run %s opens it." (shell argument))
   else
     (* Known before the build, which takes a while. *)
     let place = Filename.concat (Installed.folder ()) conf.name in
