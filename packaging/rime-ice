@@ -49,6 +49,9 @@ lines_beside() { grep -vxF -f "$1" "$2" || [ $? = 1 ]; }
 # The last line of a list with this many files. A list that was cut can't have it.
 end_of_list() { echo "# These are all $1 files."; }
 
+# Something else than an ordinary file, such as a named pipe, would hold the script up when it is opened.
+is_strange() { [ -e "$1" ] && [ ! -f "$1" ]; }
+
 # Whether nothing is missing from the list. Rime-ice always has this schema, so a list without it was damaged. A list from an
 # older version of this script has no last line of its own, and ends with the licence.
 is_whole() {
@@ -59,6 +62,7 @@ is_whole() {
 
 # The files there that the user added. A Rime-ice without a list is from an older version of this script, which can't tell.
 added() {
+  if is_strange "$list"; then return 1; fi
   if [ -e "$list" ] || [ -L "$list" ]; then files_in "$folder" >"$work/there" && lines_beside "$list" "$work/there"
   elif ! is_there; then files_in "$folder"; fi
 }
@@ -96,6 +100,7 @@ take_along() {
 # An older version of this script left the mark empty, and may have been interrupted while it went back. A list that still
 # waits, or that is in its place when nothing waits, says that it was a whole Rime-ice, whose other parts are back already.
 fill_mark() {
+  if is_strange "$old/moved-out"; then return 1; fi
   if [ ! -e "$old/moved-out" ] || [ -s "$old/moved-out" ]; then return 0; fi
   parts=' '
   for part in $managed rime-ice.files; do
@@ -202,6 +207,7 @@ leave() {
 # complete.
 prepare() {
   mkdir -p "$folder"
+  if is_strange "${folder%/rime}/rime-ice.lock"; then fail "${folder%/rime}/rime-ice.lock is no ordinary file. Delete it, and try again."; fi
   exec 9>"${folder%/rime}/rime-ice.lock"
   flock -n 9 || fail 'Another qubix rime-ice is at work. Wait until it ends.'
   # What an interrupted one left.
@@ -219,7 +225,7 @@ install() {
   command -v unzip >/dev/null || fail 'This needs unzip. The command sudo apt install unzip installs it.'
   prepare
   if [ -n "${1:-}" ]; then
-    [ -r "$1" ] || fail "There is no file $1, or it can't be read."
+    { [ -r "$1" ] && [ ! -p "$1" ]; } || fail "There is no file $1, or it can't be read."
     install_from "$1"
     return
   fi

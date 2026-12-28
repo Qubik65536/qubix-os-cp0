@@ -77,7 +77,10 @@ test_copy_runs() {
 say() { echo "qubix: $1" >&2; }
 unknown="It can't be known whether a test copy has the screen, as pgrep is missing or fails. Install the package procps."
 
-starts_with() { if [ "$(cat "$default" 2>/dev/null)" = qubix ]; then echo qubix; else echo stock; fi; }
+# Only ordinary files are opened. A named pipe would hold up the start of the session, before any launcher has the screen.
+starts_with() { if [ -f "$default" ] && [ "$(cat "$default" 2>/dev/null)" = qubix ]; then echo qubix; else echo stock; fi; }
+# Makes place for a file of this script. A pipe or a device there has nothing to lose. A folder stays, and the write then fails.
+make_place() { if [ -e "$1" ] && [ ! -f "$1" ]; then rm -f "$1"; fi; }
 
 running() {
   if manager is-active --quiet qubix.service; then echo Qubix
@@ -100,7 +103,7 @@ need_stock() {
 # It ends with the first failure, also where the caller asks how it went and the shell wouldn't stop by itself.
 set_default() {
   mkdir -p "$HOME/.config/qubix" || return 1
-  if [ "$1" = qubix ]; then echo qubix >"$default" || return 1; else rm -f "$default" || return 1; fi
+  if [ "$1" = qubix ]; then { make_place "$default" && echo qubix >"$default"; } || return 1; else rm -f "$default" || return 1; fi
   rm -f "$reason" || true
 }
 
@@ -130,6 +133,7 @@ open_launcher() {
   if [ "$1" = qubix ]; then
     had=no
     if [ -e "$now" ]; then had=yes; fi
+    make_place "$now"
     : >"$now"
     manager reset-failed qubix.service 2>/dev/null || true
     if ! manager start --no-block qubix.service; then
@@ -170,6 +174,7 @@ restore_light() {
   folder="${XDG_CONFIG_HOME:-$HOME/.config}"
   if [ -n "${QUBIX_HOME:-}" ]; then folder="$QUBIX_HOME/.config"; fi
   settings="${QUBIX_SETTINGS:-$folder/qubix/settings.conf}"
+  if [ ! -f "$settings" ]; then settings=/dev/null; fi
   # What kit/settings.zig takes from the file: the last value of 10 to 100 in steps of ten. A zero in front would make the shell count
   # in eights. The two have the same samples in their tests.
   # Of a file longer than 8192 bytes only the lines count that are whole within them. One byte more shows that the last one is cut.
@@ -192,7 +197,7 @@ give_back() {
     say "Qubix OS couldn't be stopped."
     # Two launchers must never draw at once. The file says again who has the screen.
     if manager is-active --quiet qubix.service; then
-      true >"$now" || true
+      { make_place "$now" && true >"$now"; } || true
       exit 1
     fi
   fi
@@ -209,7 +214,7 @@ give_back() {
       ended=1
       say "The stock launcher couldn't be saved as the default in $HOME/.config/qubix."
     }
-    echo "Qubix ended several times in a row on $(date '+%Y-%m-%d %H:%M'), so the stock launcher is back." >"$reason" || {
+    { make_place "$reason" && echo "Qubix ended several times in a row on $(date '+%Y-%m-%d %H:%M'), so the stock launcher is back." >"$reason"; } || {
       ended=1
       say "The reason couldn't be saved in $HOME/.config/qubix."
     }
@@ -228,7 +233,7 @@ case "$# ${2:-} ${3:-} ${4:-}" in
 "2 status  ")
   echo "Running    $(running)"
   echo "Next Boot  $(name_of "$(starts_with)")"
-  cat "$reason" 2>/dev/null || true
+  if [ -f "$reason" ]; then cat "$reason" 2>/dev/null || true; fi
   ;;
 "3 set qubix " | "3 set stock " | "4 set qubix --now" | "4 set stock --now")
   if [ "$3" = stock ]; then need_stock; fi
@@ -251,6 +256,7 @@ case "$# ${2:-} ${3:-} ${4:-}" in
 # For the services: at the start of a session, and at the end of Qubix.
 "2 begin  ")
   if [ "$(starts_with)" = qubix ]; then
+    make_place "$now"
     : >"$now"
     restore_light
   else

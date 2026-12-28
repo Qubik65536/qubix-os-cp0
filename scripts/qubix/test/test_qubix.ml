@@ -1599,6 +1599,20 @@ let sessions () =
       Files.make_folder (at [ "run"; "0" ]);
       is "only services" "Nobody is logged in" 1;
       Files.make_folder (at [ "run"; "1001" ]);
+(* Makes named pipes to which nothing writes, and checks that [act] waits for none of them. If it does, each pipe is opened for a moment
+   after ten seconds, so that the test fails and doesn't hang. *)
+let with_pipes label pipes act =
+  List.iter (fun pipe -> Files.remove pipe; Files.make_folder (Filename.dirname pipe); Unix.mkfifo pipe 0o600) pipes;
+  let rescue = "sleep 10; for round in 1 2 3 4 5 6 7 8 9; do for pipe; do exec 3<>\"$pipe\"; sleep 0.1; exec 3>&-; done; done" in
+  let null = Unix.openfile "/dev/null" [ O_RDWR ] 0 in
+  let began = Unix.gettimeofday () in
+  let id = Unix.create_process "/bin/sh" (Array.of_list ([ "sh"; "-c"; rescue; "sh" ] @ pipes)) null null null in
+  Unix.close null;
+  act ();
+  check (label ^ ": nothing waits for a pipe") (Unix.gettimeofday () -. began < 10.);
+  Unix.kill id Sys.sigkill;
+  ignore (Unix.waitpid [] id)
+
       program "60" "1001" "/dev/null";
       is "the only session" "-u user-1001 -- env HOME=/home/user-1001" 0;
       Files.make_folder (at [ "run"; "1000" ]);
@@ -1750,6 +1764,10 @@ let light_pin () =
       List.iter (fun (name, value) -> Unix.putenv name value) moved;
       Unix.putenv "HOME" home)
 
+      with_pipes "the settings" [ at [ "home"; ".config"; "qubix"; "settings.conf" ] ] (fun () ->
+          put [ "lights"; "backlight"; "brightness" ] "0\n";
+          check "a pipe has no brightness" (snd (begin_with "qubix\n") = 0 && Files.read (at [ "lights"; "backlight"; "brightness" ]) = "100\n"));
+      Sys.remove (at [ "home"; ".config"; "qubix"; "settings.conf" ]);
 (* A stand-in that looks for the pattern in the command lines of the file "processes". Without the file nothing runs. *)
 let pgrep = {|if [ -e "$FAKE/pgrep-status" ]; then exit "$(cat "$FAKE/pgrep-status")"; fi
 [ "$1" = -f ] && [ -e "$FAKE/processes" ] && grep -Eq "$2" "$FAKE/processes"|}
@@ -1927,6 +1945,21 @@ while case "$1" in --*) true ;; *) false ;; esac; do shift; done
   ]
 
 let handoff () =
+      (* A pipe in the place of a file holds up no start of a session, and a new choice takes its place. *)
+      let default = at (config @ [ "launcher" ]) and reason = at (config @ [ "launcher-reason" ]) in
+      let is_file path = Files.kind path = Files.File in
+      let launcher arguments = run (at [ "qubix" ]) ("launcher" :: arguments) in
+      ignore (asked [ "status" ]);
+      with_pipes "the launchers" [ default; reason; at marker ] (fun () ->
+          check "a pipe is no choice" (snd (launcher [ "begin" ]) = 0 && not (there marker));
+          put [ "state" ] "ended";
+          check "the status with pipes" (launcher [ "status" ] = ("Running    None\nNext Boot  Stock\n", 0));
+          check "a choice over a pipe" (snd (launcher [ "set"; "qubix" ]) = 0 && is_file default && Files.read default = "qubix\n"));
+      with_pipes "the marks" [ at marker; reason ] (fun () ->
+          check "a start over a pipe" (snd (launcher [ "begin" ]) = 0 && is_file (at marker));
+          put [ "state" ] "failed";
+          check "a reason over a pipe" (snd (launcher [ "return" ]) = 0 && (not (there marker)) && is_file reason));
+      with_pipes "the mark of an open launcher" [ at marker ] (fun () -> check "an open over a pipe" (snd (launcher [ "open"; "qubix" ]) = 0 && is_file (at marker)));
   with_stand_ins "handoff" handoff_programs (fun ~at ~put ~run ->
       Unix.putenv "QUBIX_DEVICE_UID" "1000";
       (* The device has dash. *)
@@ -2839,6 +2872,17 @@ let rust_libraries () =
   (* Dune's folder can be set from outside too. *)
   List.iter
     (fun folder -> check (folder ^ " links what dune has just built") (Str_find.contains (Files.read (Filename.concat root (folder ^ "/build.zig"))) {|"DUNE_BUILD_DIR", "_build"|}))
+      with_pipes "Rime-ice" [ list ] (fun () -> is "a pipe as the list" "it isn't clear which of them you added" (ice [ "remove" ]));
+      Sys.remove list;
+      Files.write list whole;
+      let mark = [ "data"; "qubix"; "rime-ice.old"; "moved-out" ] in
+      with_pipes "an interrupted change" [ at mark ] (fun () -> is "a pipe as the mark" "Its files wait in " (ice [ "remove" ]));
+      Files.remove (at [ "data"; "qubix"; "rime-ice.old" ]);
+      let lock = at [ "data"; "qubix"; "rime-ice.lock" ] in
+      with_pipes "two at once" [ lock ] (fun () -> is "a pipe as the lock" "is no ordinary file." (ice [ "remove" ]));
+      Sys.remove lock;
+      with_pipes "a dictionary" [ at [ "feed" ] ] (fun () -> is "a pipe as the dictionary" "or it can't be read" (ice [ "install"; at [ "feed" ] ]));
+      version "nothing has changed" "2";
     [ "templates/ocaml"; "templates/starter/ocaml" ];
   let build =
     {|const std = @import("std");
