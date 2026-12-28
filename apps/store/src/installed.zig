@@ -760,7 +760,8 @@ test "a name that no folder can have is an error, and nothing moves" {
     try testOld(io, directory.dir, "old-test", "apps");
     folders.recover();
     try std.testing.expectError(error.NameTooLong, folders.check("test", null));
-    try std.testing.expectError(error.NameTooLong, folders.prepare());
+    // This error is the system's own, and Windows calls such a name a bad one.
+    try std.testing.expectError(if (builtin.os.tag == .windows) error.BadPathName else error.NameTooLong, folders.prepare());
     _ = try directory.dir.statFile(io, ".qubix-store/old-test/app", .{});
 }
 
