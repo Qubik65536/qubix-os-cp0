@@ -7,7 +7,7 @@ These pages are for people who want to change Qubix OS itself. To write an app, 
 | Part | What It Does | Where | Language |
 | --- | --- | --- | --- |
 | **The System** | It has Home, Search, the lock screen and the App Switcher. It opens and closes the apps. | [system](../../system) | Zig |
-| **The Apps** | Each is a program of its own. | [apps](../../apps) | Zig, with One Demo in Rust |
+| **The Apps** | Each is a program of its own. | [apps](../../apps) | Zig and Rust |
 | **The Kit** | It is the library that draws every screen and reads the keys, for the system and for all apps. | [kit](../../kit) | Zig, with Bindings for C++, Rust and OCaml |
 | **The Emulator** | It shows the device in a window on your computer. | [emulator](../../emulator) | Rust |
 | **The Package** | It installs Qubix OS on the device, beside the stock launcher. | [packaging](../../packaging) | sh and systemd |
