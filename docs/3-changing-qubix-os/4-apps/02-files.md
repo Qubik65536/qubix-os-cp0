@@ -44,7 +44,7 @@ This was built on Dec 22, 2026.
 | If the name is taken, it asks, and **Keep Both** is selected. | It loses nothing. |
 | **Replace** puts the new folder in the place of the old one and doesn't mix them. The question says so. It isn't offered for the entry itself, or for a folder that has the entry inside. | That would delete both. |
 | A copy has a hidden name until it is whole. What it replaces stays until then, and the original of a move until the disk has the copy. | A full disk, a missing permission, a cancel or a crash loses nothing. |
-| The original of a move to another disk goes only if it is still what was copied. Otherwise it stays whole, and the message says so. | Another app may have saved a file while the copy ran. |
+| The original of a move to another disk goes only if it and the copy are still the same. Otherwise it stays whole, and the message says so. | Another app may have saved a file while the copy ran, in either place. |
 | **Delete**, **Replace**, **Rename** and a cut act only on the entry that you chose. A file that was only written to is still the same. | Another app may have given its name to something else meanwhile. |
 | Where the file system can't say whether it is the same entry, as on FAT, Files asks again, and nothing is lost with Enter. A name is typed already then, so Enter renames. | Only you can know it. |
 | A copy takes whatever has the name when you paste. | Copying loses nothing, and you may want the newest version. |

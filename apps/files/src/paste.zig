@@ -4,7 +4,7 @@
 //! A move inside one file system is a rename. Everything else is copied under a hidden name in
 //! the target folder first, and gets its own name when it is whole and on the disk. So a copy
 //! that fails or is cancelled leaves nothing under that name, and an entry that is replaced stays
-//! until then. The original of a move goes last, and only if it is still what was copied.
+//! until then. The original of a move goes last, and only if it and its copy are still the same.
 //!
 //! A crash can leave a hidden copy behind. Each copy therefore has a record in the state folder of
 //! the app while it runs, and the next paste deletes the copies whose records are still there.
@@ -211,7 +211,7 @@ fn remove(io: std.Io, parent: Dir, name: []const u8, depth: usize) !void {
     return error.DirNotEmpty;
 }
 
-/// What a file of the source was. Not the same after it was written, replaced or renamed.
+/// What a file was. Not the same after it was written, replaced or renamed.
 fn mark(name: []const u8, stat: File.Stat) u64 {
     var hash: std.hash.Wyhash = .init(0);
     hash.update(name);
@@ -240,6 +240,10 @@ const Trial = struct {
     room: ?u64 = null,
     /// The copy waits after its first piece.
     holds: std.atomic.Value(bool) = .init(false),
+    /// The copy of a move has its name, and the original waits before it is compared.
+    holds_original: std.atomic.Value(bool) = .init(false),
+    /// No file may be read again to compare it, so the marks alone have to say that nothing changed.
+    has_only_marks: bool = false,
 };
 
 /// Says on the disk, before there is a hidden copy, which one it will be. While the copy runs the
@@ -328,10 +332,10 @@ pub const Paste = struct {
     /// The entry of the source that couldn't be read, for the message.
     trouble: Name = .{},
     /// The move made a whole copy, but the original couldn't be deleted for this reason.
-    /// error.Changed when it isn't what was copied any more.
+    /// error.Changed when the two aren't the same any more.
     original_stays: ?anyerror = null,
-    /// The files of a move as they were copied, by their marks.
-    copied: std.AutoHashMapUnmanaged(u64, void) = .empty,
+    /// The files of a move as they were copied: the mark of each original, and that of its copy without a name.
+    copied: std.AutoHashMapUnmanaged(u64, u64) = .empty,
     /// The entries of the original that are still what was copied.
     compared: u64 = 0,
     trial: Trial = .{},
@@ -367,12 +371,24 @@ pub const Paste = struct {
         }
     }
 
-    /// Keeps that a file was copied as it is, if it didn't change since before it was read. One
-    /// that changed lately may still do so unseen, so it isn't kept, and is compared again.
-    fn keepMark(self: *Paste, name: []const u8, before: File.Stat, after: File.Stat, began: std.Io.Timestamp) void {
-        const kept = mark(name, before);
-        if (kept != mark(name, after) or before.mtime.nanoseconds + lately_ns > began.nanoseconds) return;
-        self.copied.put(allocator, kept, {}) catch {};
+    /// Keeps that a file and its copy are the same. If either changed lately, it may still do so unseen, so they aren't kept, and
+    /// are compared again.
+    fn keepMarks(self: *Paste, name: []const u8, original: File.Stat, made: File.Stat, began: std.Io.Timestamp) void {
+        for ([_]File.Stat{ original, made }) |stat| if (stat.mtime.nanoseconds + lately_ns > began.nanoseconds) return;
+        self.copied.put(allocator, mark(name, original), mark("", made)) catch {};
+    }
+
+    /// Many file systems note the time of a rename in the file. So a copy that is a single file gets a new mark when it has its name,
+    /// if nothing else about it changed.
+    fn keepRenamed(self: *Paste, from: Dir, name: []const u8, to: Dir, before: File.Stat) !void {
+        const original = try from.statFile(self.io, name, .{ .follow_symlinks = false });
+        const kept = self.copied.getPtr(mark(name, original)) orelse return;
+        var after = try to.statFile(self.io, self.target_name.slice(), .{ .follow_symlinks = false });
+        const renamed = after.ctime;
+        after.ctime = before.ctime;
+        if (kept.* != mark("", before) or kept.* != mark("", after)) return;
+        after.ctime = renamed;
+        kept.* = mark("", after);
     }
 
     fn copyFile(self: *Paste, from: Dir, name: []const u8, to: Dir, new: []const u8) !void {
@@ -402,10 +418,12 @@ pub const Paste = struct {
                 io.sleep(.fromMilliseconds(1), .awake) catch {};
             }
         }
-        if (self.is_move) if (source.stat(io)) |after| self.keepMark(name, stat, after, began) else |_| {};
+        const read = source.stat(io);
         // FAT keeps no permissions, and a time that can't be set is no reason to fail.
         if (File.Permissions.has_executable_bit) target.setPermissions(io, .fromMode(stat.permissions.toMode() & 0o777)) catch {};
         target.setTimestamps(io, .{ .modify_timestamp = .init(stat.mtime) }) catch {};
+        if (!self.is_move or mark(name, stat) != mark(name, read catch return)) return;
+        self.keepMarks(name, stat, target.stat(io) catch return, began);
     }
 
     fn copyFolder(self: *Paste, from: Dir, name: []const u8, to: Dir, new: []const u8, depth: usize) !void {
@@ -449,6 +467,7 @@ pub const Paste = struct {
 
     /// Whether a file has the same bytes as its copy.
     fn hasSameBytes(self: *Paste, from: Dir, name: []const u8, to: Dir, new: []const u8) !bool {
+        if (self.trial.has_only_marks) return error.NoMark;
         const io = self.io;
         const file = try from.openFile(io, name, .{ .allow_directory = false, .follow_symlinks = false });
         defer file.close(io);
@@ -465,17 +484,19 @@ pub const Paste = struct {
         }
     }
 
-    /// Fails with error.Changed when a file or a link isn't what was copied.
+    /// Fails with error.Changed when a file or a link and its copy aren't the same. Another program may have written either.
     fn compareEntry(self: *Paste, from: Dir, name: []const u8, stat: File.Stat, to: Dir, new: []const u8) !void {
         const io = self.io;
         switch (stat.kind) {
             .file => {
-                if (self.copied.contains(mark(name, stat))) return;
+                const made = try to.statFile(io, new, .{ .follow_symlinks = false });
+                if (made.kind != .file) return error.Changed;
+                if (self.copied.get(mark(name, stat))) |kept| if (kept == mark("", made)) return;
                 const began = std.Io.Clock.real.now(io);
                 if (!try self.hasSameBytes(from, name, to, new)) return error.Changed;
-                const after = try from.statFile(io, name, .{ .follow_symlinks = false });
-                if (mark(name, stat) != mark(name, after)) return error.Changed;
-                self.keepMark(name, stat, after, began);
+                const after = .{ try from.statFile(io, name, .{ .follow_symlinks = false }), try to.statFile(io, new, .{ .follow_symlinks = false }) };
+                if (mark(name, stat) != mark(name, after[0]) or mark(new, made) != mark(new, after[1])) return error.Changed;
+                self.keepMarks(name, stat, made, began);
             },
             .sym_link => {
                 var buffers: [2][paths.max_path]u8 = undefined;
@@ -503,7 +524,7 @@ pub const Paste = struct {
         while (try entries.next(io)) |entry| try self.compare(folder, entry.name, copied, entry.name, depth + 1);
     }
 
-    /// Deletes the original, entry by entry, each only if it is what was copied. One that came
+    /// Deletes the original, entry by entry, each only if its copy is still the same. One that came
     /// meanwhile stays, and so do the folders around it.
     fn retire(self: *Paste, from: Dir, name: []const u8, to: Dir, new: []const u8, depth: usize) !void {
         const io = self.io;
@@ -529,7 +550,7 @@ pub const Paste = struct {
         return error.DirNotEmpty;
     }
 
-    /// The end of a move to another disk: the original goes if it is still what was copied.
+    /// The end of a move to another disk: the original goes if it and the copy are still the same.
     fn retireOriginal(self: *Paste, from: Dir, to: Dir) !void {
         const name = self.name.slice();
         const new = self.target_name.slice();
@@ -580,7 +601,10 @@ pub const Paste = struct {
         self.phase.store(.finishing, .release);
         try flush(to);
         try self.look();
+        const made = to.statFile(io, part, .{ .follow_symlinks = false });
         try self.place(to, part, to);
+        // Without it the file is compared again.
+        if (self.is_move) self.keepRenamed(from, name, to, made catch return) catch {};
     }
 
     fn work(self: *Paste) !void {
@@ -620,6 +644,7 @@ pub const Paste = struct {
         try self.copyWhole(from, name, to, &part);
         if (!self.is_move) return;
         self.phase.store(.removing, .release);
+        while (self.trial.holds_original.load(.acquire)) io.sleep(.fromMilliseconds(1), .awake) catch {};
         self.retireOriginal(from, to) catch |err| {
             self.original_stays = err;
         };
@@ -972,6 +997,109 @@ test "a move to another disk keeps files that were saved while it copied" {
         try std.testing.expectEqual(error.Changed, test_paste.original_stays.?);
         try trying.expectOnly("from/notes", &.{ "one", "more", "link" });
         for (files) |path| try trying.expectFile(path, "xyz");
+    };
+}
+
+/// What another program does to a file that is there.
+const Meddling = enum {
+    nothing,
+    renamed_over,
+    written,
+    written_with_old_time,
+    deleted,
+
+    const old: Dir.SetTimestampsOptions = .{ .modify_timestamp = .{ .new = .fromNanoseconds(1_700_000_000 * std.time.ns_per_s) } };
+
+    fn act(self: Meddling, trying: *Trying, path: []const u8) !void {
+        const dir = trying.directory.dir;
+        switch (self) {
+            .nothing => {},
+            .renamed_over => {
+                try trying.write("xyz", "xyz");
+                try dir.rename("xyz", dir, path, std.testing.io);
+            },
+            .written, .written_with_old_time => {
+                // Linux counts the times of a file in steps of some milliseconds, and here only the last of them tells.
+                try std.testing.io.sleep(.fromMilliseconds(20), .awake);
+                try trying.write(path, "xyz");
+                if (self == .written_with_old_time) try dir.setTimestamps(std.testing.io, path, old);
+            },
+            .deleted => try dir.deleteFile(std.testing.io, path),
+        }
+    }
+};
+
+test "a move to another disk keeps the original when its copy was changed before the original goes" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    // One file alone gets its name by a rename of its own, and one in a folder doesn't.
+    for ([_][]const u8{ "notes/more/two", "alone" }) |path| for ([_]bool{ false, true }) |is_old| for (std.enums.values(Meddling)) |meddling| {
+        errdefer std.debug.print("{s}, old {}, {t}\n", .{ path, is_old, meddling });
+        var trying: Trying = undefined;
+        try trying.init();
+        defer trying.deinit();
+        const dir = trying.directory.dir;
+        try makeNotes(&trying);
+        try trying.write("from/alone", "def");
+        var buffers: [2][32]u8 = undefined;
+        const source = try std.fmt.bufPrint(&buffers[0], "from/{s}", .{path});
+        const target = try std.fmt.bufPrint(&buffers[1], "to/{s}", .{path});
+        if (is_old) for ([_][]const u8{ "from/notes/one", "from/notes/more/two", "from/alone" }) |file| try dir.setTimestamps(io, file, Meddling.old);
+        const name = path[0 .. std.mem.indexOfScalar(u8, path, '/') orelse path.len];
+        test_paste.trial.is_other_disk = true;
+        // Files that are old and unchanged aren't read twice.
+        test_paste.trial.has_only_marks = is_old and meddling == .nothing;
+        test_paste.trial.holds_original.store(true, .release);
+        try test_paste.start(io, .{ .source_folder = trying.from.slice(), .target_folder = trying.to.slice(), .name = name, .target_name = name, .is_move = true });
+        while (test_paste.progress().phase != .removing and !test_paste.done.load(.acquire)) io.sleep(.fromMilliseconds(1), .awake) catch {};
+        try meddling.act(&trying, target);
+        test_paste.trial.holds_original.store(false, .release);
+        while (!test_paste.finished()) io.sleep(.fromMilliseconds(1), .awake) catch {};
+        try test_paste.result;
+        if (meddling == .nothing) {
+            try std.testing.expectEqual(null, test_paste.original_stays);
+            try std.testing.expectError(error.FileNotFound, dir.statFile(io, source, .{}));
+            try trying.expectFile(target, "def");
+            continue;
+        }
+        try std.testing.expect(test_paste.original_stays != null);
+        // The whole folder stays, not only the one file.
+        try trying.expectOnly("from/notes", &.{ "one", "more", "link" });
+        try trying.expectFile(source, "def");
+        if (meddling != .deleted) try trying.expectFile(target, "xyz");
+    };
+}
+
+test "each file is looked at again right before it goes, and so is its copy" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_]bool{ false, true }) |is_old| for ([_][]const u8{ "from", "to" }) |side| for (std.enums.values(Meddling)) |meddling| {
+        if (meddling == .deleted and std.mem.eql(u8, side, "from")) continue;
+        errdefer std.debug.print("old {}, {s}, {t}\n", .{ is_old, side, meddling });
+        var trying: Trying = undefined;
+        try trying.init();
+        defer trying.deinit();
+        defer test_paste.copied.clearAndFree(allocator);
+        const dir = trying.directory.dir;
+        try trying.write("from/alone", "def");
+        if (is_old) try dir.setTimestamps(io, "from/alone", Meddling.old);
+        try trying.paste("alone", .{});
+        var from = try dir.openDir(io, "from", .{});
+        defer from.close(io);
+        var to = try dir.openDir(io, "to", .{});
+        defer to.close(io);
+        try test_paste.compare(from, "alone", to, "alone", 0);
+        try std.testing.expectEqual(is_old, test_paste.copied.count() == 1);
+        var buffer: [16]u8 = undefined;
+        try meddling.act(&trying, try std.fmt.bufPrint(&buffer, "{s}/alone", .{side}));
+        const gone = test_paste.retire(from, "alone", to, "alone", 0);
+        if (meddling == .nothing) {
+            try gone;
+            try trying.expectOnly("from", &.{});
+            continue;
+        }
+        try std.testing.expect(std.meta.isError(gone));
+        try trying.expectFile("from/alone", if (std.mem.eql(u8, side, "from")) "xyz" else "def");
     };
 }
 
