@@ -17,8 +17,10 @@ const Text = kit.Text;
 
 pub const work_name = ".qubix-store";
 pub const max_installed = 64;
-/// The longest path the Store builds inside the parent folder.
+/// The longest path the Store builds inside the work folder, from the parent folder.
 const max_path = 160;
+/// The same inside the apps folder, which can have any name that the disk takes.
+const max_app_path = std.Io.Dir.max_name_bytes + 1 + catalogues.max_name;
 /// Entries of the work folder that are looked at after an interruption.
 const max_left = 64;
 /// How many old copies of an app may wait, such as those of other apps folders.
@@ -201,7 +203,7 @@ pub const Work = struct {
     }
 
     /// The name of the apps folder that an old copy came from, or null when nothing says it.
-    fn placeOf(self: Work, old: []const u8, buffer: *[256]u8) ?[]const u8 {
+    fn placeOf(self: Work, old: []const u8, buffer: *[std.Io.Dir.max_name_bytes + 1]u8) ?[]const u8 {
         const name = kit.paths.readFile(self.io, self.dir, placeEntry(old).get(), buffer) catch return null;
         return if (name.len < buffer.len) name else null;
     }
@@ -235,14 +237,15 @@ pub const Folders = struct {
         return std.Io.Dir.cwd().openDir(self.io, self.parent, .{});
     }
 
-    fn appPath(self: Folders, name: []const u8, buffer: *[max_path]u8) []const u8 {
-        return std.fmt.bufPrint(buffer, "{s}/{s}", .{ self.apps, name }) catch unreachable;
+    /// The path of an app from the parent folder. It fails only when no folder can have the name of the apps folder.
+    fn appPath(self: Folders, name: []const u8, buffer: *[max_app_path]u8) error{NameTooLong}![]const u8 {
+        return std.fmt.bufPrint(buffer, "{s}/{s}", .{ self.apps, name }) catch error.NameTooLong;
     }
 
     /// What has the name of an app now.
     fn occupantIn(self: Folders, parent: std.Io.Dir, name: []const u8) !Occupant {
-        var path: [max_path]u8 = undefined;
-        return occupantAt(self.io, parent, self.appPath(name, &path), name);
+        var path: [max_app_path]u8 = undefined;
+        return occupantAt(self.io, parent, try self.appPath(name, &path), name);
     }
 
     /// Fails unless an app's place in the apps folder is as the user saw it: with this app, or null for a free one.
@@ -311,8 +314,9 @@ pub const Folders = struct {
 
     /// Puts an old copy back into the apps folder. If it can't go now, it waits.
     fn putBack(self: Folders, parent: std.Io.Dir, work: Work, old: []const u8, name: []const u8) void {
-        var buffer: [max_path]u8 = undefined;
-        work.dir.rename(old, parent, self.appPath(name, &buffer), self.io) catch |err| return std.log.info("can't put {s} back: {t}", .{ name, err });
+        var buffer: [max_app_path]u8 = undefined;
+        const app = self.appPath(name, &buffer) catch |err| return std.log.info("can't put {s} back: {t}", .{ name, err });
+        work.dir.rename(old, parent, app, self.io) catch |err| return std.log.info("can't put {s} back: {t}", .{ name, err });
         work.delete(placeEntry(old).get());
     }
 
@@ -324,8 +328,8 @@ pub const Folders = struct {
     /// Moves the app out of the apps folder, and says before from where. Returns its name in the work
     /// folder, or null when the place was free. What isn't as the user saw it stays.
     fn moveOut(self: Folders, parent: std.Io.Dir, work: Work, name: []const u8, seen: ?Seen) !?Entry {
-        var buffer: [max_path]u8 = undefined;
-        const app = self.appPath(name, &buffer);
+        var buffer: [max_app_path]u8 = undefined;
+        const app = try self.appPath(name, &buffer);
         try (try occupantAt(self.io, parent, app, name)).expect(seen);
         if (seen == null) return null;
         // An old copy that waits for another apps folder keeps its name.
@@ -357,7 +361,7 @@ pub const Folders = struct {
     /// came from if the app is missing there. It waits while the app there is damaged, as it may be
     /// the last one that works. Without a word on where it came from, it stays.
     fn settleOld(self: Folders, parent: std.Io.Dir, work: Work, old: []const u8) !void {
-        var place_buffer: [256]u8 = undefined;
+        var place_buffer: [std.Io.Dir.max_name_bytes + 1]u8 = undefined;
         const place = work.placeOf(old, &place_buffer) orelse return error.UnknownPlace;
         if (!std.mem.eql(u8, place, self.apps)) return error.OtherPlace;
         var conf_buffer: [package.max_conf + 1]u8 = undefined;
@@ -452,11 +456,12 @@ pub const Folders = struct {
         var parent = try self.openParent();
         defer parent.close(self.io);
         try parent.createDirPath(self.io, self.apps);
+        var app_buffer: [max_app_path]u8 = undefined;
+        const app = try self.appPath(name, &app_buffer);
         // It looks at the folder again, as the download took a while.
         const old = try self.moveOut(parent, work, name, seen);
-        var app_buffer: [max_path]u8 = undefined;
         var new_buffer: [max_path]u8 = undefined;
-        parent.rename(unpackPath(name, &new_buffer), parent, self.appPath(name, &app_buffer), self.io) catch |err| {
+        parent.rename(unpackPath(name, &new_buffer), parent, app, self.io) catch |err| {
             if (old) |entry| self.putBack(parent, work, entry.get(), name);
             return if (err == error.DirNotEmpty or err == error.PathAlreadyExists) error.Changed else err;
         };
@@ -707,6 +712,56 @@ test "an app that can't come back yet is kept" {
 /// The folders of a second apps folder beside the first one.
 fn beside(folders: Folders, apps: []const u8) Folders {
     return .{ .io = folders.io, .parent = folders.parent, .apps = apps };
+}
+
+test "an apps folder with a long name works like any other" {
+    const io = std.testing.io;
+    // The longest that Linux and macOS take, in Latin and in Chinese, and one whose path to an app once was too long.
+    const names = [_][]const u8{ &@as([155]u8, @splat('a')), &@as([156]u8, @splat('a')), &@as([255]u8, @splat('a')), std.mem.asBytes(&@as([52][3]u8, @splat("\u{5e94}".*))), std.mem.asBytes(&@as([85][3]u8, @splat("\u{5e94}".*))) };
+    for (names) |name| {
+        errdefer std.debug.print("{d} bytes\n", .{name.len});
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        const dir = directory.dir;
+        var path: [1024]u8 = undefined;
+        const folders = beside(try testFolders(&directory, &path), name);
+        // An interrupted update goes back.
+        try testOld(io, dir, "old-test", name);
+        folders.recover();
+        const first = (try testSeen(folders, "test")).?;
+        try std.testing.expectError(error.FileNotFound, dir.statFile(io, ".qubix-store/old-test", .{}));
+        {
+            const work = try folders.prepare();
+            defer work.close();
+            // There is no new version to move in, so the old one comes back.
+            try std.testing.expectError(error.FileNotFound, folders.commit(work, "test", first));
+            try folders.check("test", first);
+            try testInstall(io, dir, ".qubix-store/unpack-test", "2.0.0");
+            try folders.commit(work, "test", first);
+            try testInstall(io, dir, ".qubix-store/unpack-wave-log", "1.0.0");
+            try folders.commit(work, "wave-log", null);
+        }
+        var installed: Installed = .{};
+        try folders.load(&installed);
+        try std.testing.expectEqual(2, installed.count);
+        try std.testing.expectEqualStrings("2.0.0", installed.apps[0].version.get());
+        try std.testing.expect(!try testRemove(folders, "test"));
+        try folders.load(&installed);
+        try std.testing.expectEqual(1, installed.count);
+    }
+}
+
+test "a name that no folder can have is an error, and nothing moves" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path: [1024]u8 = undefined;
+    const folders = beside(try testFolders(&directory, &path), &@as([4000]u8, @splat('a')));
+    try testOld(io, directory.dir, "old-test", "apps");
+    folders.recover();
+    try std.testing.expectError(error.NameTooLong, folders.check("test", null));
+    try std.testing.expectError(error.NameTooLong, folders.prepare());
+    _ = try directory.dir.statFile(io, ".qubix-store/old-test/app", .{});
 }
 
 test "an old copy whose origin is a pipe stays, and the others go back" {
