@@ -140,6 +140,7 @@ The app writes one file: `~/.local/state/qubix/cap` has the cap that was found l
 - If the chip loses its settings, the app starts it again. If it doesn't answer any more, the app says so and tries again at every look for a tag.
 - If another reader is near, the app says so and leaves its own field off.
 - A tag with reserved memory in its data area is read, but never written. Info says `Not Writable`.
+- The same holds for a tag that states more memory than the 231 pages that NFC reads, because nobody knows what the rest has.
 - If a write is cut off, the screen says whether nothing was changed, the message is empty, or it isn't known.
 - If the phone leaves too soon, the screen says so, and the next one can read. If it leaves right after the end, Share says `The phone may have it. Check there.`, and an edit still counts as not shared. If the chip fails as a tag, Share says so.
 - Behind other apps NFC is paused. `focused` in `screen.zig` turns the field and the chip off before that, and starts them again on return. If that fails, it tries again at

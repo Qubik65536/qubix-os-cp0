@@ -191,8 +191,8 @@ pub const Layout = struct {
     /// The data area has lock bytes or reserved bytes in it, or a control block that makes no
     /// sense. Writing could change what must stay, so the tag is only read.
     is_reserved: bool = false,
-    /// The image ends before the data area or its lock bits do, as a file that was cut short does. What is
-    /// missing can't be planned or checked, so the tag is only read.
+    /// The image ends before the data area or its lock bits do, as a file that was cut short does, or a tag with
+    /// more pages than are read. What is missing can't be planned or checked, so the tag is only read.
     is_partial: bool = false,
     /// The lock bytes and reserved bytes.
     skipped: Bytes = .empty,
@@ -256,7 +256,7 @@ pub fn read(memory: []const u8) Error!Layout {
         .data_size = data.len,
         .read_only = cc[3] & 0x0F != 0,
         .is_reserved = !map.is_sure or map.hasGap(stated_size),
-        .is_partial = memory.len < usedPages(memory) * page_size,
+        .is_partial = data.len < stated_size or memory.len < usedPages(memory) * page_size,
         .skipped = map.skipped,
         .ndef = null,
         .free_from = 0,
@@ -608,6 +608,27 @@ test "an image that ends too early is read but not written, and one with all tha
             @memcpy(written[0..length], memory);
             applyPages(written[0..length], &test_plan, test_plan.count);
             try std.testing.expect(test_plan.isDone(written[0..length]));
+        }
+    }
+}
+
+test "a tag that states more than is read of it is read but not written" {
+    // What the CC states in steps of 8 bytes. 113 of them are the last that fit in the pages that are read.
+    for ([_]struct { u8, bool }{ .{ 0x12, false }, .{ 0x3E, false }, .{ 0x6D, false }, .{ 0x71, false }, .{ 0x72, true }, .{ 0x80, true }, .{ 0xFF, true } }) |case| {
+        const memory = blank(.ntag216, test_uid, &test_memory);
+        memory[14] = case[0];
+        for ([_][]const u8{ "", "hi" }) |old| {
+            @memcpy(memory[18..][0..old.len], old);
+            memory[17] = @intCast(old.len);
+            memory[18 + old.len] = tlv_terminator;
+            const layout = try read(memory);
+            errdefer std.debug.print("{X}\n", .{case[0]});
+            try std.testing.expectEqual(case[1], layout.is_partial);
+            try std.testing.expectEqual(@min(max_bytes - data_start, @as(usize, case[0]) * 8), layout.data_size);
+            try std.testing.expectEqualStrings(old, message(memory, layout, &test_message));
+            try std.testing.expect(usedPages(memory) <= max_pages);
+            const planned = plan(memory, layout, "hello", &test_plan);
+            if (case[1]) try std.testing.expectError(error.Partial, planned) else try planned;
         }
     }
 }

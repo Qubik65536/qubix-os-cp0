@@ -1643,7 +1643,7 @@ pub const Nfc = struct {
             .same => .{ "This tag already holds this message.", "Hold another one to write it there.", "Nothing to Write" },
             .read_only => .{ "This tag is read-only.", "It stays unchanged.", "Not Written" },
             .reserved => .{ "NFC can't write to this tag safely.", "Some of its memory may be reserved.", "Not Written" },
-            .partial => .{ "Only a part of this tag is here.", "Its image ends too early.", "Not Written" },
+            .partial => .{ "Only a part of this tag is here.", "NFC can't read the rest of it.", "Not Written" },
             .too_small => .{ ui.print("It is {d} bytes, {s} holds {d}.", .{ size, chip, room }), "Try a larger tag, or share by tap.", "Not Written" },
             .unreadable => .{ "This tag can't be read.", "Hold it still, or try another.", "Not Written" },
             .confirm => .{ ui.print("Write {d} bytes to this {s}?", .{ size, chip }), if (self.is_rest) "It has the start of this message." else ui.print("It is blank, with room for {d}.", .{room}), "Enter writes, Esc cancels." },
@@ -2108,6 +2108,23 @@ test "a name that is too long in the file field has its own words" {
     try std.testing.expect(!shows(screen, "Hold a tag near the cap."));
     try expectWhole(screen);
     renderBoth(screen);
+}
+
+test "a tag with more memory than NFC reads says that it isn't writable" {
+    const screen = startSamples();
+    const image = imageOf("01-note.tag");
+    var memory: [type2.max_bytes]u8 = undefined;
+    const large = type2.blank(.ntag216, .{ 0x04, 0, 0, 0, 0, 0, 0x0E }, &memory);
+    large[14] = 0x80;
+    @memcpy(image.memory[0..large.len], large);
+    image.len = large.len;
+    try std.testing.expectEqualStrings("Not Writable", accessOf(try type2.read(large)));
+    shareNote(screen, "hello");
+    _ = pressNamed(screen, .enter);
+    tapSample(screen, "01-note.tag");
+    try std.testing.expect(screen.step != .writing and screen.step != .confirm);
+    screen.tick(40);
+    try std.testing.expectEqualSlices(u8, large, image.memory[0..image.len]);
 }
 
 test "Write doesn't ask for a tag when there are no sample tags, and takes one that comes later" {

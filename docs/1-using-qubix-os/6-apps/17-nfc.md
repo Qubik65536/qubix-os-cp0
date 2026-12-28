@@ -129,6 +129,7 @@ The phone can only read. It gets a random ID, never that of a tag that you read.
 | `It is 300 bytes, NTAG213 holds 142.` | Take a larger tag, or press Enter to share by tap. |
 | `This tag is read-only.` | Nobody can write to it. Take another tag. |
 | `NFC can't write to this tag safely.` | Some of its memory is reserved, and NFC could damage it. You can still read it. Take another tag, such as an NTAG215. |
+| `Only a part of this tag is here.` | The tag has more memory than NFC reads, so NFC doesn't write to it. You can still read it. Take another tag, such as an NTAG215. |
 | `This tag can't be read.` | The line below says which kind of card it is. If it says that the tag may have moved, hold it still and try again. |
 | `There is more than one tag.` or `Hold only one tag near the cap.` | Hold one tag alone against the cap. Take a card out of the wallet, away from the others. |
 | `The result is unknown.` | The tag moved away at the very end. Hold the same tag again: NFC reads it and says whether the message is there. |
