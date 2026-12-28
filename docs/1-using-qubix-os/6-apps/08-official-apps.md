@@ -55,4 +55,7 @@ Apps that you had before Qubix OS aren't on Home at first.
 
 An app that needs a password ends with the message above.
 
+Home shows up to 96 installed apps. The apps of Qubix's own kind come first. If there are more than 96 together, the last official ones by name aren't
+on Home or in All Apps. They stay in the stock launcher.
+
 **Next:** [Keyboard](09-keyboard.md) · **Back:** [The Apps](README.md)

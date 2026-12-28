@@ -110,6 +110,7 @@ test "the Store installs packages on the device, and never in an emulator" {
 test {
     _ = @import("apt.zig");
     _ = @import("catalogue.zig");
+    _ = @import("home.zig");
     _ = @import("installed.zig");
     _ = @import("job.zig");
     _ = @import("lists.zig");

@@ -25,6 +25,9 @@ The apps in these pictures are invented.
   the package that the catalogue names.
 - **What is installed** is read again each time the Store comes to the front, however new the catalogue is. A list that can't be read says so and isn't empty.
 - **A damaged app** in the apps folder has the mark `Damaged`. It isn't [complete](../3-system/15-how-apps-run.md#where-installed-apps-are), so Home leaves it out. Enter installs it again if the catalogue has it, and D removes it.
+- **An app with a name of Qubix OS,** such as `snake`, has the mark `Name Taken` and can't be installed or updated. Its page says why. A copy from before stays listed, and D removes it. Official apps
+  and titles aren't concerned.
+- **When Home is full,** with 96 apps from the apps folder, no new app is installed and no damaged one is repaired. Updating and removing still work. The list itself has room for 192.
 - A package of Qubix's catalogue with an unsafe path, a link, no program that can run, or an `app.conf` of more than 2,048 bytes is refused.
 - On a computer, and in the emulator also on Linux, the Store only shows the official catalogue. It starts neither `sudo` nor `apt`.
 - **Another catalogue** than the built-in ones has its address in the title and on the page of each app. A result of the search says `Custom` in place of `Official`.
@@ -49,6 +52,8 @@ The apps in these pictures are invented.
 | The question about an official app names its package, the other apps in it, and the packages that go with it. When that differs at the moment of removing, it asks again. | You should know all that you lose. |
 | A damaged app never replaces an old version that waits. That one goes only once a complete app is in place, and comes back when the damaged one is removed. | It may be the last version that works. |
 | After an interruption, an old version goes back only to the apps folder that it came from. One of unknown origin stays. | A copy too many does no harm, but a wrong or lost app does. |
+| An app that Home wouldn't show isn't installed (Dec 28, 2026): one with a name of Qubix OS, or the 97th. This is checked before the download and again before the move. | The Store said that it was installed, and then it was nowhere to be found. |
+| `Name Taken` is shown in place of `Install` or `Update`. | You see it before you try, and Updates doesn't count what can't be updated. |
 | Only one Store at a time changes the apps folder. | Otherwise one would clear away the download of the other. |
 | **Remove** is selected in the question before an app is removed. | Esc keeps the app. |
 

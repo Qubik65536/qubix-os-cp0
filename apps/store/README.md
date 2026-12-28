@@ -12,6 +12,7 @@ Store installs, updates and removes apps from two catalogues: Qubix's own and th
 | [catalogue.zig](src/catalogue.zig), [version.zig](src/version.zig) | They read the index of Qubix's catalogue and compare its versions. |
 | [lists.zig](src/lists.zig) | It makes the lists of the tabs, and ranks the matches of a search. |
 | [job.zig](src/job.zig), [package.zig](src/package.zig), [installed.zig](src/installed.zig) | They download, unpack and move in an app of Qubix's catalogue. |
+| [home.zig](src/home.zig) | It has the names that Qubix OS uses itself, and how many installed apps Home shows. |
 | [official_screen.zig](src/official_screen.zig) | It has the screens of the official catalogue. |
 | [official.zig](src/official.zig), [shelf.zig](src/shelf.zig) | They read the official registry, keep it, and compare it with what is installed. |
 | [apt.zig](src/apt.zig) | It installs and removes Debian packages. |
@@ -36,7 +37,7 @@ Only an address of the computer itself, `127.0.0.1`, `[::1]` or `localhost`, may
 
 The comment at the top of [catalogue.zig](src/catalogue.zig) describes the index. A block with a mistake is left out, and the log says why.
 
-1. If the apps folder has a folder of that name without an `app.conf` of the same name, it is somebody else's. The Store stops there, before the download. The package goes into `.qubix-store`, a folder beside the apps folder.
+1. An app with a name of Qubix OS is refused, and so is a new one when Home has its 96 apps. If the apps folder has a folder of that name without an `app.conf` of the same name, it is somebody else's. The Store stops there, before the download. The package goes into `.qubix-store`, a folder beside the apps folder.
 2. Its size and SHA-256 must match the index.
 3. It is unpacked there. Links, devices and paths with `..` are refused. The `app.conf` inside must have the name and version of the index and at most 2,048 bytes, as Home leaves out an app with more, and the program must be a file that isn't empty and may be run.
 4. A rename moves the folder into the apps folder. An old version moves out first, and comes back if the new one cannot move in.
@@ -99,6 +100,7 @@ They keep a wrong or hostile file from filling the memory or the disk.
 | Package | 16 MB | 256 MB |
 | Unpacked App | 64 MB, 64 Files | No Limit |
 | Silence of the Server | 20 Seconds | 20 Seconds |
+| Installed Apps | 96 on Home, 192 in the List | What Home Has Room For |
 
 ## When Something Fails
 

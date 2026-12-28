@@ -11,6 +11,7 @@ const kit = @import("kit");
 const apt = @import("apt.zig");
 const catalogues = @import("catalogue.zig");
 const fixture = @import("fixture.zig");
+const home = @import("home.zig");
 const installed_apps = @import("installed.zig");
 const jobs = @import("job.zig");
 const lists = @import("lists.zig");
@@ -405,6 +406,7 @@ pub const Store = struct {
         self.details.note.set(if (problem == error.Changed) "Look at it, then choose again." else nothing_changed);
         // Which folder it is: only the user knows what is in it.
         if (problem == error.FolderInTheWay) if (self.folders) |folders| self.details.note.print("{s}/{s}", .{ folders.apps, self.details.name.get() });
+        if (problem == error.HomeIsFull) self.details.note.print("It has {d} apps of Qubix's own kind.", .{home.room});
         self.details.is_problem = true;
     }
 
@@ -761,6 +763,9 @@ pub const Store = struct {
             .update => ui.print("{s}, Update to {s}", .{ current, apps_.catalogueEntry(item).?.version }),
             .installed => if (current.len > 0) ui.print("Version {s}, Installed", .{current}) else "Installed",
             .damaged => if (current.len > 0) ui.print("Version {s}, Damaged", .{current}) else "Damaged",
+            .taken => if (item.app == null)
+                ui.print("Version {s}", .{apps_.catalogueEntry(item).?.version})
+            else if (current.len > 0) ui.print("Version {s}, Installed", .{current}) else "Installed",
         };
     }
 
@@ -778,7 +783,11 @@ pub const Store = struct {
         if (self.namedPlace()) |from| out.print("From {s}", .{from}) catch {};
         if (self.detailsItem()) |item| {
             const listed = self.apps().catalogueEntry(item);
-            if (self.apps().status(item) == .damaged) out.print("{s}Home can't start it. {s}", .{ if (out.end > 0) "\n" else "", if (listed == null) "Remove it, or install it again." else "Installing it again repairs it." }) catch {};
+            switch (self.apps().status(item)) {
+                .damaged => out.print("{s}Home can't start it. {s}", .{ if (out.end > 0) "\n" else "", if (listed == null) "Remove it, or install it again." else "Installing it again repairs it." }) catch {},
+                .taken => out.print("{s}Qubix OS uses the name {s} itself, so Home opens its own app. {s}", .{ if (out.end > 0) "\n" else "", self.apps().name(item), if (item.app == null) "This one can't be installed." else "You can remove this one." }) catch {},
+                else => {},
+            }
             if (listed) |entry| out.print("{s}{s}", .{ if (out.end > 0) "\n" else "", entry.summary }) catch {};
         }
         page.wrap(out.end);
@@ -824,6 +833,10 @@ pub const Store = struct {
             .install => &.{ .{ .key = "Ent", .action = "Install" }, .{ .key = "Esc", .action = "Back" } },
             .update => &.{ .{ .key = "Ent", .action = "Update" }, .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
             .installed => &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
+            .taken => if (item.app == null)
+                &.{.{ .key = "Esc", .action = "Back" }}
+            else
+                &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
             .damaged => if (item.entry == null)
                 &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } }
             else
@@ -1224,6 +1237,115 @@ test "an app doesn't take the place of a folder that isn't it" {
     var buffer: [16]u8 = undefined;
     try std.testing.expectEqualStrings("mine", try directory.dir.readFile(std.testing.io, "apps/field-notes/diary.txt", &buffer));
     try std.testing.expect(try workIsEmpty(&directory));
+}
+
+/// Opens a store whose catalogue has this app alone, on the page of the app.
+fn openPage(directory: *std.testing.TmpDir, name: []const u8, version: []const u8) !*Store {
+    const paths = try fixture.make(directory, null, .none);
+    try fixture.offer(directory, .{ .name = name, .title = "Test App", .version = version, .code = "T01" });
+    test_store.init(std.testing.io, .{ .folder = paths.store }, paths.apps);
+    _ = press(&test_store, .{ .named = .enter });
+    try std.testing.expectEqualStrings(name, test_store.details.name.get());
+    return &test_store;
+}
+
+test "an app with a name of Qubix OS isn't installed, and a copy from before can only go" {
+    const io = std.testing.io;
+    for ([_][]const u8{ "calculator", "snake", "catalogue", "firework", "pinyin", "sky-notes" }) |name| {
+        for ([_]?[]const u8{ null, "0.9.0" }) |before| {
+            var directory = std.testing.tmpDir(.{});
+            defer directory.cleanup();
+            var path: [64]u8 = undefined;
+            const there = try std.fmt.bufPrint(&path, "apps/{s}", .{name});
+            if (before != null) try installed_apps.testInstall(io, directory.dir, there, before);
+            const store = try openPage(&directory, name, "1.0.0");
+            const count = onDisk(store).count;
+            const is_free = std.mem.eql(u8, name, "sky-notes");
+            try std.testing.expectEqual(!is_free, store.apps().status(store.detailsItem().?) == .taken);
+            try std.testing.expectEqual(@as(usize, if (is_free and before != null) 1 else 0), store.lists.of(.updates).len);
+            renderBoth(store);
+            _ = press(store, .{ .named = .enter });
+            // Before the download, so without a tick.
+            try std.testing.expectEqual(is_free, store.job.isBusy());
+            finishJob(store);
+            renderBoth(store);
+            if (is_free) {
+                try std.testing.expectEqual(jobs.Phase.done, store.outcome);
+                try std.testing.expectEqualStrings("1.0.0", onDisk(store).apps[store.installed.find(name).?].version.get());
+                continue;
+            }
+            try std.testing.expectEqualStrings("Qubix OS uses this name itself.", store.details.message.get());
+            try std.testing.expectEqual(count, onDisk(store).count);
+            for (store.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, hint.key, "Ent"));
+            _ = press(store, .{ .character = 'd' });
+            try std.testing.expectEqual(before != null, store.details.confirming);
+            if (before == null) continue;
+            _ = press(store, .{ .named = .enter });
+            try std.testing.expectEqualStrings("Removed.", store.details.message.get());
+            try std.testing.expectEqual(count - 1, onDisk(store).count);
+            try std.testing.expect(try workIsEmpty(&directory));
+        }
+    }
+}
+
+test "apps are installed until Home is full, and then only replaced and removed" {
+    if (!std.Io.File.Permissions.has_executable_bit) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path: [64]u8 = undefined;
+    // The fixture has three more. A copy with a name of Qubix OS and a damaged app take no place on Home.
+    const own = 3;
+    try installed_apps.testInstall(io, directory.dir, "apps/snake", "1.0.0");
+    try installed_apps.testInstall(io, directory.dir, "apps/broken", "1.0.0");
+    try directory.dir.deleteFile(io, "apps/broken/app");
+    for (0..home.room) |number| {
+        const filled = number + own;
+        if (filled == 63 or filled == 64 or filled == home.room - 1 or filled == home.room) {
+            const store = try openPage(&directory, "gps-notes", "1.0.0");
+            _ = press(store, .{ .named = .enter });
+            finishJob(store);
+            renderBoth(store);
+            if (filled == home.room) {
+                try std.testing.expectEqualStrings("Home is full. Remove an app first.", store.details.message.get());
+                try std.testing.expectEqualStrings("It has 96 apps of Qubix's own kind.", store.details.note.get());
+                try std.testing.expectEqual(home.room + 2, onDisk(store).count);
+                break;
+            }
+            try std.testing.expectEqualStrings("Installed 1.0.0.", store.details.message.get());
+            try std.testing.expectEqual(filled + 3, store.lists.of(.installed).len);
+            _ = press(store, .{ .character = 'd' });
+            _ = press(store, .{ .named = .enter });
+            try std.testing.expectEqualStrings("Removed.", store.details.message.get());
+        }
+        try installed_apps.testInstall(io, directory.dir, try std.fmt.bufPrint(&path, "apps/app-{d}", .{number}), "1.0.0");
+    }
+
+    // A newer version takes the place of the one that is there.
+    var store = try openPage(&directory, "app-0", "2.0.0");
+    _ = press(store, .{ .named = .enter });
+    finishJob(store);
+    try std.testing.expectEqualStrings("Updated to 2.0.0.", store.details.message.get());
+    // A repaired app would be one more on Home. It can go.
+    store = try openPage(&directory, "broken", "1.0.0");
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqualStrings("Home is full. Remove an app first.", store.details.message.get());
+    _ = press(store, .{ .character = 'd' });
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqualStrings("Removed.", store.details.message.get());
+    // The last place goes to another app while the download runs.
+    try directory.dir.deleteTree(io, "apps/app-1");
+    store = try openPage(&directory, "gps-notes", "1.0.0");
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expect(store.job.isBusy());
+    try installed_apps.testInstall(io, directory.dir, "apps/app-1", "1.0.0");
+    finishJob(store);
+    try std.testing.expectEqualStrings("Home is full. Remove an app first.", store.details.message.get());
+    try std.testing.expect(try workIsEmpty(&directory));
+    try directory.dir.deleteTree(io, "apps/app-1");
+    _ = press(store, .{ .named = .enter });
+    finishJob(store);
+    try std.testing.expectEqualStrings("Installed 1.0.0.", store.details.message.get());
 }
 
 test "a catalogue that someone named shows its place, and is never called official" {

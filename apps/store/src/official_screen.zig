@@ -581,8 +581,8 @@ pub const Official = struct {
         return switch (self.shelf.status(index)) {
             .install => &.{ .{ .key = "Ent", .action = "Install" }, .{ .key = "Esc", .action = "Back" } },
             .update => &.{ .{ .key = "Ent", .action = "Update" }, .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
-            // Only Qubix's own apps are looked at for damage. dpkg keeps the packages whole.
-            .installed, .damaged => &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
+            // Only Qubix's own apps are looked at for damage and for a name that is taken. dpkg keeps the packages whole.
+            .installed, .damaged, .taken => &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
         };
     }
 

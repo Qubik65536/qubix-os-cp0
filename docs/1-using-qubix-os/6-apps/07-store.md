@@ -62,6 +62,12 @@ An app of Qubix's own kind is **damaged** when Home can't start it, for example 
 2. Press **Enter** to repair it. Store installs it again. This works when the app is in the catalogue. Otherwise install it again the way you did before.
 3. Or press **D** to remove it. Its folder and files go too. If Store still has the version from before, that one comes back.
 
+### An App with a Name That Is Taken
+
+Store shows `Name Taken` beside an app that has the name of one that comes with Qubix OS, such as `snake`. Home always opens the one of Qubix OS, so Store doesn't
+install the other. This can also happen to an app that you have, when a new version of Qubix OS brings one of that name. Open its page and press **D** to
+remove it. This is about the short name in the message, not about the title. It doesn't concern official apps.
+
 ## If It Doesn't Work
 
 | What You See | What to Do |
@@ -72,6 +78,8 @@ An app of Qubix's own kind is **damaged** when Home can't start it, for example 
 | `The checksum doesn't match.` | The download was damaged. Nothing was installed. Try again. |
 | `The address must start with https.` | The catalogue or the package has an address that anyone on the way could change. Nothing was installed. Ask the people behind the catalogue. |
 | `That folder isn't this app. Rename it.` | A folder with the name of the app is in `~/.local/share/qubix/apps`, but it holds something else. Store leaves it alone. Rename the folder in [Files](01-files.md), then try again. |
+| `Qubix OS uses this name itself.` | The app has [a name that is taken](#an-app-with-a-name-that-is-taken). Only its maker can change the name. |
+| `Home is full. Remove an app first.` | Home has 96 apps of Qubix's own kind, and shows no more. Remove one that you don't need, and try again. You can still update the others. |
 | `Its app.conf is over 2,048 bytes.` | The package has a mistake. Nothing was installed. Tell the maker of the app. |
 | `It has changed, so it stays.` | Something else installed, updated or removed the app after its page or the question showed it. Store did nothing. The page shows what is there now, so choose again. |
 | `It has changed. Remove ...?` | Other packages would go now than the first question said. Nothing was removed. Read the new question. |

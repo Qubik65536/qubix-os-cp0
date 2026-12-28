@@ -4,6 +4,7 @@
 const std = @import("std");
 const kit = @import("kit");
 const catalogues = @import("catalogue.zig");
+const home = @import("home.zig");
 const installed_apps = @import("installed.zig");
 const versions = @import("version.zig");
 
@@ -32,6 +33,8 @@ pub const Status = enum {
     update,
     /// It is in the apps folder, and Home can't start it.
     damaged,
+    /// Qubix OS uses its name itself, so it can't be installed. A copy from before can be removed.
+    taken,
 
     pub fn label(self: Status) []const u8 {
         return switch (self) {
@@ -39,13 +42,14 @@ pub const Status = enum {
             .installed => "Installed",
             .update => "Update",
             .damaged => "Damaged",
+            .taken => "Name Taken",
         };
     }
 
     /// The colour that marks it in a list.
     pub fn color(self: Status) kit.Role {
         return switch (self) {
-            .update, .damaged => .highlight,
+            .update, .damaged, .taken => .highlight,
             .install => .name,
             .installed => .text,
         };
@@ -64,6 +68,7 @@ pub const View = struct {
     installed: *const Installed,
 
     pub fn status(self: View, item: Item) Status {
+        if (home.isTaken(self.name(item))) return .taken;
         const app = item.app orelse return .install;
         if (self.installed.apps[app].is_damaged) return .damaged;
         const entry = item.entry orelse return .installed;
@@ -195,13 +200,13 @@ fn testInstalled(apps: []const [2][]const u8) Installed {
 
 test "the lists and the count of updates agree with the apps folder" {
     const catalogue = try Catalogue.parse(test_index);
-    const installed = testInstalled(&.{ .{ "christmas-tree", "" }, .{ "pocket-timer", "1.0.0" }, .{ "notes-sync", "2.0.0" } });
+    const installed = testInstalled(&.{ .{ "cloud-log", "" }, .{ "pocket-timer", "1.0.0" }, .{ "notes-sync", "2.0.0" } });
     const view: View = .{ .catalogue = &catalogue, .installed = &installed };
     const lists: Lists = .build(view);
     try std.testing.expectEqual(3, lists.of(.browse).len);
     try std.testing.expectEqual(3, lists.of(.installed).len);
-    try std.testing.expectEqualStrings("christmas-tree", view.name(lists.of(.installed)[2]));
-    try std.testing.expectEqualStrings("Christmas Tree", view.title(lists.of(.installed)[2]));
+    try std.testing.expectEqualStrings("cloud-log", view.name(lists.of(.installed)[2]));
+    try std.testing.expectEqualStrings("Cloud Log", view.title(lists.of(.installed)[2]));
     try std.testing.expectEqual(1, lists.of(.updates).len);
     try std.testing.expectEqualStrings("Pocket Timer", view.title(lists.of(.updates)[0]));
     try std.testing.expectEqual(Status.install, view.status(lists.of(.browse)[0]));
@@ -211,13 +216,24 @@ test "the lists and the count of updates agree with the apps folder" {
 
 test "a damaged app is neither installed nor an update" {
     const catalogue = try Catalogue.parse(test_index);
-    var installed = testInstalled(&.{ .{ "pocket-timer", "1.0.0" }, .{ "christmas-tree", "" } });
+    var installed = testInstalled(&.{ .{ "pocket-timer", "1.0.0" }, .{ "cloud-log", "" } });
     for (installed.apps[0..2]) |*app| app.is_damaged = true;
     const view: View = .{ .catalogue = &catalogue, .installed = &installed };
     const lists: Lists = .build(view);
     try std.testing.expectEqual(0, lists.of(.updates).len);
     try std.testing.expectEqual(2, lists.of(.installed).len);
     for (lists.of(.installed)) |item| try std.testing.expectEqual(Status.damaged, view.status(item));
+}
+
+test "a name of Qubix OS is taken, installed or not, and gives no update" {
+    const catalogue = try Catalogue.parse(catalogues.header ++ "\n\napp snake\ntitle = Other Snake\nversion = 2.0.0\nsize = 1\ncode = S01\npackage = packages/snake.tar\nsha256 = " ++ @as([64]u8, @splat('0')) ++ "\n");
+    const installed = testInstalled(&.{ .{ "snake", "1.0.0" }, .{ "calculator", "" } });
+    const view: View = .{ .catalogue = &catalogue, .installed = &installed };
+    const lists: Lists = .build(view);
+    try std.testing.expectEqual(0, lists.of(.updates).len);
+    try std.testing.expectEqual(2, lists.of(.installed).len);
+    for (lists.of(.installed)) |item| try std.testing.expectEqual(Status.taken, view.status(item));
+    try std.testing.expectEqual(Status.taken, view.status(.{ .entry = 0 }));
 }
 
 test "a share code ranks first, then a name that starts with the query" {

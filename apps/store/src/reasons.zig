@@ -6,6 +6,8 @@ pub fn describe(problem: anyerror) []const u8 {
         error.ChecksumMismatch => "The checksum doesn't match.",
         error.WrongSize, error.TooBig => "The download has the wrong size.",
         error.NotSecure => "The address must start with https.",
+        error.NameTaken => "Qubix OS uses this name itself.",
+        error.HomeIsFull => "Home is full. Remove an app first.",
         error.FolderInTheWay => "That folder isn't this app. Rename it.",
         error.Timeout => "The store didn't answer in time.",
         error.FileNotFound => "The package is missing.",

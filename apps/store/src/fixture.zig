@@ -32,6 +32,31 @@ var apps_path: [1024]u8 = undefined;
 var archive: [16 * 1024]u8 = undefined;
 var index: [8 * 1024]u8 = undefined;
 
+/// Writes the package of an app into the store folder, and its block into the index.
+fn add(store: std.Io.Dir, out: *std.Io.Writer, app: App, damage: Damage) !void {
+    var bytes = try package.testPackage(&archive, app.name, app.version, null);
+    if (damage == .broken_archive) bytes = bytes[0..1000];
+    var digest: [32]u8 = undefined;
+    package.Sha256.hash(bytes, &digest, .{});
+    if (damage == .wrong_checksum) digest[0] +%= 1;
+    var path_buffer: [96]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "packages/{s}.tar", .{app.name});
+    try store.writeFile(std.testing.io, .{ .sub_path = path, .data = bytes });
+    try out.print("\napp {s}\ntitle = {s}\nversion = {s}\nsize = {d}\ncode = {s}\npackage = {s}\nsha256 = {s}\n", .{
+        app.name, app.title, app.version, bytes.len, app.code, path, &std.fmt.bytesToHex(digest, .lower),
+    });
+}
+
+/// Puts a catalogue with this app alone into the store folder.
+pub fn offer(directory: *std.testing.TmpDir, app: App) !void {
+    var store = try directory.dir.openDir(std.testing.io, "store", .{});
+    defer store.close(std.testing.io);
+    var out: std.Io.Writer = .fixed(&index);
+    try out.writeAll(catalogues.header ++ "\n");
+    try add(store, &out, app, .none);
+    try store.writeFile(std.testing.io, .{ .sub_path = "index", .data = out.buffered() });
+}
+
 pub fn make(directory: *std.testing.TmpDir, damaged: ?[]const u8, damage: Damage) !Paths {
     const io = std.testing.io;
     try directory.dir.createDirPath(io, "store/packages");
@@ -40,18 +65,8 @@ pub fn make(directory: *std.testing.TmpDir, damaged: ?[]const u8, damage: Damage
     var out: std.Io.Writer = .fixed(&index);
     try out.writeAll(catalogues.header ++ "\n");
     for (apps) |app| {
-        var bytes = try package.testPackage(&archive, app.name, app.version, null);
         const is_damaged = if (damaged) |name| std.mem.eql(u8, name, app.name) else false;
-        if (is_damaged and damage == .broken_archive) bytes = bytes[0..1000];
-        var digest: [32]u8 = undefined;
-        package.Sha256.hash(bytes, &digest, .{});
-        if (is_damaged and damage == .wrong_checksum) digest[0] +%= 1;
-        var path_buffer: [96]u8 = undefined;
-        const path = try std.fmt.bufPrint(&path_buffer, "packages/{s}.tar", .{app.name});
-        try store.writeFile(io, .{ .sub_path = path, .data = bytes });
-        try out.print("\napp {s}\ntitle = {s}\nversion = {s}\nsize = {d}\ncode = {s}\npackage = {s}\nsha256 = {s}\n", .{
-            app.name, app.title, app.version, bytes.len, app.code, path, &std.fmt.bytesToHex(digest, .lower),
-        });
+        try add(store, &out, app, if (is_damaged) damage else .none);
     }
     try store.writeFile(io, .{ .sub_path = "index", .data = out.buffered() });
     try installed_apps.testInstall(io, directory.dir, "apps/wave-log", "1.2.0");

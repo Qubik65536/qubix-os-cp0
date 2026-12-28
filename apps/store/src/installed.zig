@@ -11,12 +11,15 @@ const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const catalogues = @import("catalogue.zig");
+const home = @import("home.zig");
 const package = @import("package.zig");
 const versions = @import("version.zig");
 const Text = kit.Text;
 
 pub const work_name = ".qubix-store";
-pub const max_installed = 64;
+/// How many apps the list has room for. The folder can have more than Home shows, such as copies made by hand, and all
+/// have to be here so that they can be removed.
+pub const max_installed = 2 * home.room;
 /// The longest path the Store builds inside the work folder, from the parent folder.
 const max_path = 160;
 /// The same inside the apps folder, which can have any name that the disk takes.
@@ -248,11 +251,35 @@ pub const Folders = struct {
         return occupantAt(self.io, parent, try self.appPath(name, &path), name);
     }
 
-    /// Fails unless an app's place in the apps folder is as the user saw it: with this app, or null for a free one.
+    /// How many installed apps Home shows, without the one of this name. The others are counted in the folder, as
+    /// Home also shows apps whose names the Store doesn't take.
+    fn othersOnHome(self: Folders, parent: std.Io.Dir, name: []const u8) !usize {
+        var folder = parent.openDir(self.io, self.apps, .{ .iterate = true }) catch |err| return if (err == error.FileNotFound) 0 else err;
+        defer folder.close(self.io);
+        var count: usize = 0;
+        var entries = folder.iterate();
+        while (try entries.next(self.io)) |entry| {
+            if (entry.kind != .directory or std.mem.eql(u8, entry.name, name) or home.isTaken(entry.name)) continue;
+            const found = occupantAt(self.io, folder, entry.name, entry.name) catch continue;
+            if (found == .app) count += 1;
+        }
+        return count;
+    }
+
+    /// Fails unless Home would show the app, and its place is as the user saw it: with this app, or null for a free one.
+    fn checkIn(self: Folders, parent: std.Io.Dir, name: []const u8, seen: ?Seen) !void {
+        if (home.isTaken(name)) return error.NameTaken;
+        const found = try self.occupantIn(parent, name);
+        try found.expect(seen);
+        // One that works is on Home already. A damaged one isn't.
+        if (found != .app and try self.othersOnHome(parent, name) >= home.room) return error.HomeIsFull;
+    }
+
+    /// Whether an app may be installed or replaced now. The Store asks this before a download, and again before the move.
     pub fn check(self: Folders, name: []const u8, seen: ?Seen) !void {
         var parent = try self.openParent();
         defer parent.close(self.io);
-        try (try self.occupantIn(parent, name)).expect(seen);
+        try self.checkIn(parent, name, seen);
     }
 
     fn readApp(io: std.Io, folder: std.Io.Dir, name: []const u8) !App {
@@ -283,7 +310,10 @@ pub const Folders = struct {
             var entries = folder.iterate();
             while (try entries.next(self.io)) |entry| {
                 if (entry.kind != .directory or !catalogues.isValidName(entry.name)) continue;
-                if (found.count == max_installed) break;
+                if (found.count == max_installed) {
+                    std.log.info("the list has {d} apps, so others in the apps folder are left out", .{max_installed});
+                    break;
+                }
                 var app_folder = folder.openDir(self.io, entry.name, .{}) catch |err| {
                     std.log.info("can't read {s}: {t}", .{ entry.name, err });
                     continue;
@@ -459,6 +489,7 @@ pub const Folders = struct {
         var app_buffer: [max_app_path]u8 = undefined;
         const app = try self.appPath(name, &app_buffer);
         // It looks at the folder again, as the download took a while.
+        try self.checkIn(parent, name, seen);
         const old = try self.moveOut(parent, work, name, seen);
         var new_buffer: [max_path]u8 = undefined;
         parent.rename(unpackPath(name, &new_buffer), parent, app, self.io) catch |err| {
