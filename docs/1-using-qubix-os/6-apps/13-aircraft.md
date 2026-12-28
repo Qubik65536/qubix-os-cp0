@@ -26,7 +26,8 @@ the pictures are invented.
 
 ### Start
 
-You need a USB stick that receives radio, and an antenna for 1090 MHz. The **RTL-SDR Blog V3** `with Dipole Antenna Kit` has both. [Radio](14-radio.md#set-up-the-receiver) also has a budget choice and a newer one.
+You need a USB stick that receives radio, and an antenna for 1090 MHz. The **RTL-SDR Blog V3** `with Dipole Antenna Kit` has both: take its two **short** rods, push them together, and put one up and one down. The long ones are for FM in Radio.
+[Radio](14-radio.md#set-up-the-receiver) also has a budget choice and a newer one, and says [which antenna they need](14-radio.md#which-antenna-for-which-app).
 
 1. [Set up the receiver](14-radio.md#set-up-the-receiver). It is the same stick as for Radio, in the left USB-A port and with the side switch on **Host**. Nobody has tried it on this device yet.
    If it drops out, see [its power](14-radio.md#set-up-the-receiver).

@@ -10,9 +10,12 @@ The app needs a USB stick with the chip **RTL2832U**, and an antenna for the ban
 
 | Choice | Stick | Tuner | Why |
 | --- | --- | --- | --- |
-| Budget | Nooelec NESDR Mini 2 | R820T2 | It comes with a small antenna. Its frequency drifts more, and its antenna plug is MCX. |
-| Balanced | RTL-SDR Blog V3 | R820T2 or R860 | It is exact within about 1 ppm, has a metal case and an SMA plug, and is sold with antennas for both apps. |
+| Budget | Nooelec NESDR Mini 2 | R820T2 | It comes with a small antenna. Its frequency drifts more, and its socket for antennas is MCX. |
+| Balanced | RTL-SDR Blog V3 | R820T2 or R860 | It is exact within about 1 ppm, has a metal case and an SMA socket, and is sold with antennas for both apps. |
 | Newer | Nooelec NESDR SMArt v5 | R820T2 or R860 | It is exact within 0.5 ppm, and the maker promises less noise. |
+
+**For Radio** buy the V3 `with Dipole Antenna Kit` or the v5 as a `Bundle`. FM needs a long antenna, about 73 cm: the two long rods of the kit, or the telescopic antenna of the bundle. The same stick works for Aircraft, [with a short antenna](../../docs/1-using-qubix-os/6-apps/14-radio.md#which-antenna-for-which-app).
+A stick with a filter for 1090 MHz inside is only for Aircraft.
 
 All three have a USB-A plug for the left USB-A port, with the side switch on **Host**. If one drops out, put a USB hub with its own power supply between them. No stick has been tried on this device yet.
 

@@ -10,9 +10,11 @@ The app needs a USB stick with the chip **RTL2832U**, and an antenna for 1090 MH
 
 | Choice | Stick | Tuner | Why |
 | --- | --- | --- | --- |
-| Budget | Nooelec NESDR Mini 2 | R820T2 | It comes with a small antenna. Its frequency drifts more, and its antenna plug is MCX. |
-| Balanced | RTL-SDR Blog V3 | R820T2 or R860 | It is exact within about 1 ppm, has a metal case and an SMA plug, and is sold with antennas for both apps. |
+| Budget | Nooelec NESDR Mini 2 | R820T2 | It comes with a small antenna. Its frequency drifts more, and its socket for antennas is MCX. |
+| Balanced | RTL-SDR Blog V3 | R820T2 or R860 | It is exact within about 1 ppm, has a metal case and an SMA socket, and is sold with antennas for both apps. |
 | Newer | Nooelec NESDR SMArt v5 | R820T2 or R860 | It is exact within 0.5 ppm, and the maker promises less noise. |
+
+**For Aircraft** buy the V3 `with Dipole Antenna Kit`, and take its two short rods, pushed together and upright. With the other two, [an antenna for 1090 MHz](../../docs/1-using-qubix-os/6-apps/14-radio.md#which-antenna-for-which-app) is better than their own. The same stick works for Radio, with a long antenna.
 
 All three have a USB-A plug for the left USB-A port, with the side switch on **Host**. If one drops out, put a USB hub with its own power supply between them. No stick has been tried on this device yet.
 

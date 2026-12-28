@@ -32,16 +32,30 @@ the pictures are invented.
 
 ### Set Up the Receiver
 
-You need a USB stick that receives radio, and an antenna for the band that you want to hear. [Aircraft](13-aircraft.md) uses the same stick. **If you aren't sure, take the RTL-SDR Blog V3 with its antennas.**
-All three have the chip RTL2832U and a USB-A plug, and none can send. Search for these names on Amazon, in the United States or in Canada:
+You need a USB stick that receives radio, and an antenna for the band that you want to hear. **One stick is enough for Radio and for [Aircraft](13-aircraft.md). Only [the antenna](#which-antenna-for-which-app) differs.**
+If you aren't sure, take the RTL-SDR Blog V3 `with Dipole Antenna Kit`, which has antennas for both apps. All three sticks have the chip RTL2832U and a USB-A plug, and none can send. Search for these names on Amazon, in the United States or in Canada:
 
-| Choice | Stick | What You Get | Antenna | Its Power |
+| Choice | Stick | What You Get | Which One to Buy | Its Power |
 | --- | --- | --- | --- | --- |
-| **Budget** | Nooelec NESDR Mini 2 | It is enough for FM stations and Aircraft. Its frequency drifts as it gets warm, so narrow signals such as amateur radio need a small correction now and then. | One comes with it. It is for FM, and has a small MCX plug. Other antennas need an adapter. | The maker gives no number for this one. |
-| **Balanced** | RTL-SDR Blog V3 | Its frequency stays right within about 1 part in a million, and its metal case keeps it cooler. It has the usual SMA plug for antennas. | Take the one `with Dipole Antenna Kit`: The two long antennas are for FM, and the two short ones for Aircraft. | It typically takes 270 to 280 mA. |
-| **Newer** | Nooelec NESDR SMArt v5 | It is twice as exact, 0.5 parts in a million, and slimmer. The maker promises less noise than the V3 has. Nobody has compared them on this device. | Take the `Bundle`: The telescopic antenna is for FM. | It takes 270 to 330 mA. |
+| **Budget** | Nooelec NESDR Mini 2 | It is enough for FM stations and Aircraft. Its frequency drifts as it gets warm, so narrow signals such as amateur radio need a small correction now and then. | There is one, with a small antenna. Its socket is MCX, so other antennas need an adapter from SMA to MCX. The `Mini 2+` is another model. | The maker gives no number for this one. |
+| **Balanced** | RTL-SDR Blog V3 | Its frequency stays right within about 1 part in a million, and its metal case keeps it cooler. It has the usual SMA socket for antennas. | `with Dipole Antenna Kit` has antennas for both apps. The one alone has none. | It typically takes 270 to 280 mA. |
+| **Newer** | Nooelec NESDR SMArt v5 | It is twice as exact, 0.5 parts in a million, and slimmer. The maker promises less noise than the V3 has. Nobody has compared them on this device. | The `Bundle` has three antennas, and one of them is for FM. The one alone has none. | It takes 270 to 330 mA. |
 
-For FM stations and Aircraft the antenna and its place matter more than the stick. Prices change, and the V3 can cost as little as the Mini 2, so compare them with the antenna. The V3 and the v5 are also sold alone, without one.
+For FM stations and Aircraft the antenna and its place matter more than the stick. Prices change, and the V3 can cost as little as the Mini 2, so compare them with the antenna.
+
+#### Which Antenna for Which App
+
+An antenna is right when it is about a quarter as long as the wave. The lengths are calculated. They are for each of the two rods of the V3, of which 2 cm are inside the holder, or for the one rod of the others:
+
+| For | Length | With the V3 and Its Kit | With the NESDR Mini 2 | With the NESDR SMArt v5 Bundle |
+| --- | --- | --- | --- | --- |
+| **Radio:** FM Stations | 73 cm | Take the two long rods, pulled out to 71 cm. | Pull its antenna out all the way. The maker doesn't say how long it is. | Take the telescopic one, and pull it out all the way. |
+| **Radio:** Airband, 118 to 137 MHz | 56 cm | Take the two long rods, pulled out to 54 cm. | Do the same. | Do the same. |
+| **Radio:** 2 m Amateur | 49 cm | Take the two long rods, pulled out to 47 cm. | Do the same. | Do the same. |
+| **Radio:** 433 MHz | 16 cm | Take the two short rods, pulled out all the way. | Pull it out to this length. | Take the one for 433 MHz. |
+| **Aircraft:** 1090 MHz | 7 cm | Take the two short rods, **pushed together**. | Push it together as far as it goes. One for 1090 MHz is better. | Buy one for 1090 MHz with an SMA plug. Until then take the telescopic one, pushed together. |
+
+Put the two rods of the V3 in one upright line, one up and one down. For Aircraft put the antenna at a window or outside. When you use both apps, change the antenna or its length in between.
 
 1. Connect the device to the internet. Type this in [Terminal](21-terminal.md), and your password when it asks. It takes less
    than 1 MB.
@@ -51,12 +65,13 @@ For FM stations and Aircraft the antenna and its place matter more than the stic
    ```
 
 2. Set the side switch to **Host**.
-3. Screw the antenna to the stick, and plug the stick into the left USB-A port.
+3. Connect [the antenna for the app](#which-antenna-for-which-app) to the stick, and plug the stick into the left USB-A port.
 
 | About the Stick | What to Know |
 | --- | --- |
 | **Its Power** | The numbers above are from the makers. M5Stack doesn't say how much the port can give, and nobody has tried a stick on this device yet. If it drops out, put a USB hub with its own power supply between them. |
 | **Another Stick** | Others with the chip RTL2832U should work too, also the RTL-SDR Blog V4. The software knows the V4 from version 2.0.2 on, which is the one that you install here. **Don't buy the RTL-SDR Blog V4L:** It needs newer software, and receives nothing without it. |
+| **One Only for Aircraft** | A stick with a filter for 1090 MHz inside, such as the FlightAware Pro Stick Plus, holds back everything else. It suits Aircraft, but Radio hears next to nothing with it. |
 | **One with USB-C** | The RTL-SDR Blog V3 is also sold with a USB-C socket, marked `USB-C` in its name. It comes without a cable. Use a data cable from USB-A to USB-C for the left USB-A port, or one from USB-C to USB-C for the left USB-C port, which is on the same USB hub inside the device. Nobody has tried either. A cable that only charges doesn't do. |
 
 ### Find a Station
