@@ -27,8 +27,16 @@ let is_version text =
   text <> "" && String.length text <= max_version && is_digit text.[0]
   && String.for_all (function '0' .. '9' | 'a' .. 'z' | 'A' .. 'Z' | '.' | '-' | '+' -> true | _ -> false) text
 
-(* field-notes is Field Notes, unless app.conf has a title. *)
-let title_of name = String.split_on_char '-' name |> List.map String.capitalize_ascii |> String.concat " "
+(* Words that are written in their own way: special in kit/app_title.zig, which makes the title on the device. A test compares them. *)
+let special_words = [ "GPS"; "NFC"; "SSH"; "USB"; "OCaml"; "LoRa" ]
+
+(* field-notes is Field Notes and gps-notes is GPS Notes, unless app.conf has a title. *)
+let title_of name =
+  let word text =
+    let is_it special = String.lowercase_ascii special = String.lowercase_ascii text in
+    Option.value (List.find_opt is_it special_words) ~default:(String.capitalize_ascii text)
+  in
+  String.split_on_char '-' name |> List.map word |> String.concat " "
 
 (* A share code to begin with: the first letters of the name. Whoever keeps the shelf may choose another. *)
 let code_of name =

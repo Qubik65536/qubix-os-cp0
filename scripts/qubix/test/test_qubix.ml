@@ -1518,6 +1518,18 @@ let shelf () =
       "Copyright (c) Zig contributors"; "musl as a whole is licensed" ];
   check "the package has the icon as it was" (Str_find.contains package (String.sub icon 0 (String.length icon)));
   check "it has no licence of another language" (not (Str_find.contains package "The Rust Project"));
+  (* The Store shows the title of the index, and the device makes one itself, so both have to write a name in the same way. *)
+  let shown name conf =
+    ignore (Shelf.pack ~into ~name ~conf ~icon ~program:"\x7fELF" ~licences:"Mine.\n" |> Result.get_ok);
+    let lines = String.split_on_char '\n' (Files.read (Filename.concat into "index")) in
+    List.find_map (fun line -> if String.starts_with ~prefix:"title = " line then Some (String.sub line 8 (String.length line - 8)) else None) lines
+  in
+  List.iter
+    (fun (name, title) -> check ("the title of " ^ name) (shown name conf = Some title))
+    [ ("gps-notes", "GPS Notes"); ("my-nfc", "My NFC"); ("ssh-to-usb", "SSH To USB"); ("ocaml-lora-2", "OCaml LoRa 2"); ("gpsd", "Gpsd"); ("field-notes", "Field Notes") ];
+  check "a title of its own" (shown "gps-notes" (conf ^ "title = Gps notes\n") = Some "Gps notes");
+  let words = "const special = [_][]const u8{ " ^ String.concat ", " (List.map (Printf.sprintf "%S") Shelf.special_words) ^ " };" in
+  check "the same special words in kit/app_title.zig" (Str_find.contains (Files.read (Filename.concat root "kit/app_title.zig")) words);
   Files.remove app
 
 (* The saved browser pages have the licences of what is inside them, as readable text. *)
