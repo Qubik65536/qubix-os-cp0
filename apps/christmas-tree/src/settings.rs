@@ -17,11 +17,11 @@
 //! Reading is tolerant: a line it doesn't understand, or a value out of range, leaves that
 //! setting as it was, so an old or hand-edited file never stops the tree.
 
+use std::io;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
 use crate::palette;
-use crate::replace::replace;
+use crate::replace::{read, replace};
 
 pub const DEFAULT_SPIN: f32 = 0.5; // radians per second
 pub const MAX_SPIN: f32 = 3.0;
@@ -128,9 +128,13 @@ pub fn path(variable: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
 /// The settings in the file, or the defaults when there is none. An error says that there is one that can't be read, and
 /// then nothing may replace it.
 pub fn load(path: &Path) -> io::Result<Settings> {
-    match fs::read_to_string(path) {
+    match read(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Settings::default()),
-        read => read.map(|text| Settings::parse(&text)),
+        Err(error) => Err(error),
+        Ok(bytes) => match String::from_utf8(bytes) {
+            Ok(text) => Ok(Settings::parse(&text)),
+            Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        },
     }
 }
 

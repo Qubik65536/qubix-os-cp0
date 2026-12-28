@@ -3,11 +3,11 @@
 //! can't be read stays as it is, as it may hold scores that nobody could bring back.
 
 use std::collections::BTreeMap;
+use std::io;
 use std::path::PathBuf;
-use std::{fs, io};
 
 use crate::place;
-use crate::replace::replace;
+use crate::replace::{read, replace};
 
 #[derive(Clone, Debug, Default)]
 pub struct Store {
@@ -28,7 +28,7 @@ impl Store {
 
     /// As `load`, from any path. Without one it keeps nothing, for a test.
     pub fn at(path: Option<PathBuf>, about: &'static str) -> Store {
-        let read = match path.as_deref().map(fs::read) {
+        let read = match path.as_deref().map(read) {
             None => Ok(Vec::new()),
             // The first start.
             Some(Err(error)) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),

@@ -1,8 +1,17 @@
-//! Writes a file in one step, so that a crash or a full disk leaves the one from before. Christmas Tree uses this file too.
+//! Reads and writes the small file of a game. It is written in one step, so that a crash or a full disk leaves the one from before.
+//! Christmas Tree uses this file too.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+
+/// Reads an ordinary file. A named pipe in its place would hold the game up until another program writes to it.
+pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "this isn't an ordinary file"));
+    }
+    fs::read(path)
+}
 
 /// Lets a new file have at most the rights of the one that it takes the place of, from its first byte on. A file that can't
 /// be examined may be private.
@@ -50,9 +59,27 @@ pub fn replace(path: &Path, text: &str) -> io::Result<()> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::replace;
+    use super::{read, replace};
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_pipe_is_no_file_to_read() {
+        let folder = std::env::temp_dir().join(format!("qubix-read-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (pipe, link) = (folder.join("game.conf"), folder.join("link.conf"));
+        assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+        std::os::unix::fs::symlink(&pipe, &link).unwrap();
+        for path in [&pipe, &link] {
+            let path = path.clone();
+            let (sender, answer) = std::sync::mpsc::channel();
+            std::thread::spawn(move || sender.send(read(&path).map_err(|error| error.kind())));
+            let answer = answer.recv_timeout(std::time::Duration::from_secs(10)).expect("it waits for the pipe");
+            assert_eq!(answer, Err(std::io::ErrorKind::InvalidInput));
+        }
+        assert_eq!(read(&folder.join("none")).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn a_private_file_stays_private() {
