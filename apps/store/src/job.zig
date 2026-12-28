@@ -106,7 +106,7 @@ pub const Job = struct {
         const place = try source.packagePlace(entry.package, &place_buffer);
         switch (source) {
             .none => return error.NoStore,
-            .folder => self.from = try std.Io.Dir.cwd().openFile(self.io, place, .{}),
+            .folder => self.from = try kit.paths.openFile(self.io, .cwd(), place, .{}),
             .web => {
                 self.on_web = true;
                 try self.transfer.start(self.io, place, .{ .file = self.to.? }, self.size);

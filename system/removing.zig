@@ -126,11 +126,11 @@ pub const Removing = struct {
         var path_buffer: [max_path]u8 = undefined;
         const cwd = std.Io.Dir.cwd();
         if (removal.Copies.partPath(self.folder().?, copy, .entry, &path_buffer)) |path| {
-            if (cwd.readFile(self.place.io, path, buffer)) |text| app.icon = desktop.iconIn(text) else |_| {}
+            if (kit.paths.readFile(self.place.io, cwd, path, buffer)) |text| app.icon = desktop.iconIn(text) else |_| {}
         }
         const made = loader orelse return app;
         const path = removal.Copies.partPath(self.folder().?, copy, .picture, &path_buffer) orelse return app;
-        const bytes = cwd.readFile(self.place.io, path, buffer) catch return app;
+        const bytes = kit.paths.readFile(self.place.io, cwd, path, buffer) catch return app;
         self.pictures[index] = made.parse(bytes) catch return app;
         app.picture = &self.pictures[index];
         return app;
@@ -665,6 +665,44 @@ const Own = struct {
         tap(system, .right);
     }
 };
+
+test "a pipe in place of the entry or the picture of a copy holds nothing up, and the tile has a plain icon" {
+    if (builtin.os.tag != .linux and builtin.os.tag != .macos) return error.SkipZigTest;
+    try fake.init();
+    defer fake.deinit();
+    test_environment = .init(testing.allocator);
+    defer test_environment.deinit();
+    try test_environment.put("HOME", fake.path);
+    const dir = fake.directory.dir;
+    const removed = ".local/share/qubix/removed/";
+    for ([_][]const u8{ "both", "linked", "whole" }) |name| {
+        var path: [128]u8 = undefined;
+        try dir.createDirPath(testing.io, try std.fmt.bufPrint(&path, removed ++ "{s}", .{name}));
+        var info: [256]u8 = undefined;
+        const digest: [64]u8 = @splat('0');
+        try dir.writeFile(testing.io, .{ .sub_path = try std.fmt.bufPrint(&path, removed ++ "{s}/info", .{name}), .data = try std.fmt.bufPrint(&info, "package = {0s}\nversion = 1.0\nname = {0s}\nid = official:{0s}\nsize = 1\nsha256 = {1s}\n", .{ name, &digest }) });
+        try dir.writeFile(testing.io, .{ .sub_path = try std.fmt.bufPrint(&path, removed ++ "{s}/copy.deb", .{name}), .data = "x" });
+    }
+    const entry = "[Desktop Entry]\nName=Whole\nCategories=Game;\n";
+    try dir.writeFile(testing.io, .{ .sub_path = removed ++ "whole/app.desktop", .data = entry });
+    var paths: [2][std.fs.max_path_bytes]u8 = undefined;
+    var pipes: kit.paths.TestPipes = try .make(testing.io, &.{
+        try std.fmt.bufPrint(&paths[0], "{s}/" ++ removed ++ "both/app.desktop", .{fake.path}),
+        try std.fmt.bufPrint(&paths[1], "{s}/" ++ removed ++ "both/picture", .{fake.path}),
+    });
+    try dir.symLink(testing.io, "../both/app.desktop", removed ++ "linked/app.desktop", .{});
+    try dir.symLink(testing.io, "../both/picture", removed ++ "linked/picture", .{});
+    test_removing = .{ .place = .{ .io = testing.io, .environment = &test_environment, .tools = fake.tools } };
+    test_removing.start();
+    defer test_removing.stop();
+    try pipes.expectNoWait();
+    try testing.expectEqual(3, test_removing.removed().len);
+    const plain: App = .{ .id = "", .name = "" };
+    for (test_removing.removed()[0..2]) |app| try testing.expect(app.picture == null and app.icon == plain.icon);
+    try testing.expectEqualStrings("whole", test_removing.removed()[2].name);
+    try testing.expectEqual(desktop.iconIn(entry), test_removing.removed()[2].icon);
+    try testing.expect(test_removing.removed()[2].icon != plain.icon);
+}
 
 test "an app that another one replaced during the question stays, and Home shows what is there now" {
     var directory = testing.tmpDir(.{});

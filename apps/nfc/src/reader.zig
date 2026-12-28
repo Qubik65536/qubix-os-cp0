@@ -119,7 +119,7 @@ pub const Simulator = struct {
 
     /// Reads the memory of a tag image: nothing of a file that isn't one, or that is too long to be one.
     fn readImage(io: std.Io, folder: std.Io.Dir, file_name: []const u8, memory: *[type2.max_bytes]u8) ?[]const u8 {
-        const text = folder.readFile(io, file_name, &file_text) catch return null;
+        const text = kit.paths.readFile(io, folder, file_name, &file_text) catch return null;
         return memory[0..if (text.len < file_text.len) parseImage(text, memory) orelse 0 else 0];
     }
 
@@ -560,6 +560,37 @@ test "the file field names a tag with its whole name, and one that is too long n
     try dir.writeFile(io, .{ .sub_path = "field", .data = "" });
     try std.testing.expectEqual(null, try reader.update(io));
     try std.testing.expect(!test_folder.is_field_long);
+}
+
+test "a pipe among the tag images is counted as unread, and none holds the reader up" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const dir = directory.dir;
+    var home_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const home = home_buffer[0..try dir.realPath(io, &home_buffer)];
+    try dir.writeFile(io, .{ .sub_path = "b.tag", .data = "04 11 22 BF" });
+    var paths: [2][std.fs.max_path_bytes]u8 = undefined;
+    var pipes: kit.paths.TestPipes = try .make(io, &.{ try std.fmt.bufPrint(&paths[0], "{s}/a.tag", .{home}), try std.fmt.bufPrint(&paths[1], "{s}/late", .{home}) });
+    try dir.symLink(io, "a.tag", "c.tag", .{});
+    test_folder = .{};
+    test_folder.load(io, home);
+    try std.testing.expectEqual(1, test_folder.count);
+    try std.testing.expectEqual(2, test_folder.unread);
+    try std.testing.expectEqualStrings("a.tag", test_folder.firstUnread());
+    const reader: Reader = .{ .simulated = &test_folder };
+    try dir.writeFile(io, .{ .sub_path = "field", .data = "b.tag" });
+    try std.testing.expectEqual(Change.arrived, (try reader.update(io)).?);
+    // The file field names a pipe, and then is one.
+    try dir.writeFile(io, .{ .sub_path = "field", .data = "late" });
+    try std.testing.expectEqual(Change.left, (try reader.update(io)).?);
+    try std.testing.expectEqualStrings("late", test_folder.awaited().?);
+    try dir.deleteFile(io, "field");
+    try dir.symLink(io, "late", "field", .{});
+    try std.testing.expectEqual(null, try reader.update(io));
+    try std.testing.expect(test_folder.awaited() == null);
+    try pipes.expectNoWait();
 }
 
 test "taps and removals are reported once each" {

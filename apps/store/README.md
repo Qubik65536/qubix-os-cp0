@@ -49,7 +49,7 @@ For each app the Store keeps **which one it saw**: the inode of the folder, the 
 
 - One Store at a time works there. It holds a **lock** on the folder, which the kernel removes when the program ends. Another Store then changes nothing and says so.
 - An app that moves out is called `old-<name>`, and the file `old-<name>.for` has the name of the apps folder that it came from. If that name is taken, a number follows, such as `old-<name>-2`.
-- After an interruption, `old-<name>` goes back to that apps folder if the app is missing there, and is deleted if a [complete](../../docs/3-changing-qubix-os/3-system/15-how-apps-run.md#where-installed-apps-are) app is there. It waits while the app there is damaged. It is deleted once a new version is in place, and goes back when the damaged one is removed. Without its `.for`, or with that of another apps folder, it stays.
+- After an interruption, `old-<name>` goes back to that apps folder if the app is missing there, and is deleted if a [complete](../../docs/3-changing-qubix-os/3-system/15-how-apps-run.md#where-installed-apps-are) app is there. It waits while the app there is damaged. It is deleted once a new version is in place, and goes back when the damaged one is removed. Without its `.for`, with one that can't be read, or with that of another apps folder, it stays.
 - Downloads, `unpack-<name>` and `gone-<name>` are deleted. Home moves an app that it removes to `removed-<name>`. It holds the same lock, but an older Qubix OS took none, so that one is deleted only after ten minutes. Anything else stays.
 
 ### The Official Catalogue

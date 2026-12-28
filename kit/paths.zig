@@ -204,7 +204,7 @@ pub const TestPipes = struct {
 
     const longest_s = 10;
     /// It writes nothing, but whoever waits for a pipe then finds its end.
-    const script = std.fmt.comptimePrint("sleep {d}; for round in 1 2 3 4 5 6 7 8 9; do for pipe; do exec 3<>\"$pipe\"; sleep 0.1; done; done", .{longest_s});
+    const script = std.fmt.comptimePrint("sleep {d}; for round in 1 2 3 4 5 6 7 8 9; do for pipe; do exec 3<>\"$pipe\"; sleep 0.1; exec 3>&-; done; done", .{longest_s});
 
     fn start(io: std.Io, command: []const []const u8, pipes: []const []const u8) !std.process.Child {
         var argv: [16][]const u8 = undefined;

@@ -160,7 +160,7 @@ pub const Plan = struct {
             const stem = std.fs.path.stem(file);
             var buffer: [4096]u8 = undefined;
             // The lines of a desktop entry are like those of an app.conf, and Name in another language has another key.
-            const shown = package.confValue(cwd.readFile(io, file, &buffer) catch "", "Name") orelse stem;
+            const shown = package.confValue(kit.paths.readFile(io, cwd, file, &buffer) catch "", "Name") orelse stem;
             self.note(file);
             self.apps.add(shown);
         }
@@ -629,6 +629,29 @@ test "every failure is short enough for a line of the screen" {
         const reason = describe(problem);
         try testing.expect(reason.message.len <= 38 and reason.note.len <= 38);
     }
+}
+
+test "a desktop entry that is a pipe has the name of its file in the question" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = testing.io;
+    var directory = testing.tmpDir(.{});
+    defer directory.cleanup();
+    var root_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const root = root_buffer[0..try directory.dir.realPath(io, &root_buffer)];
+    try directory.dir.createDirPath(io, "applications");
+    try directory.dir.createDirPath(io, "info");
+    try directory.dir.writeFile(io, .{ .sub_path = "applications/dice.desktop", .data = "[Desktop Entry]\nName=Pocket Dice\n" });
+    var pipe: [std.fs.max_path_bytes]u8 = undefined;
+    var pipes: kit.paths.TestPipes = try .make(io, &.{try std.fmt.bufPrint(&pipe, "{s}/applications/pipe.desktop", .{root})});
+    try directory.dir.symLink(io, "pipe.desktop", "applications/link.desktop", .{});
+    var list: [4 * std.fs.max_path_bytes]u8 = undefined;
+    try directory.dir.writeFile(io, .{ .sub_path = "info/pocket-dice.list", .data = try std.fmt.bufPrint(&list, "{0s}/applications/pipe.desktop\n{0s}/applications/link.desktop\n{0s}/applications/dice.desktop\n", .{root}) });
+    var status: [std.fs.max_path_bytes]u8 = undefined;
+    var plan: Plan = .{};
+    try plan.readApps(io, try std.fmt.bufPrint(&status, "{s}/status", .{root}), "pocket-dice");
+    try pipes.expectNoWait();
+    try testing.expectEqual(3, plan.apps.count);
+    for ([_][]const u8{ "pipe", "link", "Pocket Dice" }, plan.apps.list[0..3]) |name, *shown| try testing.expectEqualStrings(name, shown.get());
 }
 
 test "an install downloads, checks and runs apt on the file, and cleans up" {

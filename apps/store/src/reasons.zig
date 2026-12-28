@@ -18,6 +18,7 @@ pub fn describe(problem: anyerror) []const u8 {
         error.NoSpaceLeft, error.DiskQuota => "The disk is full.",
         error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "The apps folder can't be changed.",
         error.NoAppsFolder => "There is no apps folder.",
+        error.NotAFile => "It isn't a file.",
         error.NotInstalled => "It isn't installed.",
         error.Changed => "It has changed, so it stays.",
         error.StoreIsBusy => "Another Store is changing apps.",

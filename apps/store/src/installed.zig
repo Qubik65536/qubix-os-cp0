@@ -202,7 +202,7 @@ pub const Work = struct {
 
     /// The name of the apps folder that an old copy came from, or null when nothing says it.
     fn placeOf(self: Work, old: []const u8, buffer: *[256]u8) ?[]const u8 {
-        const name = self.dir.readFile(self.io, placeEntry(old).get(), buffer) catch return null;
+        const name = kit.paths.readFile(self.io, self.dir, placeEntry(old).get(), buffer) catch return null;
         return if (name.len < buffer.len) name else null;
     }
 
@@ -707,6 +707,29 @@ test "an app that can't come back yet is kept" {
 /// The folders of a second apps folder beside the first one.
 fn beside(folders: Folders, apps: []const u8) Folders {
     return .{ .io = folders.io, .parent = folders.parent, .apps = apps };
+}
+
+test "an old copy whose origin is a pipe stays, and the others go back" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const dir = directory.dir;
+    var paths: [2][1024]u8 = undefined;
+    const folders = try testFolders(&directory, &paths[0]);
+    try testOld(io, dir, "old-pocket-timer", "apps");
+    try testInstall(io, dir, ".qubix-store/old-tide-table", "1.0.0");
+    try testInstall(io, dir, ".qubix-store/old-wave-log", "1.0.0");
+    var pipes: kit.paths.TestPipes = try .make(io, &.{try std.fmt.bufPrint(&paths[1], ".zig-cache/tmp/{s}/.qubix-store/old-tide-table.for", .{directory.sub_path})});
+    try dir.symLink(io, "old-tide-table.for", ".qubix-store/old-wave-log.for", .{});
+    folders.recover();
+    try pipes.expectNoWait();
+    var installed: Installed = .{};
+    try folders.load(&installed);
+    try std.testing.expectEqual(1, installed.count);
+    try std.testing.expectEqualStrings("pocket-timer", installed.apps[0].name.get());
+    _ = try dir.statFile(io, ".qubix-store/old-tide-table/app", .{});
+    _ = try dir.statFile(io, ".qubix-store/old-wave-log/app", .{});
 }
 
 test "an old copy goes back only to the apps folder that it came from" {
