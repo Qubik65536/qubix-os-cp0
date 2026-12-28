@@ -18,7 +18,8 @@ itself.
 They are the same on macOS, Linux and Windows. The first build of each takes some minutes, and later ones only build what changed. After a change to the system or an app, run `zig build` again and then
 `cargo run`.
 
-`left out the apps in Rust` is no error. Christmas Tree, Firework, Snake, Tank Battle and Road Fighter are written in Rust. Without it the build goes on, and Home leaves their tiles out.
+`left out the apps in Rust` is no error. Christmas Tree, Firework, Snake, Tank Battle and Road Fighter are written in Rust. Without it the build goes on, and Home leaves their tiles out. On Windows it
+always leaves these five out, also with Rust, and says nothing.
 The build then also deletes these five from its `bin` folder, so that none from an earlier build passes for a new one.
 
 ### One Program Alone
@@ -54,13 +55,15 @@ another arm64 computer with Linux, add `-Dmax-scale=4`** to `zig build` of the s
 
 | Built With | Result |
 | --- | --- |
-| `zig build` | You find `qubix-system`, `qubix-<name>` for each built-in app, and `qubix-pinyin` in `zig-out/bin`. |
+| `zig build` | You find `qubix-system`, `qubix-<name>` for each built-in app, and `qubix-pinyin` in `zig-out/bin`. Windows has fewer, as said below. |
 | `cargo build` in `emulator/` | You find `emulator/target/debug/qubix-emulator`. With `--release` it is in `target/release`. |
 | `zig build` in an app | You find `zig-out/bin/<name>` in the folder of the app. |
 | `zig build catalogue` | You find `zig-out/catalogue.html` and `zig-out/setup.html`. |
 | `./qubix package` | You find the Debian package in `zig-out/package`. |
 
-On Windows the programs end in `.exe`, and there is no `qubix-pinyin`. Git ignores all of these folders.
+Git ignores all of these folders.
+
+**On Windows** the programs end in `.exe`. There is no `qubix-pinyin`, and none of the five apps in Rust.
 
 ### Run the Tests
 

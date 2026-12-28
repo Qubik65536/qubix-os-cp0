@@ -50,7 +50,8 @@ The [README of the app](../../../apps/editor/README.md) says how it works: the t
 ## Tested
 
 - It was tested **headless**, without a screen, in both themes, and through the system as the emulator runs it.
-- It **hasn't been tried** on the device.
+- **On the device, on Dec 27, 2026:** Typing, undo, redo and saving worked, with keys from a script and a picture in memory instead of the display.
+- The real keys and the look on the real display are still **to try**.
 
 ## Ideas
 

@@ -83,6 +83,6 @@ first, as only one program can read the receiver.
 
 ## Not Yet
 
-It hasn't been tried with a real receiver. The [hardware test](../../3-changing-qubix-os/6-hardware-tests.md#2-gps) says how to try it.
+The GPS of the LoRa Cap answers, but was only tried indoors, where it finds no place. Nobody has recorded a real walk yet. The [hardware test](../../3-changing-qubix-os/6-hardware-tests.md#2-gps) says how to try it.
 
 **Next:** [Satellites](12-satellites.md) · **Back:** [The Apps](README.md)

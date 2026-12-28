@@ -49,6 +49,7 @@ Infrared is a remote control that learns from other remotes. [Source](../../../a
 ## Tested
 
 - It was tested **headless**, without a screen, with simulated files. This covers learning, sending, the menu, and naming in English and Pinyin.
-- A real remote and the LIRC devices **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
+- **On the device, on Dec 27, 2026:** `--check` found the LIRC devices of the transmitter and the receiver, and listened for 5 seconds. Nothing arrived, as nobody pressed a remote, and it sent nothing.
+- Learning from a real remote and sending to a real appliance **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
 **Next:** [Music](11-music.md) · **Back:** [The Design of the Apps](README.md)

@@ -6,7 +6,7 @@ Radio plays FM, narrow FM and AM from a USB receiver, and shows the band around 
 | --- | --- | --- | --- |
 | ![98.500 MHz stands over a spectrum and a waterfall with three stations.](../../pictures/radio.png) | ![145.500 MHz is shown with the line of the squelch, and a second, weaker station.](../../pictures/radio-narrow.png) | ![Three saved stations come first, then the bands.](../../pictures/radio-stations.png) | ![The same FM station is shown in the orange theme.](../../pictures/radio-orange.png) |
 
-**It has not been tried with a real receiver or on the device.** The stations in the pictures are invented.
+**It hasn't been tried with a real receiver.** The stations in the pictures are invented.
 
 ## What It Does Now
 
@@ -60,7 +60,8 @@ The [README of the app](../../../apps/radio/README.md) says how it works: from t
 - **In a container** with Debian 13 for arm64 on a Mac, with a stand-in for `rtl_tcp`, it took 2.5 MB of memory, 3.6 % of a core in front, 2 % behind another app, and nothing when stopped. That is
   190 million instructions for a second of signal in front, and 105 million behind.
 - **Estimated** from that, the device needs 25 to 40 % of one core in front, and 15 to 25 % behind, without what `rtl_tcp` and the USB port need.
-- A real receiver and the device **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
+- **On the device, on Dec 27, 2026:** Without a receiver Radio opened, said what to plug in, and closed. `--check` found `rtl_tcp` and no receiver.
+- A real receiver **hasn't been tried**, and so nobody has tuned or heard a station on the device. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
 ## Ideas
 
