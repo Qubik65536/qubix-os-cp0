@@ -1967,24 +1967,26 @@ fn onDay(text: []const u8) !kit.widgets.DeviceStatus {
     return .{ .date = try .parse(text) };
 }
 
-test "the seasonal page comes and goes with the date, also while the system runs" {
+test "the seasonal apps come and go on the last page with the date, also while the system runs" {
     const list = apps.bundled ++ apps.optional;
     var system: System = .{ .home = .init(&list) };
     const pages = system.home.layout.count;
     // Before the device knows the date there is no season.
     system.statusChanged(.{});
-    try std.testing.expectEqual(pages, system.home.layout.pageCount());
+    try std.testing.expectEqual(pages + 1, system.home.layout.pageCount());
+    try std.testing.expect(system.home.select("catalogue") and !system.home.select("firework"));
     system.statusChanged(try onDay("2026-12-31"));
     try std.testing.expect(system.home.select("firework"));
     try std.testing.expectEqual(pages, system.home.place.page);
     // At midnight between two seasons the firework stays selected, though its tile moves.
     system.statusChanged(try onDay("2027-01-06"));
     try std.testing.expectEqualStrings("firework", system.home.app().name);
-    try std.testing.expectEqual(0, system.home.place.slot);
-    // With the last day its page goes, and the selection is on a page that is there.
+    try std.testing.expectEqual(1, system.home.place.slot);
+    // With the last day its tile goes, and the catalogue beside it is selected.
     system.statusChanged(try onDay("2027-01-21"));
     try expectRules(&system);
-    try std.testing.expectEqual(pages - 1, system.home.place.page);
+    try std.testing.expectEqualStrings("catalogue", system.home.app().name);
+    try std.testing.expectEqual(pages, system.home.place.page);
     // All Apps and Search have it all year.
     try std.testing.expectEqualStrings("firework", system.home.find("firework").?.name);
     system.season_date = try .parse("2026-12-12");

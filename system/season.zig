@@ -1,4 +1,4 @@
-//! The apps for a time of the year. Home shows each on a page of its own, between its first and its last day. All year
+//! The apps for a time of the year. Home shows each on its last page, between its first and its last day. All year
 //! they are in All Apps and in Search, which open them as any app.
 //!
 //! QUBIX_SEASONAL_DATE=2026-12-26 stands in for the date of the device, for tests and to look at the page at any time.

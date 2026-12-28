@@ -435,7 +435,7 @@ Their paths count from `emulator/`, with `cargo run` and with `./qubix run`.
 | Listener | Set `QUBIX_RADIO=../apps/listener/src/sample.rec`. |
 | NFC | Set `QUBIX_NFC_SIM=../apps/nfc/sample/tags` and `QUBIX_MUSIC=../apps/nfc/sample/music`. |
 | Infrared | Set `QUBIX_IR_SIM=../apps/infrared/src/remote.ir`. |
-| Home, with Christmas Tree and Firework on Their Page | Set `QUBIX_SEASONAL_DATE=2026-12-26`. The year in their greetings follows it too. The clock stays as it is. |
+| Home, with Christmas Tree and Firework on the Last Page | Set `QUBIX_SEASONAL_DATE=2026-12-26`. The year in their greetings follows it too. The clock stays as it is. |
 | Recorder, Scope | Set `QUBIX_AUDIO_IN=tone:440`, or give a WAV file or `silence` instead of the tone. On Linux, `QUBIX_HARDWARE=real` gives them the microphone of the computer. |
 | Camera | Set `QUBIX_CAMERA=scene`, or give the path of a PNG picture instead of `scene`. |
 | Music | Set `QUBIX_MUSIC=` with a folder of songs. An empty folder gives invented songs. The other device is an invented one. With `QUBIX_HARDWARE=real` on Linux, Music uses the Bluetooth **of your computer**, and others can see it and pair with it. |

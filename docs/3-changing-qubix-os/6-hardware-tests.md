@@ -830,6 +830,6 @@ somewhere, and not whether the processor has stopped. When only another light is
 | --- | --- | --- | --- |
 | 1 | Open Firework at 23:55, and turn its sound on with M. | The show runs smoothly. Note whether the sound is too loud or too soft. | |
 | 2 | Wait for midnight. | It counts the last ten seconds, and a grand finale writes the new year into the sky. | |
-| 3 | Go Home on Jan 6, and on Jan 21. | On Jan 6 the last page has only Firework. On Jan 21 the page is gone, and Home works as before. | |
+| 3 | Go Home on Jan 6, and on Jan 21. | On Jan 6 the last page has Catalogue and Firework. On Jan 21 it has only Catalogue, and Home works as before. | |
 
 **Next:** [Plan](7-plan.md) · **Back:** [Changing Qubix OS](README.md)

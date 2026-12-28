@@ -38,30 +38,34 @@ Six tiles fit on a page. The pages go round: after the last comes the first. A h
 | Tools | Store, Calculator, Satellites, Aircraft, Radio |
 | Code | Editor, Python, OCaml, Rust, Go |
 | Games | Trace, Bank Shot, Key Lab, Snake, Tank Battle, Road Fighter |
-| Demos | Catalogue |
 
-The Catalogue and the last three games are there only if they were built. Then come the apps that you installed, and the [official apps](19-official-apps.md#official-apps-on-home) that you installed later. An app that Home finds for the first time comes after those that it
-knows. When it finds several at once, as at the first start, they come in order of name, as nothing says which came first. This is the first order, and you can change all of it.
+The last three games are there only if they were built. Then come the apps that you installed, and the [official apps](19-official-apps.md#official-apps-on-home) that you installed later. An app that Home finds for the first time comes after those that it
+knows. When it finds several at once, as at the first start, they come in order of name, as nothing says which came first. This is the first order, and you can change all of it. [The last page](#the-last-page) comes after all of these.
 
 | The Games | More Pages Than Dots |
 | --- | --- |
 | ![The page of games has the tiles Trace, Bank Shot, Key Lab, Snake, Tank Battle and Road Fighter.](../../pictures/home-games.png) | ![Home has many installed apps, and the bar shows the page as a number.](../../pictures/home-many.png) |
 
-### The Seasonal Page
+### The Last Page
 
-![The last page of Home has the tiles Christmas Tree and Firework.](../../pictures/home-seasonal.png)
+| Most of the Year | Around New Year |
+| --- | --- |
+| ![The last page of Home has only the tile Catalogue.](../../pictures/home-last.png) | ![The last page of Home has the tiles Catalogue, Christmas Tree and Firework.](../../pictures/home-seasonal.png) |
 
-Two apps are for the turn of the year. They have a page of their own, after all others, and it is only there while one of them is in season:
+The last page of Home is always the same one, and only these three apps can be on it. Like all optional apps, each is there only if it was built.
 
 | App | First Day | Last Day |
 | --- | --- | --- |
+| Catalogue | Always | Always |
 | Christmas Tree | Dec 10 | Jan 5 |
 | Firework | Dec 20 | Jan 20 |
 
-- **The page changes at midnight,** also while Home is open. An open menu isn't touched until it closes. When the page goes while you are on it, the last page before it is selected.
-- **All Apps and Search** have both apps all year, and open them.
-- **The menu of these tiles** has no Move. Hide works, and lasts for every season until **Add to Home** in All Apps or Tab in Search. Both offer that only in season, as no tile would come at another time.
-- **A device that doesn't know the date** shows no seasonal page: its clock starts on Jan 1, 1970.
+- **No other app goes there.** A new app goes to the page before it, or to a new page before it when that one is full. A tile that you move stops there too.
+- **The menu of these tiles** has no Move. Hide works, and lasts until **Add to Home** in All Apps or Tab in Search, which bring the tile back to this page. For a seasonal app both offer that only in its season, as no tile would come at another time.
+- **The page is gone** only while all of its apps are hidden or out of season.
+- **The tiles change at midnight,** also while Home is open. An open menu isn't touched until it closes. When the selected tile goes, the nearest one is selected.
+- **All Apps and Search** have the two seasonal apps all year, and open them.
+- **A device that doesn't know the date** shows no seasonal app: its clock starts on Jan 1, 1970.
 - **`QUBIX_SEASONAL_DATE=2026-12-26`** gives another date for this page, for tests and to look at it at any time. A date that no calendar has, such as `2026-02-30`, counts as none.
 
 ### The Menu of a Tile
@@ -70,7 +74,7 @@ Two apps are for the turn of the year. They have a page of their own, after all 
 | --- | --- | --- |
 | ![The menu of Files has Move, Favourite Key, Hide and Reset Home.](../../pictures/home-menu.png) | ![Files is carried to the second page, with a frame around it.](../../pictures/home-move.png) | ![A list shows the four favourite keys and what each opens.](../../pictures/home-favourite.png) |
 
-- **Move** carries the tile with F, X, Z and C, also to another page or to a new last one. On a full page it changes places with the tile there. On others it goes in
+- **Move** carries the tile with F, X, Z and C, also to another page or to a new one before the last. On a full page it changes places with the tile there. On others it goes in
   between. Enter drops it, and Esc puts everything back.
 - **Favourite Key** gives the app 7, 8, 9 or 0. An app has one. Press its own key again to take it away.
 - **Hide** takes the tile off Home, and a line says that the app is in All Apps. [Search](02-search.md) still finds it.
@@ -125,8 +129,9 @@ For example, `2` opens Files on page one and GPS on page two, and `7` opens Mess
 | Settings and the last tile can't be hidden. | There is always a way back. |
 | A held key stops at the last page. | You don't run past the end. |
 | No tile moves for a new app. | You know where your tiles are. Satellites, Aircraft and Radio are on Tools because Radio and Hardware is full. |
-| The seasonal page is the last one, and nothing can be moved onto it or away from it. | No tile of yours moves when it comes or goes. |
-| Christmas Tree and Firework start with a tile only on their days. | They fill a page for a month, and nobody looks for them in June. Who does finds them in All Apps. |
+| Catalogue and the seasonal apps share the last page, and nothing can be moved onto it or away from it. | You always find them in the same place, and no tile of yours moves when a season begins or ends. |
+| Catalogue comes first there. | It is there all year, so it keeps its place and its number when the others come. |
+| Christmas Tree and Firework have a tile only on their days. | Nobody looks for them in June. Who does finds them in All Apps. |
 | Satellites, Aircraft and Radio are together. | Satellites and Aircraft share the place, the round map and the keys, and Radio uses the receiver of Aircraft. |
 | All Apps has two columns. | Ten apps fit. |
 | All Apps has the mark `Official`. | An official app can have the name of a built-in one. |
@@ -152,7 +157,8 @@ before official:camera
   [apps.zig](../../../system/apps.zig). There is room for 32 pages.
 - **A file that can't be read** is never replaced, and nor is one longer than any that Home writes. Home says `The order of Home can't be read.` and shows the first order. You can change it, but it lasts only until
   Qubix OS ends: each change says `The order of Home isn't saved.` The same line comes when the disk is full. Then the next change saves all of them.
-- **The seasonal page** isn't in the file. Only a hidden app of it is, in the line `hidden`. So the file is the same in every season, and an older Qubix OS can read it.
+- **The last page** isn't in the file. Only a hidden app of it is, in the line `hidden`. So the file is the same in every season, and an older Qubix OS can read it. In a file of an older version, Catalogue can be on
+  another page. That place is passed over, all other apps keep theirs, and the next save leaves it out.
 - **The line `before`** names the official apps that were there before Qubix OS. A missing line means that nobody looked yet: then the system takes all official apps that it finds as
   there before, takes them off Home and writes the line, also when it names none. So this happens once. The line can name only official apps, so a broken one never hides another.
 - **To go back to the first order**, choose Reset Home, or delete the file while the system isn't running. Without the file, all official apps there are now count as from before.
@@ -171,7 +177,7 @@ An app of yours can [turn its pages the same way](16-components.md#pages-that-tu
 
 ## Tested
 
-Pages, the menu, All Apps with Remove, and long names were tested headless and on the device (Dec 21 and 22, 2026). Number keys were tested headless, and so was the seasonal page: its first and last days, New Year, a date that changes while Home is
-open, a hidden tile, and an order from before there was such a page.
+Pages, the menu, All Apps with Remove, and long names were tested headless and on the device (Dec 21 and 22, 2026). Number keys were tested headless, and so was the last page: a day without a season, the first and last
+days of each season, New Year, a date that changes while Home is open, a hidden tile, new apps that need a page more, and orders from before there was such a page.
 
 **Next:** [Search](02-search.md) · **Back:** [Changing Qubix OS](../README.md)

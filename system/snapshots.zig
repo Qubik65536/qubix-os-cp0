@@ -67,7 +67,7 @@ const Snapshot = struct {
     /// official ones after those, or with as many as Home shows. Or with official ones that were
     /// there before Qubix and are only in All Apps.
     apps: enum { bundled, installed, official, many, before } = .bundled,
-    /// The date that Home takes the seasonal page from.
+    /// The date that Home takes the seasonal apps from.
     season: ?[]const u8 = null,
     /// The app that has just ended with an error, by its key.
     failed: ?[]const u8 = null,
@@ -248,10 +248,10 @@ const take_tour = accept_tour ++ "key down enter\n";
 const tour_lessons = "key down enter\n" ++ "key down shift+a\n" ++ typed("b") ++ "key down shift+a\nkey down shift+b\nkey down shift+c\nkey down enter\n" ++
     typed("a") ++ "key down shift+h\n" ++ drafted("i ") ++ "key down shift+q\n" ++ drafted("ubix") ++ "key down sym+!\nkey down enter\n" ++
     "key down c\nkey down space\nkey down enter\nkey down f\nkey down down\nkey down enter\n";
-/// From page one to the page of games, to that of the demos, and on to the second installed app.
+/// From page one to the page of games, to the second installed app after it, and to the last page.
 const game_page = repeated(second_page, 5);
-const demo_page = repeated(second_page, 6);
-const installed_page = demo_page ++ "key down right\nkey down right\n";
+const installed_page = repeated(second_page, 6) ++ "key down right\n";
+const last_page = "key down l\n";
 /// The menu of the selected tile, with an entry further down chosen.
 const menu_hide = tab ++ "key down x\nkey down x\nkey down enter\n";
 
@@ -427,14 +427,14 @@ const snapshots = [_]Snapshot{
     .{ .name = "on-charger", .events = "clock 14:07\nbattery 97\nplugged on\nwifi 3\n", .in_documents = false },
     .{ .name = "battery-unknown", .events = "clock 14:07\nbattery unknown\nwifi 3\n", .in_documents = false },
     .{ .name = "home-games", .events = device ++ game_page },
-    .{ .name = "home-demos", .events = device ++ demo_page, .apps = .installed },
+    .{ .name = "home-last", .events = device ++ last_page, .apps = .installed },
     // The page before the first one is the last one.
-    .{ .name = "home-seasonal", .events = device ++ "key down l\n", .season = "2026-12-24" },
-    .{ .name = "home-seasonal-orange", .events = device ++ "theme orange\nkey down l\n", .season = "2026-12-24", .in_documents = false },
-    .{ .name = "home-seasonal-menu", .events = device ++ "key down l\nkey down c\n" ++ tab, .season = "2026-12-24", .in_documents = false },
-    .{ .name = "home-installed", .events = device ++ installed_page ++ "key down right\n", .apps = .installed },
+    .{ .name = "home-seasonal", .events = device ++ last_page, .season = "2026-12-24" },
+    .{ .name = "home-seasonal-orange", .events = device ++ "theme orange\n" ++ last_page, .season = "2026-12-24", .in_documents = false },
+    .{ .name = "home-seasonal-menu", .events = device ++ last_page ++ "key down c\n" ++ tab, .season = "2026-12-24", .in_documents = false },
+    .{ .name = "home-installed", .events = device ++ installed_page, .apps = .installed },
     // A long name on its way to its end.
-    .{ .name = "home-scrolled", .events = device ++ installed_page ++ "key down right\nwait 3000\n", .apps = .installed },
+    .{ .name = "home-scrolled", .events = device ++ installed_page ++ "wait 3000\n", .apps = .installed },
     .{ .name = "home-official", .events = device ++ installed_page ++ "key down x\n", .apps = .official },
     .{ .name = "home-official-orange", .events = device ++ "theme orange\n" ++ installed_page ++ "key down x\n", .apps = .official },
     .{ .name = "home-official-failed", .events = device ++ installed_page ++ "key down x\nkey down c\n", .apps = .official, .failed = "official:radio" },
@@ -443,9 +443,9 @@ const snapshots = [_]Snapshot{
     .{ .name = "home-official-move", .events = device ++ installed_page ++ "key down x\n" ++ tab ++ "key down enter\nkey down c\n", .apps = .official, .in_documents = false },
     .{ .name = "search-official-orange", .events = device ++ "theme orange\nkey down space\nkey down d\nkey down i\nkey down c\n", .apps = .official, .in_documents = false },
     .{ .name = "search-official", .events = device ++ "key down space\nkey down t\nkey down i\nkey down d\n", .apps = .official, .in_documents = false },
-    .{ .name = "home-many", .events = device ++ repeated(second_page, 7) ++ "key down right\n", .apps = .many },
+    .{ .name = "home-many", .events = device ++ repeated(second_page, 6) ++ "key down right\n", .apps = .many },
     .{ .name = "home-menu", .events = device ++ "key down c\n" ++ tab },
-    .{ .name = "home-menu-orange", .events = device ++ "theme orange\n" ++ installed_page ++ "key down right\n" ++ tab ++ "wait 2500\n", .apps = .installed, .in_documents = false },
+    .{ .name = "home-menu-orange", .events = device ++ "theme orange\n" ++ installed_page ++ tab ++ "wait 2500\n", .apps = .installed, .in_documents = false },
     .{ .name = "home-move", .events = device ++ "key down c\n" ++ tab ++ "key down enter\nkey down c\nkey down c\n" },
     .{ .name = "home-move-orange", .events = device ++ "theme orange\n" ++ tab ++ "key down enter\nkey down x\n", .in_documents = false },
     .{ .name = "home-favourite", .events = device ++ second_page ++ "key down c\n" ++ tab ++ "key down x\nkey down enter\n" },

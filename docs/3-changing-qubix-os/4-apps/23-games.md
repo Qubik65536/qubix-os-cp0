@@ -8,8 +8,8 @@ There are six games, two shows for the season and the Catalogue. [How to Use The
 | **Trace** | **Bank Shot** | **Key Lab** |
 | ![The trace is two moves from the first contact.](../../pictures/trace.png) | ![The first beam bounced into a receiver, one of two.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-The games are on one page of Home. Christmas Tree and Firework have [a page of their own](../3-system/01-home-screen.md#the-seasonal-page) around New Year, and the [Catalogue](../3-system/17-app-templates.md)
-is on the page of demos.
+The games are on one page of Home. The [Catalogue](../3-system/17-app-templates.md) is on [the last page](../3-system/01-home-screen.md#the-last-page), and around New Year
+Christmas Tree and Firework are beside it.
 
 **Trace, Bank Shot and Key Lab are in Zig. The others are in Rust**, and each draws its scene pixel by pixel. Snake, Tank Battle, Road Fighter and Firework share [apps/arcade](../../../apps/arcade), which has the picture, the held keys, the notes of the sounds,
 the random numbers and the file of settings. They are one Cargo workspace, so the kit and arcade are built once for all four.

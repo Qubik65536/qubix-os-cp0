@@ -6,8 +6,8 @@ const kit = @import("kit");
 const seasons = @import("season.zig");
 
 /// The kinds of the apps that come with the system. Each has a page of its own on Home, in this
-/// order.
-pub const Kind = enum { system, hardware, media, tools, code, games, demos, seasonal };
+/// order. The page of the last kind also comes after those of the installed apps, and takes no other app.
+pub const Kind = enum { system, hardware, media, tools, code, games, last };
 
 /// Starts the id of an official app. No other app may have a name that starts like this.
 pub const official_prefix = "official:";
@@ -43,7 +43,7 @@ pub const App = struct {
     own_title: []const u8 = "",
     /// Null for an app that was installed.
     kind: ?Kind = null,
-    /// When Home shows an app for a time of the year, on the page of those apps.
+    /// When Home shows an app for a time of the year. It is on the last page then.
     season: ?seasons.Season = null,
     /// The program that the app runs. One that comes with the system is a placeholder until its
     /// program exists.
@@ -181,9 +181,9 @@ pub const optional = [_]App{
     // It ends a game for two when it leaves the front. Paused at once, the program that has the radio for it couldn't turn the radio off.
     .{ .kind = .games, .name = "tank-battle", .bitmap = iconOf(@embedFile("tank-battle-icon")), .background = true },
     .{ .kind = .games, .name = "road-fighter", .bitmap = iconOf(@embedFile("road-fighter-icon")) },
-    .{ .kind = .demos, .name = "catalogue", .bitmap = iconOf(@embedFile("catalogue-icon")) },
-    .{ .kind = .seasonal, .season = seasons.christmas, .name = "christmas-tree", .bitmap = iconOf(@embedFile("christmas-tree-icon")) },
-    .{ .kind = .seasonal, .season = seasons.new_year, .name = "firework", .bitmap = iconOf(@embedFile("firework-icon")) },
+    .{ .kind = .last, .name = "catalogue", .bitmap = iconOf(@embedFile("catalogue-icon")) },
+    .{ .kind = .last, .season = seasons.christmas, .name = "christmas-tree", .bitmap = iconOf(@embedFile("christmas-tree-icon")) },
+    .{ .kind = .last, .season = seasons.new_year, .name = "firework", .bitmap = iconOf(@embedFile("firework-icon")) },
 };
 const optional_count = 6;
 
@@ -205,8 +205,8 @@ test "each kind of app fits the page it starts on" {
     for (std.enums.values(Kind)) |kind| {
         var count: usize = 0;
         for (bundled ++ optional) |app| {
-            // An app has a season exactly when it is on the page for them.
-            try std.testing.expectEqual(app.kind == .seasonal, app.season != null);
+            // An app with a season is on the last page.
+            try std.testing.expect(app.season == null or app.kind == .last);
             if (app.kind == kind) count += 1;
         }
         try std.testing.expect(count > 0 and count <= per_page);

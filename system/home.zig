@@ -259,7 +259,7 @@ pub const Home = struct {
         self.marquee.restart();
     }
 
-    /// Shows the page for the season of the day, unless something is open over the tiles.
+    /// Shows the apps for the season of the day, unless something is open over the tiles.
     fn followDate(self: *Home) void {
         if (self.mode != .tiles or std.meta.eql(self.date, self.layout.today)) return;
         const key = self.app().key();
@@ -310,7 +310,7 @@ pub const Home = struct {
         return arranged.is_new;
     }
 
-    /// Shows the page for the season of a date, or takes it away. The selected tile stays selected, or the nearest one
+    /// Shows the apps for the season of a date on the last page. The selected tile stays selected, or the nearest one
     /// is when it goes. While a menu is open or a tile moves nothing changes until that ends.
     pub fn setDate(self: *Home, date: ?kit.Date) void {
         self.date = date;
@@ -919,30 +919,32 @@ test "the selected tile stays selected when a page or a tile comes back before i
     const list = apps.bundled ++ apps.optional ++ [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
     var home: Home = .init(&list);
     home.setDate(try .parse("2026-12-26"));
-    // Catalogue has a page of its own, and so has the installed app. Both are before the seasonal page.
-    for ([_][]const u8{ "catalogue", "pet" }) |key| {
+    // The installed app has a page of its own, before the last one.
+    try std.testing.expect(home.select("pet"));
+    try std.testing.expect(try chooseEntry(&home, .hide) == .hidden);
+    try expectValid(&home);
+    try std.testing.expect(home.select("firework"));
+    const page = home.place.page;
+    home.unhide("pet");
+    try std.testing.expectEqual(page + 1, home.place.page);
+    try std.testing.expectEqualStrings("firework", home.app().key());
+    // The same from the menu of All Apps.
+    home.layout.hide(home.layout.placeOf(home.layout.find("pet").?).?);
+    try std.testing.expect(home.select("firework"));
+    var favourites = default_favourites;
+    try std.testing.expect(try chooseListed(&home, "pet", .add, &favourites) == .ordered);
+    try std.testing.expectEqualStrings("firework", home.app().key());
+    // The catalogue and the tree come back before it on the same page.
+    for ([_][]const u8{ "catalogue", "christmas-tree" }) |key| {
         try std.testing.expect(home.select(key));
         try std.testing.expect(try chooseEntry(&home, .hide) == .hidden);
-        try expectValid(&home);
         try std.testing.expect(home.select("firework"));
-        const page = home.place.page;
+        try std.testing.expectEqual(1, home.place.slot);
         home.unhide(key);
+        try std.testing.expectEqual(2, home.place.slot);
+        try std.testing.expectEqualStrings("firework", home.app().key());
         try std.testing.expectEqual(page + 1, home.place.page);
-        try std.testing.expectEqualStrings("firework", home.app().key());
-        // The same from the menu of All Apps.
-        home.layout.hide(home.layout.placeOf(home.layout.find(key).?).?);
-        try std.testing.expect(home.select("firework"));
-        var favourites = default_favourites;
-        try std.testing.expect(try chooseListed(&home, key, .add, &favourites) == .ordered);
-        try std.testing.expectEqualStrings("firework", home.app().key());
     }
-    // The tree comes back before it on the same page.
-    try std.testing.expect(home.select("christmas-tree"));
-    try std.testing.expect(try chooseEntry(&home, .hide) == .hidden);
-    try std.testing.expectEqualStrings("firework", home.app().key());
-    home.unhide("christmas-tree");
-    try std.testing.expectEqual(1, home.place.slot);
-    try std.testing.expectEqualStrings("firework", home.app().key());
 }
 
 test "whatever changes the layout, the selection is on a tile, and on the same one as long as it is there" {

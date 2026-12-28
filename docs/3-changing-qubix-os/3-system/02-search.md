@@ -18,7 +18,7 @@ An app is found by its title and by its name, so `bank shot` and `bank-shot` bot
 | Fn+F, Fn+X | Move to the result above or below. |
 | Fn+L, Fn+M | Move three results up or down. Both stop at the first and the last. |
 | Enter | Open the app, the guide, or Settings on that row. |
-| Tab | Put a hidden app back on Home. For an app of the [seasonal page](01-home-screen.md#the-seasonal-page) this works only in its season. |
+| Tab | Put a hidden app back on Home. For a [seasonal app](01-home-screen.md#the-last-page) this works only in its season. |
 | Ctrl+Space | Change between English and [Pinyin](10-chinese-input.md). The title shows `Find EN` or `Find CN`, and the next search starts with the same one. |
 | Esc | Go back to where Space was pressed. |
 

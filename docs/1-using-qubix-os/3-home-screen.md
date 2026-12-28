@@ -24,18 +24,18 @@ Home shows each app as a tile, six to a page.
 The number at the top right of a tile is its key on this page. A filled number is its favourite key.
 
 The dots or the number at the bottom right show which page you are on. After the last page comes the first. The pages
-are, in this order: system, radio and hardware, media, tools, code, games, and demos. Then come the apps that you
-installed, and the [official apps](6-apps/08-official-apps.md) that you installed since you have Qubix OS. A name too long
-for its tile scrolls.
+are, in this order: system, radio and hardware, media, tools, code, and games. Then come the apps that you
+installed, the [official apps](6-apps/08-official-apps.md) that you installed since you have Qubix OS, and
+[the last page](#the-last-page). A name too long for its tile scrolls.
 
-### The Seasonal Page
+### The Last Page
 
-![The last page of Home has the tiles Christmas Tree and Firework.](../pictures/home-seasonal.png)
+![The last page of Home has the tiles Catalogue, Christmas Tree and Firework.](../pictures/home-seasonal.png)
 
-Around New Year Home has one more page, the last one. **Christmas Tree** is there from Dec 10 to Jan 5, and **Firework** from Dec 20 to
-Jan 20. Then the page goes by itself. [All Apps](#all-apps) and Search have both apps all year.
+The last page is always the same one. **Catalogue** is there all year. Around New Year two more tiles come by themselves:
+**Christmas Tree** from Dec 10 to Jan 5, and **Firework** from Dec 20 to Jan 20. [All Apps](#all-apps) and Search have both all year.
 
-You can hide them, and show them again while the page is there. They always stay on this page. If the page doesn't come, check the date in [Settings](5-settings.md).
+You can hide these three tiles, but not move them, and no other app goes on this page. If the two for New Year don't come, check the date in [Settings](5-settings.md).
 
 ### Arrange Home
 
@@ -45,7 +45,7 @@ Select a tile and tap **Tab**. Then choose:
 
 | Entry | What It Does |
 | --- | --- |
-| **Move** | F X Z C move the tile. Enter drops it, and Esc puts it back. Right of the last page starts a new page. |
+| **Move** | F X Z C move the tile. Enter drops it, and Esc puts it back. Right of your last tile starts a new page, before [the last page](#the-last-page). |
 | **Favourite Key** | Press 7, 8, 9 or 0 to give the app that key. Press the key it has already to take it away. |
 | **Hide** | It takes the tile off Home. The app stays in [All Apps](#all-apps). |
 | **Remove** | It uninstalls the app, where that is possible: see [Remove an App](#remove-an-app). |
@@ -118,7 +118,7 @@ can't come back from here.
 3. Press **Enter** to open the result. Esc goes back.
 
 **Fn+F** and **Fn+X** move through the results, **Fn+L** and **Fn+M** by three. An app with the mark `Hidden` isn't on
-Home: **Tab** puts it there. The two apps [of the seasonal page](#the-seasonal-page) have the mark only while it is there.
+Home: **Tab** puts it there. The two apps [for New Year](#the-last-page) have the mark only on their days.
 
 ## Quick Controls
 
