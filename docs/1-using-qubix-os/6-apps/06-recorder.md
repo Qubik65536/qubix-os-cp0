@@ -179,7 +179,7 @@ The originals stay as they are. `-n` leaves out a file whose name is already tak
 
 ## Good to Know
 
-- **Files:** Recordings are WAV files in `~/recordings`.
+- **Files:** Recordings are WAV files in `~/recordings`. New recordings and their texts can be read only by your user. A text that is there already keeps its rights.
 - **Limits:** One recording has up to 30 minutes, about 58 MB. Then it is saved by itself. The list shows the newest 200.
 - **If the device turns off** while it records, the next start of Recorder saves what is there. It leaves
   unfinished files of other programs alone, and a recording that a second Recorder is still making.

@@ -16,6 +16,9 @@ const wav = kit.wav;
 const Dir = std.Io.Dir;
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
+/// What is said into the device may be for nobody else, so a new take and a new text are for this user alone. Windows has no such rights.
+const only_user: std.Io.File.Permissions = if (@hasDecl(std.Io.File.Permissions, "fromMode")) .fromMode(0o600) else .default_file;
+
 /// Samples a second: what speech-to-text programs expect.
 pub const rate = 16000;
 /// The longest name of a recording: a file's name has up to 255 bytes with its ending.
@@ -391,7 +394,7 @@ pub const Take = struct {
         take.part_len = part.len;
         @memcpy(take.name_buffer[0..wanted.len], wanted);
         take.name_len = wanted.len;
-        take.file = try folder.createFile(io, part, .{ .exclusive = true, .read = true });
+        take.file = try folder.createFile(io, part, .{ .exclusive = true, .read = true, .permissions = only_user });
         errdefer {
             take.file.close(io);
             folder.deleteFile(io, part) catch {};
@@ -594,7 +597,9 @@ pub fn saveText(io: std.Io, folder_path: []const u8, name: []const u8, text: []c
     defer folder.close(io);
     var buffer: [max_name + 8]u8 = undefined;
     const file_name = try std.fmt.bufPrint(&buffer, "{s}.txt", .{name});
-    var file = try folder.createFileAtomic(io, file_name, .{ .permissions = kit.paths.permissionsFor(io, folder, file_name), .replace = true });
+    // A text that is there keeps the rights that the user gave it.
+    const permissions = if (isAbsent(io, folder, file_name)) only_user else kit.paths.permissionsFor(io, folder, file_name);
+    var file = try folder.createFileAtomic(io, file_name, .{ .permissions = permissions, .replace = true });
     defer file.deinit(io);
     try file.file.writeStreamingAll(io, text);
     // On disk first, so that a power cut can't leave an empty text.
@@ -856,6 +861,49 @@ test "a transcript is saved beside its recording and read back" {
     try std.testing.expectEqualStrings(transcripts.sample, loaded.text);
     try std.testing.expectEqual(3, Static.transcript.count);
     try std.testing.expectEqual(.none, loadText(io, folder, "other", &Static.transcript, &Static.text).kind);
+}
+
+/// Sets which rights every new file loses, and gives the ones from before.
+fn setMask(mask: u32) u32 {
+    if (@import("builtin").os.tag == .linux) return @intCast(std.os.linux.syscall1(.umask, mask));
+    return std.c.umask(@intCast(mask));
+}
+
+test "a new take, its text and a copy are for the user alone, and a text that is there keeps its rights" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    const old_mask = setMask(0o022);
+    defer _ = setMask(old_mask);
+    for ([_]u32{ 0o022, 0o002 }) |mask| {
+        _ = setMask(mask);
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        var path_buffer: [256]u8 = undefined;
+        const folder = try testFolder(&directory, &path_buffer);
+        const expectMode = struct {
+            fn of(dir: Dir, name: []const u8, mode: u32) !void {
+                errdefer std.debug.print("{s}\n", .{name});
+                try std.testing.expectEqual(mode, (try dir.statFile(std.testing.io, name, .{})).permissions.toMode() & 0o777);
+            }
+        }.of;
+        var take: Take = try .begin(io, folder, "talk");
+        try expectMode(directory.dir, ".talk.wav.part", 0o600);
+        try take.append(&.{ 1, 2, 3 });
+        var saved: [max_name]u8 = undefined;
+        _ = try take.save(&saved);
+        try expectMode(directory.dir, "talk.wav", 0o600);
+        const first = try saveText(io, folder, "talk", "one", null);
+        try expectMode(directory.dir, "talk.txt", 0o600);
+        const second = try saveText(io, folder, "talk", "two", first);
+        try expectMode(directory.dir, "talk.txt", 0o600);
+        var name: [max_name]u8 = undefined;
+        try std.testing.expectEqualStrings("talk-2", try saveTextBeside(io, folder, "talk", "three", &name));
+        try expectMode(directory.dir, "talk-2.txt", 0o600);
+        // The user has shared it.
+        try directory.dir.setFilePermissions(io, "talk.txt", .fromMode(0o644), .{});
+        _ = try saveText(io, folder, "talk", "four", second);
+        try expectMode(directory.dir, "talk.txt", 0o644);
+    }
 }
 
 test "a text that wasn't seen is never replaced, and the new one goes beside it" {

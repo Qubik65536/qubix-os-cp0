@@ -45,6 +45,7 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 | If a recording is replaced while it is written down, its text gets a number after its name, and the screen says so. | The new recording would seem to have the words of the one before. |
 | What the user wrote between the sentences stays when T goes on. | The new sentences only follow it. |
 | Output that is cut short, or a recording that gives less sound than it should, isn't taken for silence. | A text without its end looks like a whole one. |
+| Only the user can read a new recording and a new text. A text that is written again keeps the rights it has. | What is said into the device may be for nobody else, unless the user shares it. |
 | A `.txt` file that isn't a transcript is never written, renamed or deleted. | It belongs to the user. |
 | The whole file says whether it is a transcript: it has a line with times, or the mark of an unfinished one, anywhere. The list, the notes, T, N and D all ask the same function. | The user may write long notes before the first sentence, and the file still has to follow its recording. |
 | A text file has up to 180 KB, for reading and for writing. The work ends where the next sentence wouldn't fit. | The memory is fixed, and Recorder must be able to open whatever it writes. There is room for a whole transcript and as much again of notes. |
