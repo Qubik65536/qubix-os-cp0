@@ -39,6 +39,9 @@ In another language, make the new file so that it fails when the name is taken, 
 **Open only ordinary files that you find in a folder.** Such a folder can also have a named pipe, and opening one waits until another program writes to it. `kit.paths.openFile` and
 `kit.paths.readFile` never wait. They fail with `error.NotAFile` for anything else than an ordinary file, also behind a link.
 
+**The start of a line can be another choice.** A file can be longer than your app reads, and then the last line may be cut: `volume 100` becomes a 10. Read one byte more than you allow, and give the text to
+`kit.paths.wholeLines`. It leaves out the line that is cut. When your app has a line of its own in `settings.conf`, `kit.settings.readLines` does both.
+
 **Keep a try away from your own files.** `QUBIX_HOME` replaces the home folder for your app and the others, and `QUBIX_APPS` the folder of installed
 apps:
 

@@ -10,8 +10,7 @@ const paths = @import("paths.zig");
 
 /// Room for every setting. A complete file of them is under 500 bytes.
 const max_values_size = 1024;
-/// The largest file: the settings, then the lines of other apps that saving keeps. An app that reads its own line needs
-/// this much room.
+/// The largest file: the settings, then the lines of other apps that saving keeps. An app reads its own line with `readLines`.
 pub const max_file_size = 8 * 1024;
 
 /// How many Quick Controls the panel on Home shows. The others are spares.
@@ -464,13 +463,16 @@ fn readText(io: std.Io, file_path: []const u8, buffer: *[max_file_size + 1]u8) !
     return std.Io.Dir.cwd().readFile(io, file_path, buffer) catch |err| if (err == error.FileNotFound) "" else err;
 }
 
-/// Reads the settings. A missing file gives the defaults, and one that can't be read an error. Of one that is too long, the lines
-/// count that are whole within the size: the rest of a line that is cut could make "brightness 100" a 10.
+/// The lines of the file, for an app that looks for its own there, such as the Store's address. A missing file has none, and one that
+/// can't be read is an error. Of one that is too long, the lines count that are whole within the size.
+pub fn readLines(io: std.Io, file_path: []const u8, buffer: *[max_file_size + 1]u8) ![]const u8 {
+    return paths.wholeLines(try readText(io, file_path, buffer), max_file_size);
+}
+
+/// Reads the settings. A missing file gives the defaults, and one that can't be read an error.
 pub fn read(io: std.Io, file_path: []const u8) !Values {
     var buffer: [max_file_size + 1]u8 = undefined;
-    const text = try readText(io, file_path, &buffer);
-    if (text.len <= max_file_size) return .parse(text);
-    return .parse(text[0 .. std.mem.lastIndexOfAny(u8, text[0..max_file_size], "\r\n") orelse 0]);
+    return .parse(try readLines(io, file_path, &buffer));
 }
 
 /// Reads the settings for a program that never saves them. An unreadable file gives the defaults.

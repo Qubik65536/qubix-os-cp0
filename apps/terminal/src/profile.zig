@@ -48,13 +48,13 @@ pub fn parse(text: []const u8) Profile {
     return profile;
 }
 
-/// Reads the profile from terminal.conf. A missing file means the shell.
+/// Reads the profile from terminal.conf. A missing file means the shell. Of one that is too long only whole lines count.
 pub fn load(io: std.Io, environment: *const std.process.Environ.Map) Profile {
     var path_buffer: [max_path]u8 = undefined;
     const path = kit.paths.config(environment, "terminal.conf", &path_buffer) orelse return .shell;
-    var buffer: [max_file_size]u8 = undefined;
-    const text = std.Io.Dir.cwd().readFile(io, path, &buffer) catch return .shell;
-    return parse(text);
+    var buffer: [max_file_size + 1]u8 = undefined;
+    const text = kit.paths.readFile(io, .cwd(), path, &buffer) catch return .shell;
+    return parse(kit.paths.wholeLines(text, max_file_size));
 }
 
 /// Whether the program at `path` is there and may run.
@@ -276,6 +276,32 @@ test "the starship preset has the same blocks, ASCII symbols and no git branch" 
         } else return error.NotATerminalBackground;
     }
     try std.testing.expect(styles > 10);
+}
+
+test "a profile that is cut off in a long file isn't chosen" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home: [128]u8 = undefined;
+    var environment = std.process.Environ.Map.init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_HOME", try std.fmt.bufPrint(&home, ".zig-cache/tmp/{s}", .{directory.sub_path}));
+    try std.testing.expectEqual(Profile.shell, load(io, &environment));
+    try directory.dir.createDirPath(io, ".config/qubix");
+    // The file just fits, with and without the end of its line, and then the line goes on.
+    for ([_]struct { []const u8, usize, Profile }{
+        .{ "\nprofile fish", max_file_size, .fish },
+        .{ "\nprofile fish\n", max_file_size, .fish },
+        .{ "\nprofile fish-of-my-own\n", max_file_size + "-of-my-own\n".len, .shell },
+        .{ "\nprofile fish\n#", max_file_size + 1, .fish },
+    }) |case| {
+        const end, const size, const profile = case;
+        var text: [2 * max_file_size]u8 = @splat('#');
+        @memcpy(text[size - end.len ..][0..end.len], end);
+        try directory.dir.writeFile(io, .{ .sub_path = ".config/qubix/terminal.conf", .data = text[0..size] });
+        errdefer std.debug.print("{s}\n", .{end});
+        try std.testing.expectEqual(profile, load(io, &environment));
+    }
 }
 
 test "fish is found in PATH; without it the shell runs and says why" {

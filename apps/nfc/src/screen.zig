@@ -1412,6 +1412,8 @@ pub const Nfc = struct {
             }) else ui.add(.{
                 if (self.reader.simulated.awaited()) |name|
                     ui.emptyState("The sample tag isn't there yet.", .{ .detail = ui.print("The file field names {s}. It is tapped as soon as the folder has it.", .{name}) })
+                else if (self.reader.simulated.is_field_long)
+                    ui.emptyState("No sample tag has that name.", .{ .detail = "The file field has more than a name of 64 bytes." })
                 else
                     ui.emptyState("Hold a tag near the cap.", .{ .detail = "Reading leaves it unchanged. With the simulated reader, T taps the next sample tag." }),
                 self.actions(ui, ""),
@@ -2097,6 +2099,15 @@ test "without sample tags NFC says why, doesn't offer T, and New and Share still
     renderBoth(screen);
     _ = pressCharacter(screen, 'n');
     try std.testing.expectEqual(.kinds, screen.view_kind);
+}
+
+test "a name that is too long in the file field has its own words" {
+    const screen = startSamples();
+    test_simulator.is_field_long = true;
+    try std.testing.expect(shows(screen, "No sample tag has that name."));
+    try std.testing.expect(!shows(screen, "Hold a tag near the cap."));
+    try expectWhole(screen);
+    renderBoth(screen);
 }
 
 test "Write doesn't ask for a tag when there are no sample tags, and takes one that comes later" {

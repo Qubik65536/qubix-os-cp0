@@ -28,9 +28,9 @@ pub fn main(init: std.process.Init) !void {
     recorder.device_name = environment.get("QUBIX_AUDIO_DEVICE");
     recorder.file_buffer = &audio_file;
     var settings_path: [512]u8 = undefined;
-    var settings_text: [kit.settings.max_file_size]u8 = undefined;
+    var settings_text: [kit.settings.max_file_size + 1]u8 = undefined;
     const settings = if (kit.settings.path(environment, &settings_path)) |path|
-        std.Io.Dir.cwd().readFile(io, path, &settings_text) catch null
+        kit.settings.readLines(io, path, &settings_text) catch null
     else
         null;
     recorder.environment = environment;

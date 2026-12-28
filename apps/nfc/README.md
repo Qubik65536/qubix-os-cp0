@@ -113,7 +113,7 @@ After a question the app runs `xdg-open <address>` without a shell, for `http` a
 | --- | --- |
 | `cards.txt` in the Music Folder | It links tag IDs to album folders. The folder is `~/Music`, unless the system names another. |
 | `QUBIX_MUSIC` | It names another music folder. |
-| `QUBIX_NFC_SIM` | It names a folder of tag images in place of the chip. The key `t` puts the next one on the reader. `--check` looks at the same folder, and then not at the chip. It takes up to 16 files with names of up to 64 bytes. When there is no tag, the app and `--check` say why, and `--check` also counts files that it can't read. The app looks into the folder when it starts. For a tag that you add later, write its name into the file `field` of the folder. Until its file is there and whole, no tag is on the reader, and the screen names the one that it waits for. |
+| `QUBIX_NFC_SIM` | It names a folder of tag images in place of the chip. The key `t` puts the next one on the reader. `--check` looks at the same folder, and then not at the chip. It takes up to 16 files with names of up to 64 bytes. When there is no tag, the app and `--check` say why, and `--check` also counts files that it can't read. The app looks into the folder when it starts. For a tag that you add later, write its name into the file `field` of the folder. Until its file is there and whole, no tag is on the reader, and the screen names the one that it waits for. A longer name in `field` names no tag, and the screen says so. |
 | `QUBIX_OPENER` | It names a program in place of `xdg-open`. |
 | `QUBIX_HARDWARE` | `real` lets the app use a cap in the emulator, which leaves it alone otherwise. |
 
@@ -129,7 +129,7 @@ The app writes one file: `~/.local/state/qubix/cap` has the cap that was found l
 | A Message | 868 Bytes | An NTAG216 has no more room. |
 | A Link That Opens | 150 Bytes | The question shows the whole address. |
 | Waiting for the Browser | 10 s | One that hangs is stopped. |
-| `cards.txt` | 8 KiB | It is read as a whole. |
+| `cards.txt` | 8 KiB | It is read as a whole. Of a longer one only the lines count that are whole within this size. |
 
 ## When Something Fails
 

@@ -12,6 +12,8 @@ const std = @import("std");
 const kit = @import("kit");
 
 pub const links_file = "cards.txt";
+/// How much of that file is read.
+const max_links = 8192;
 const audio_extensions = [_][]const u8{ ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".wav" };
 
 pub const Uid = [7]u8;
@@ -93,9 +95,10 @@ pub fn lookUp(io: std.Io, library_path: []const u8, uid: Uid) ?Card {
     if (library_path.len == 0) return null;
     var library = std.Io.Dir.cwd().openDir(io, library_path, .{}) catch return null;
     defer library.close(io);
-    var buffer: [8192]u8 = undefined;
+    // The start of a name can be the name of another album.
+    var buffer: [max_links + 1]u8 = undefined;
     const text = kit.paths.readFile(io, library, links_file, &buffer) catch return null;
-    const link = findLink(text, uid) orelse return null;
+    const link = findLink(kit.paths.wholeLines(text, max_links), uid) orelse return null;
     var card: Card = .{};
     card.number_len = @min(link.number.len, card.number_buffer.len);
     @memcpy(card.number_buffer[0..card.number_len], link.number[0..card.number_len]);
@@ -137,6 +140,23 @@ test "albums are counted in a library folder, and a missing one changes nothing"
     try std.testing.expectEqual(null, lookUp(io, path, .{ 4, 0, 0, 0, 0, 0, 8 }).?.tracks);
     try std.testing.expectEqual(null, lookUp(io, path, .{ 4, 0, 0, 0, 0, 0, 9 }));
     try std.testing.expectEqual(null, lookUp(io, "", .{ 4, 0, 0, 0, 0, 0, 6 }));
+}
+
+test "a link that is cut off in a long file is none" {
+    const io = std.testing.io;
+    var library = std.testing.tmpDir(.{});
+    defer library.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{library.sub_path});
+    const line = "\n01 04:00:00:00:00:00:06 Night";
+    var text: [max_links + 16]u8 = @splat('#');
+    @memcpy(text[max_links - line.len ..][0..line.len], line);
+    @memcpy(text[max_links..][0..7], " Shift\n");
+    for ([_]usize{ max_links, max_links + 7 }) |size| {
+        try library.dir.writeFile(io, .{ .sub_path = links_file, .data = text[0..size] });
+        const card = lookUp(io, path, .{ 4, 0, 0, 0, 0, 0, 6 });
+        if (size == max_links) try std.testing.expectEqualStrings("Night", card.?.album()) else try std.testing.expectEqual(null, card);
+    }
 }
 
 test "a pipe in place of the links isn't waited for" {

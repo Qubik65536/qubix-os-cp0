@@ -10,6 +10,7 @@
 //! the image in memory only, so the files stay as they are.
 
 const std = @import("std");
+const kit = @import("kit");
 const type2 = @import("type2.zig");
 const st25r3916 = @import("st25r3916.zig");
 
@@ -82,10 +83,12 @@ pub const Simulator = struct {
     generation: u32 = 0,
     reported: u32 = 0,
     folder: []const u8 = "",
-    field_buffer: [64]u8 = undefined,
+    field_buffer: [max_name]u8 = undefined,
     field_len: usize = 0,
     /// "field" names an image that isn't there yet.
     is_awaited: bool = false,
+    /// "field" has more than a name. Its start could be the name of another image.
+    is_field_long: bool = false,
     /// A message presented as a card, until it ends.
     card_buffer: [max_card]u8 = undefined,
     card_len: ?usize = null,
@@ -251,9 +254,11 @@ pub const Simulator = struct {
         if (self.folder.len == 0) return;
         var folder = std.Io.Dir.cwd().openDir(io, self.folder, .{}) catch return;
         defer folder.close(io);
-        var buffer: [64]u8 = undefined;
-        const text = folder.readFile(io, field_file, &buffer) catch "";
-        const wanted = std.mem.trim(u8, text, " \t\r\n");
+        var buffer: [4 * max_name]u8 = undefined;
+        const text = kit.paths.readFile(io, folder, field_file, &buffer) catch "";
+        var wanted = std.mem.trim(u8, text, " \t\r\n");
+        self.is_field_long = wanted.len > max_name or text.len == buffer.len;
+        if (self.is_field_long) wanted = "";
         const is_known = std.mem.eql(u8, wanted, self.field_buffer[0..self.field_len]);
         if (is_known and !self.is_awaited) return self.renew(io, folder);
         if (!is_known) {
@@ -526,6 +531,35 @@ test "a tag that isn't there yet takes the last one away, and comes once it is w
     try std.testing.expectEqual(1, (try reader.read(&out))[16]);
     try directory.dir.deleteFile(io, "field");
     try std.testing.expectEqual(Change.left, (try reader.update(io)).?);
+}
+
+test "the file field names a tag with its whole name, and one that is too long names none" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const dir = directory.dir;
+    const name = &@as([max_name - 4]u8, @splat('a')) ++ ".tag";
+    try dir.writeFile(io, .{ .sub_path = name, .data = "04 11 22 BF" });
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    test_folder = .{};
+    test_folder.load(io, path_buffer[0..try dir.realPath(io, &path_buffer)]);
+    const reader: Reader = .{ .simulated = &test_folder };
+    const many_spaces: [4 * max_name]u8 = @splat(' ');
+    for ([_][]const u8{ name, name ++ "\n", " " ++ name ++ " \r\n" }) |field| {
+        for ([_][]const u8{ name ++ "-of-another\n", name ++ "x", name ++ many_spaces ++ "x" }) |long| {
+            try dir.writeFile(io, .{ .sub_path = "field", .data = field });
+            try std.testing.expectEqual(Change.arrived, (try reader.update(io)).?);
+            try std.testing.expect(!test_folder.is_field_long);
+            try dir.writeFile(io, .{ .sub_path = "field", .data = long });
+            try std.testing.expectEqual(Change.left, (try reader.update(io)).?);
+            try std.testing.expect(test_folder.is_field_long and test_folder.awaited() == null);
+            try std.testing.expectEqual(null, try reader.update(io));
+        }
+    }
+    try dir.writeFile(io, .{ .sub_path = "field", .data = "" });
+    try std.testing.expectEqual(null, try reader.update(io));
+    try std.testing.expect(!test_folder.is_field_long);
 }
 
 test "taps and removals are reported once each" {

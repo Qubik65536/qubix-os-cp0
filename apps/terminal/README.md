@@ -85,7 +85,7 @@ In the background everything goes on.
 
 | Name | What It Is For |
 | --- | --- |
-| `~/.config/qubix/terminal.conf` | It has the line `profile fish` or `profile shell`. |
+| `~/.config/qubix/terminal.conf` | It has the line `profile fish` or `profile shell`. Of a longer file only the lines count that are whole within the first 1,024 bytes. |
 | `~/.config/qubix/terminal/` | It is the configuration folder of the Fish profile. |
 | `~/.local/state/qubix/terminal/bashrc`, `starship.toml` | Terminal writes them at each start with bash, and the second also with Fish. |
 | `$XDG_RUNTIME_DIR/qubix/clipboard` | It is the clipboard. |

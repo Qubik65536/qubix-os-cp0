@@ -80,6 +80,17 @@ pub fn runtime(environment: *const Map, name: []const u8, buffer: []u8) ?[]const
     return state(environment, name, buffer);
 }
 
+/// The lines that count of a text file with up to `limit` bytes. Read it into a buffer with one byte more, which tells a file
+/// that is too long from one that just fits. Of a longer one these are the lines that are whole within the limit: the rest of
+/// a line that is cut could make "brightness 100" a 10, or an address another one.
+pub fn wholeLines(text: []const u8, limit: usize) []const u8 {
+    if (text.len <= limit) return text;
+    return text[0 .. std.mem.lastIndexOfAny(u8, text[0..limit], "\r\n") orelse 0];
+}
+
+/// How much of user-dirs.dirs is read.
+const max_user_dirs = 4096;
+
 /// The folder that a line of user-dirs.dirs gives, such as XDG_MUSIC_DIR="$HOME/Music".
 fn userFolder(text: []const u8, name: []const u8, home_folder: []const u8, buffer: []u8) ?[]const u8 {
     var lines = std.mem.tokenizeAny(u8, text, "\r\n");
@@ -107,9 +118,9 @@ pub fn music(io: std.Io, environment: *const Map, buffer: []u8) ?[]const u8 {
             std.fmt.bufPrint(&path_buffer, "{s}/user-dirs.dirs", .{folder})
         else
             std.fmt.bufPrint(&path_buffer, "{s}/.config/user-dirs.dirs", .{home_folder});
-        var text: [4096]u8 = undefined;
+        var text: [max_user_dirs + 1]u8 = undefined;
         if (std.Io.Dir.cwd().readFile(io, path catch return null, &text) catch null) |found| {
-            if (userFolder(found, "XDG_MUSIC_DIR", home_folder, buffer)) |folder| return folder;
+            if (userFolder(wholeLines(found, max_user_dirs), "XDG_MUSIC_DIR", home_folder, buffer)) |folder| return folder;
         }
     }
     return std.fmt.bufPrint(buffer, "{s}/Music", .{home_folder}) catch null;
@@ -244,6 +255,15 @@ pub fn replaceFile(io: std.Io, path: []const u8, text: []const u8) !void {
     try file.replace(io);
 }
 
+test "of a text that is too long only whole lines count" {
+    for ([_][2][]const u8{
+        // The last line needs no end when all of it is there.
+        .{ "", "" },               .{ "one\ntwo", "one\ntwo" },  .{ "one\nseven", "one\nseven" }, .{ "one\nfour\n", "one\nfour\n" },
+        .{ "one\neleven", "one" }, .{ "one\r\neight", "one\r" }, .{ "one\rtwelve", "one" },       .{ "seventeen", "seventeen" },
+        .{ "one hundred", "" },
+    }) |case| try std.testing.expectEqualStrings(case[1], wholeLines(case[0], 9));
+}
+
 test "settings go to the configuration folder, and QUBIX_HOME wins" {
     var environment: Map = .init(std.testing.allocator);
     defer environment.deinit();
@@ -329,6 +349,26 @@ test "the music folder is the user's, wherever that is" {
     try std.testing.expectEqualStrings("sample/Music", music(io, &environment, &buffer).?);
     try environment.put("QUBIX_MUSIC", "try");
     try std.testing.expectEqualStrings("try", music(io, &environment, &buffer).?);
+}
+
+test "a music folder that is cut off in a long file isn't the user's" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path: [128]u8 = undefined;
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("HOME", "/home/pi");
+    try environment.put("XDG_CONFIG_HOME", try std.fmt.bufPrint(&path, ".zig-cache/tmp/{s}", .{directory.sub_path}));
+    const line = "\nXDG_MUSIC_DIR=\"$HOME/Mus";
+    var text: [max_user_dirs + 4]u8 = @splat('#');
+    @memcpy(text[max_user_dirs - line.len ..][0..line.len], line);
+    @memcpy(text[max_user_dirs..], "ik\"\n");
+    var buffer: [256]u8 = undefined;
+    for ([_]struct { usize, []const u8 }{ .{ max_user_dirs, "/home/pi/Mus" }, .{ text.len, "/home/pi/Music" } }) |case| {
+        try directory.dir.writeFile(io, .{ .sub_path = "user-dirs.dirs", .data = text[0..case[0]] });
+        try std.testing.expectEqualStrings(case[1], music(io, &environment, &buffer).?);
+    }
 }
 
 test "the user's own programs come first in PATH, once" {
