@@ -11,6 +11,10 @@ edition = "2021"
 [lib]
 path = "src/lib.rs"
 
+[features]
+# What the tests of the games share. It needs the stand-ins for the kit.
+testing = ["qubix/stand-ins"]
+
 [dependencies]
 qubix = { path = "../../kit/bindings/rust" }
 

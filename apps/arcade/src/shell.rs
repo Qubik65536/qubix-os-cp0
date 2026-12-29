@@ -1,0 +1,722 @@
+//! What is around a game: the menu with its choices, the pause, the end, the keys, the sound and the best scores. A game brings
+//! its rules and its drawing as a `Game`, and the shell runs them in steps of a fixed length. So the same keys do the same in
+//! all of them, and a game knows neither a file nor the App Switcher.
+
+use std::fmt::{self, Write};
+
+use qubix::{key, text_width, Action, Canvas, Context, Hint, Key, Rect, Render, Theme};
+
+use crate::held::Direction;
+use crate::pad::Pad;
+use crate::picture::{Picture, Sprite, WIDTH};
+use crate::random::Random;
+use crate::sound::Sound;
+use crate::store::Store;
+use crate::ui::{badge, card, text_in_middle, BODY};
+
+/// A step of every game, about 60 a second.
+pub const STEP_MS: u32 = 16;
+/// The same in seconds.
+pub const STEP: f32 = STEP_MS as f32 / 1000.0;
+/// About 30 pictures a second.
+const TICK_MS: u32 = 33;
+/// After a longer pause a game goes on where it was, and doesn't jump.
+const MOST_MS: u32 = 100;
+/// A game stands still for so long when it starts or goes on, so that both thumbs find their keys.
+const READY_MS: u32 = 600;
+/// After the end the scene is seen for so long, and then the card comes.
+const LOOK_MS: u32 = 450;
+/// From then on Enter starts the next game. A press that was still meant for the last one doesn't.
+const CALM_MS: u32 = 900;
+/// How long a message such as Sound Off stays.
+const NOTICE_MS: u32 = 1200;
+
+const ROW_LEFT: i32 = 6;
+const ROW_WIDTH: i32 = 188;
+const ROW_TOP: i32 = 24;
+const ROW_HEIGHT: i32 = 19;
+/// The middle of the values of the rows, and how far their arrows are from it.
+const VALUE: i32 = 132;
+const REACH: i32 = 48;
+/// The picture of a game in its menu.
+const SAMPLE: Rect = Rect::new(206, 25, 106, 55);
+const SENTENCE_LEFT: i32 = 8;
+const SENTENCE_TOP: i32 = 137;
+const CARD_ROW: i32 = 18;
+/// The same for every key, so that the texts line up.
+const BADGE_WIDTH: i32 = 38;
+const RESULT_WIDTH: i32 = 204;
+
+const ARROW: Sprite = Sprite::new(&["#....", "##...", "###..", "####.", "#####", "####.", "###..", "##...", "#...."]);
+
+const MENU_HINTS: [Hint; 3] = [
+    Hint { key: "Ent", action: "Start" },
+    Hint { key: "FXZC", action: "Choose" },
+    Hint { key: "Fn+H", action: "Keys" },
+];
+const PAUSE_HINTS: [Hint; 3] =
+    [Hint { key: "P", action: "Go On" }, Hint { key: "R", action: "Restart" }, Hint { key: "Esc", action: "Menu" }];
+const OVER_HINTS: [Hint; 3] =
+    [Hint { key: "Ent", action: "Again" }, Hint { key: "Esc", action: "Menu" }, Hint { key: "Fn+H", action: "Keys" }];
+const CARD_HINTS: [Hint; 1] = [Hint { key: "Esc", action: "Back" }];
+
+/// A row of the menu: what it is called, what is chosen, and a sentence about that.
+pub struct Choice {
+    pub name: &'static str,
+    pub value: &'static str,
+    pub about: &'static str,
+}
+
+/// The rules and the drawing of one game.
+pub trait Game {
+    const TITLE: &'static str;
+    /// The name of its file, such as "snake.conf", and what the first line of the file says.
+    const FILE: &'static str;
+    const ABOUT: &'static str;
+    /// What the game is about, on two lines.
+    const AIM: [&'static str; 2];
+    /// How many rows of the menu are its own. The sound comes after them.
+    const CHOICES: usize;
+
+    /// The game with the choices of its file.
+    fn load(store: &Store) -> Self;
+    fn choice(&self, row: usize) -> Choice;
+    fn change(&mut self, row: usize, by: i32, store: &mut Store);
+    /// Where the best score of these choices stands in the file.
+    fn best_key(&self) -> &'static str;
+    /// The keys in the bar while the game runs. P for a pause is the last one.
+    fn hints(&self) -> &'static [Hint<'static>];
+    /// Every key of the game and what it does, at most five.
+    fn keys(&self) -> &'static [(&'static str, &'static str)];
+
+    /// Starts from nothing. The same seed and the same keys give the same game.
+    fn start(&mut self, seed: u64, store: &Store);
+    /// One step of `STEP_MS`.
+    fn step(&mut self, pad: &mut Pad, sound: &Sound);
+    /// Why the game is over, as a sentence.
+    fn end(&self) -> Option<&'static str>;
+    fn score(&self) -> u32;
+    fn write_title(&self, text: &mut String);
+    /// How far the game got, for the card of a pause and of the end.
+    fn write_result(&self, text: &mut String);
+    /// Puts what else should last into the file. True when something changed.
+    fn keep(&mut self, _store: &mut Store) -> bool {
+        false
+    }
+
+    /// The shapes of the scene.
+    fn draw(&self, picture: &mut Picture, theme: &Theme);
+    /// The texts over the scene. `best` is the best score before this game.
+    fn write(&self, canvas: &mut Canvas, theme: &Theme, best: u32, text: &mut String);
+    /// The picture in the menu.
+    fn draw_sample(&self, picture: &mut Picture, area: Rect, theme: &Theme);
+}
+
+/// Writes into a text that is there already, so that no frame needs new memory.
+pub fn put<'a>(text: &'a mut String, what: fmt::Arguments) -> &'a str {
+    text.clear();
+    // Writing to a string never fails.
+    let _ = text.write_fmt(what);
+    text
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Menu,
+    Play,
+    Paused,
+    Over,
+}
+
+pub struct Shell<G: Game> {
+    pub game: G,
+    pub page: Page,
+    store: Store,
+    /// The last save failed.
+    is_unsaved: bool,
+    sound: Sound,
+    random: Random,
+    pad: Pad,
+    row: usize,
+    /// The keys, over everything else.
+    is_card_open: bool,
+    /// Milliseconds that no step was made for yet.
+    owed: u32,
+    /// Milliseconds until the game moves.
+    ready: u32,
+    /// Milliseconds since the end.
+    since_end: u32,
+    best_before: u32,
+    notice: &'static str,
+    notice_ms: u32,
+    picture: Picture,
+    text: String,
+}
+
+impl<G: Game> Shell<G> {
+    pub fn new(store: Store, sound: Sound, random: Random) -> Shell<G> {
+        Shell {
+            game: G::load(&store),
+            page: Page::Menu,
+            store,
+            is_unsaved: false,
+            sound,
+            random,
+            pad: Pad::default(),
+            row: 0,
+            is_card_open: false,
+            owed: 0,
+            ready: 0,
+            since_end: 0,
+            best_before: 0,
+            notice: "",
+            notice_ms: 0,
+            picture: Picture::new(),
+            text: String::with_capacity(64),
+        }
+    }
+
+    fn best(&self) -> u32 {
+        self.store.number(self.game.best_key())
+    }
+
+    fn save(&mut self) {
+        self.is_unsaved = !self.store.save();
+    }
+
+    /// Keeps the score as soon as the game stops for any reason, so that no way out of it loses a best score.
+    fn keep(&mut self) {
+        if self.page == Page::Menu {
+            return;
+        }
+        let is_best = self.store.set_best(self.game.best_key(), self.game.score());
+        // What couldn't be saved before is tried again too.
+        if self.game.keep(&mut self.store) | is_best | self.is_unsaved {
+            self.save();
+        }
+    }
+
+    fn say(&mut self, notice: &'static str) {
+        (self.notice, self.notice_ms) = (notice, NOTICE_MS);
+    }
+
+    fn start(&mut self) {
+        self.keep();
+        self.best_before = self.best();
+        // A seed for each game, as numbers from the same sequence would bring an earlier game again.
+        self.game.start(self.random.bits().into(), &self.store);
+        self.go_on();
+    }
+
+    fn go_on(&mut self) {
+        self.pad.clear();
+        (self.owed, self.ready, self.since_end) = (0, READY_MS, 0);
+        self.page = Page::Play;
+    }
+
+    fn pause(&mut self) {
+        self.pad.clear();
+        self.keep();
+        self.page = Page::Paused;
+    }
+
+    fn open_menu(&mut self) {
+        self.keep();
+        self.page = Page::Menu;
+    }
+
+    fn sound_name(&self) -> &'static str {
+        match (self.sound.is_on, self.is_unsaved) {
+            (true, false) => "Sound On",
+            (false, false) => "Sound Off",
+            (true, true) => "Sound On, Not Saved",
+            (false, true) => "Sound Off, Not Saved",
+        }
+    }
+
+    fn toggle_sound(&mut self) {
+        self.sound.is_on = !self.sound.is_on;
+        self.store.set_switch("sound", self.sound.is_on);
+        self.save();
+        // The menu and the keys show it anyway.
+        if self.page != Page::Menu && !self.is_card_open {
+            self.say(self.sound_name());
+        }
+    }
+
+    fn move_in_menu(&mut self, direction: Direction) {
+        let rows = G::CHOICES + 1;
+        let by = match direction {
+            Direction::Up => return self.row = (self.row + rows - 1) % rows,
+            Direction::Down => return self.row = (self.row + 1) % rows,
+            Direction::Left => -1,
+            Direction::Right => 1,
+        };
+        if self.row == G::CHOICES {
+            return self.toggle_sound();
+        }
+        self.game.change(self.row, by, &mut self.store);
+        self.save();
+    }
+
+    /// Esc closes what is open: the keys, then the game, and then the program.
+    fn back(&mut self) -> Action {
+        if self.is_card_open {
+            self.is_card_open = false;
+            return Action::Stay;
+        }
+        match self.page {
+            Page::Menu => {
+                if self.is_unsaved {
+                    self.save();
+                }
+                self.sound.stop();
+                return Action::Quit;
+            }
+            Page::Play => self.pause(),
+            Page::Paused | Page::Over => self.open_menu(),
+        }
+        Action::Stay
+    }
+
+    fn toggle_card(&mut self) {
+        self.is_card_open = !self.is_card_open;
+        if self.is_card_open && self.page == Page::Play {
+            self.pause();
+        }
+    }
+
+    fn press(&mut self, key: &Key) -> Action {
+        let pressed = key.character().map(|character| character.to_ascii_lowercase());
+        match (pressed, key.named, self.page) {
+            (None, key::ESC, _) => return self.back(),
+            (None, key::HELP, _) => self.toggle_card(),
+            (Some('m'), ..) => self.toggle_sound(),
+            // Under the keys nothing else goes on.
+            _ if self.is_card_open => {}
+            (Some('p'), _, Page::Play) => self.pause(),
+            (Some('p'), _, Page::Paused) | (None, key::ENTER | key::SPACE, Page::Paused) => self.go_on(),
+            (Some('r'), _, Page::Paused) | (None, key::ENTER, Page::Menu) => self.start(),
+            (Some('r'), _, Page::Over) | (None, key::ENTER, Page::Over) if self.since_end >= CALM_MS => self.start(),
+            (_, _, Page::Play) => self.pad.handle(key),
+            (_, _, Page::Menu) => {
+                if let Some(direction) = Direction::of(key) {
+                    self.move_in_menu(direction);
+                }
+            }
+            _ => {}
+        }
+        Action::Stay
+    }
+
+    fn step(&mut self) {
+        self.game.step(&mut self.pad, &self.sound);
+        self.pad.settle();
+        if self.game.end().is_some() {
+            self.pad.clear();
+            self.keep();
+            self.since_end = 0;
+            self.page = Page::Over;
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        self.page == Page::Play && !self.is_card_open
+    }
+
+    fn update(&mut self, elapsed_ms: u32) {
+        self.notice_ms = self.notice_ms.saturating_sub(elapsed_ms);
+        if self.page == Page::Over {
+            self.since_end = (self.since_end + elapsed_ms.min(MOST_MS)).min(CALM_MS);
+        }
+        if !self.is_running() {
+            return;
+        }
+        if self.ready > 0 {
+            self.ready = self.ready.saturating_sub(elapsed_ms);
+            return;
+        }
+        self.owed += elapsed_ms.min(MOST_MS);
+        while self.owed >= STEP_MS && self.is_running() {
+            self.owed -= STEP_MS;
+            self.step();
+        }
+    }
+
+    fn row_of(&self, row: usize) -> Choice {
+        if row < G::CHOICES {
+            return self.game.choice(row);
+        }
+        match self.sound.is_on {
+            true => Choice { name: "Sound", value: "On", about: "Short sounds go along with the game." },
+            false => Choice { name: "Sound", value: "Off", about: "The game is quiet." },
+        }
+    }
+
+    fn draw_menu(&mut self, canvas: &mut Canvas, theme: &Theme) {
+        self.picture.clear(theme.background);
+        self.game.draw_sample(&mut self.picture, SAMPLE, theme);
+        let chosen_text = if theme.selected_fill { theme.text_on_main } else { theme.name };
+        let top = ROW_TOP + self.row as i32 * ROW_HEIGHT;
+        let chosen = Rect::new(ROW_LEFT, top, ROW_WIDTH, ROW_HEIGHT - 1);
+        self.picture.fill(chosen.x, chosen.y, chosen.w, chosen.h, theme.selected_tile);
+        self.picture.sprite(&ARROW, VALUE - REACH, top + 5, 2, |_| Some(chosen_text));
+        self.picture.sprite(&ARROW, VALUE + REACH - 5, top + 5, 0, |_| Some(chosen_text));
+        self.picture.fill(SENTENCE_LEFT, SENTENCE_TOP - 9, WIDTH - 2 * SENTENCE_LEFT, 1, theme.wallpaper);
+        self.picture.show(canvas);
+        if !theme.selected_fill {
+            canvas.stroke(chosen, 1, theme.main);
+        }
+        for index in 0..=G::CHOICES {
+            let row = self.row_of(index);
+            let y = ROW_TOP + index as i32 * ROW_HEIGHT + 4;
+            let is_chosen = index == self.row;
+            canvas.text(ROW_LEFT + 8, y, row.name, if is_chosen { chosen_text } else { theme.text });
+            text_in_middle(canvas, VALUE, y, row.value, if is_chosen { chosen_text } else { theme.name });
+        }
+        let best = self.best();
+        canvas.text(SAMPLE.x, 86, "Best", theme.text);
+        let (value, color) = match best {
+            0 => ("None", theme.disabled),
+            _ => (put(&mut self.text, format_args!("{best}")), theme.highlight),
+        };
+        canvas.text_right(SAMPLE.x + SAMPLE.w, 86, value, color);
+        for (line, aim) in G::AIM.iter().enumerate() {
+            canvas.text(SENTENCE_LEFT, 101 + line as i32 * 13, aim, theme.name);
+        }
+        let (sentence, color) =
+            if self.is_unsaved { ("Not Saved", theme.highlight) } else { (self.row_of(self.row).about, theme.text) };
+        canvas.text(SENTENCE_LEFT, SENTENCE_TOP, sentence, color);
+        canvas.title_bar(G::TITLE);
+        canvas.hint_bar(&MENU_HINTS, 0, 0);
+    }
+
+    /// Every key and what it does, with those that all games share after the game's own.
+    fn draw_keys(&mut self, canvas: &mut Canvas, theme: &Theme) {
+        self.picture.clear(theme.background);
+        self.picture.show(canvas);
+        let shared = [("P", "Pause, and then R starts over."), ("M", self.sound_name())];
+        for (index, (name, action)) in self.game.keys().iter().copied().chain(shared).enumerate() {
+            let y = 24 + index as i32 * CARD_ROW;
+            badge(canvas, SENTENCE_LEFT, y, name, theme);
+            canvas.text(SENTENCE_LEFT + BADGE_WIDTH + 6, y + 2, action, theme.text);
+        }
+        canvas.title_bar(put(&mut self.text, format_args!("{} Keys", G::TITLE)));
+        canvas.hint_bar(&CARD_HINTS, 0, 0);
+    }
+
+    /// The card of a pause and of the end: what happened, how far the game got, the score and the best one.
+    fn write_card(&mut self, canvas: &mut Canvas, theme: &Theme, area: Rect) {
+        let middle = area.x + area.w / 2;
+        text_in_middle(canvas, middle, area.y + 7, self.game.end().unwrap_or("Paused"), theme.name);
+        canvas.fill(Rect::new(area.x + 12, area.y + 22, area.w - 24, 1), theme.wallpaper);
+        self.text.clear();
+        self.game.write_result(&mut self.text);
+        text_in_middle(canvas, middle, area.y + 28, &self.text, theme.text);
+        let score = self.game.score();
+        let is_new = score > self.best_before;
+        let (best, color) = if is_new { ("New Best", theme.highlight) } else { ("Best", theme.text) };
+        for (y, name, value, color) in
+            [(44, "Score", score, theme.text), (59, best, self.best_before.max(score), color)]
+        {
+            canvas.text(area.x + 14, area.y + y, name, color);
+            let value_color = if is_new { theme.highlight } else { theme.name };
+            canvas.text_right(
+                area.x + area.w - 14,
+                area.y + y,
+                put(&mut self.text, format_args!("{value}")),
+                value_color,
+            );
+        }
+        if self.is_unsaved {
+            text_in_middle(canvas, middle, area.y + 75, "Not Saved", theme.highlight);
+        }
+    }
+
+    fn draw_game(&mut self, canvas: &mut Canvas, theme: &Theme) {
+        self.picture.clear(theme.background);
+        self.game.draw(&mut self.picture, theme);
+        self.picture.show(canvas);
+        self.game.write(canvas, theme, self.best_before, &mut self.text);
+        let has_card = self.page == Page::Paused || (self.page == Page::Over && self.since_end >= LOOK_MS);
+        if has_card {
+            let height = if self.is_unsaved { 92 } else { 77 };
+            let area = Rect::new((WIDTH - RESULT_WIDTH) / 2, BODY.y + 6 + (92 - height) / 2, RESULT_WIDTH, height);
+            // The texts of the scene lie on the canvas already, so the card covers the whole room between the bars.
+            card(&mut self.picture, area, theme);
+            self.picture.show(canvas);
+            self.write_card(canvas, theme, area);
+        }
+        let notice = match (self.notice_ms > 0, self.is_running() && self.ready > 0) {
+            (true, _) => self.notice,
+            (false, true) => "Ready",
+            (false, false) => "",
+        };
+        if !notice.is_empty() {
+            let width = text_width(notice) + 20;
+            let area = Rect::new((WIDTH - width) / 2, BODY.y + BODY.h - 23, width, 19);
+            canvas.fill(area, theme.tile);
+            canvas.stroke(area, 1, theme.main);
+            canvas.text(area.x + 10, area.y + 5, notice, theme.name);
+        }
+        self.text.clear();
+        self.game.write_title(&mut self.text);
+        canvas.title_bar(&self.text);
+        let hints = match self.page {
+            Page::Paused => &PAUSE_HINTS,
+            Page::Over => &OVER_HINTS,
+            _ => self.game.hints(),
+        };
+        canvas.hint_bar(hints, 0, 0);
+    }
+}
+
+impl<G: Game> Default for Shell<G> {
+    /// Reads the file, which the kit does before the first frame.
+    fn default() -> Shell<G> {
+        let store = Store::load(G::FILE, G::ABOUT);
+        let sound = Sound::open(store.switch("sound", true));
+        Shell::new(store, sound, Random::from_clock())
+    }
+}
+
+impl<G: Game> Drop for Shell<G> {
+    /// The device can end a game that still runs. Its best score counts too.
+    fn drop(&mut self) {
+        self.keep();
+    }
+}
+
+impl<G: Game> Render for Shell<G> {
+    fn handle_key(&mut self, key: &Key) -> Action {
+        if !key.down {
+            self.pad.handle(key);
+            return Action::Stay;
+        }
+        if key.ctrl || key.alt || key.repeat {
+            return Action::Stay;
+        }
+        self.sound.wake();
+        self.press(key)
+    }
+
+    fn render(&mut self, canvas: &mut Canvas, context: &Context) {
+        let theme = context.theme();
+        if self.is_card_open {
+            self.draw_keys(canvas, theme);
+        } else if self.page == Page::Menu {
+            self.draw_menu(canvas, theme);
+        } else {
+            self.draw_game(canvas, theme);
+        }
+    }
+
+    /// Pictures while the game moves, a few after the end, once to take a message away, and else none at all.
+    fn tick_interval(&self) -> Option<u32> {
+        if self.is_running() || (self.page == Page::Over && self.since_end < CALM_MS) {
+            return Some(TICK_MS);
+        }
+        (self.notice_ms > 0).then_some(self.notice_ms)
+    }
+
+    fn tick(&mut self, elapsed_ms: u32) -> Action {
+        self.update(elapsed_ms);
+        Action::Stay
+    }
+
+    fn focused(&mut self, on: bool) {
+        if !on && self.page == Page::Play {
+            self.pause();
+        }
+        self.pad.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pad::Button;
+    use crate::testing;
+
+    /// A game that counts its steps, and ends when Enter goes down.
+    #[derive(Default)]
+    struct Counter {
+        steps: u32,
+        is_over: bool,
+        is_left_down: bool,
+        level: i32,
+    }
+
+    impl Game for Counter {
+        const TITLE: &'static str = "Counter";
+        const FILE: &'static str = "counter.conf";
+        const ABOUT: &'static str = "What Counter keeps.";
+        const AIM: [&'static str; 2] = ["Wait.", "Wait longer."];
+        const CHOICES: usize = 1;
+
+        fn load(store: &Store) -> Counter {
+            Counter { level: store.number("level") as i32, ..Counter::default() }
+        }
+        fn choice(&self, _: usize) -> Choice {
+            Choice { name: "Level", value: ["Low", "High"][self.level as usize], about: "It changes nothing." }
+        }
+        fn change(&mut self, _: usize, by: i32, store: &mut Store) {
+            self.level = (self.level + by).rem_euclid(2);
+            store.set("level", self.level);
+        }
+        fn best_key(&self) -> &'static str {
+            ["best-low", "best-high"][self.level as usize]
+        }
+        fn hints(&self) -> &'static [Hint<'static>] {
+            &[Hint { key: "P", action: "Pause" }]
+        }
+        fn keys(&self) -> &'static [(&'static str, &'static str)] {
+            &[("Ent", "End the game.")]
+        }
+        fn start(&mut self, _: u64, _: &Store) {
+            (self.steps, self.is_over) = (0, false);
+        }
+        fn step(&mut self, pad: &mut Pad, _: &Sound) {
+            self.steps += 1;
+            self.is_left_down = pad.is_down(Button::Left);
+            while let Some(button) = pad.take() {
+                self.is_over |= button == Button::Enter;
+            }
+        }
+        fn end(&self) -> Option<&'static str> {
+            self.is_over.then_some("You ended it.")
+        }
+        fn score(&self) -> u32 {
+            self.steps
+        }
+        fn write_title(&self, text: &mut String) {
+            text.push_str("Counter");
+        }
+        fn write_result(&self, text: &mut String) {
+            text.push_str("Steps");
+        }
+        fn draw(&self, _: &mut Picture, _: &Theme) {}
+        fn write(&self, _: &mut Canvas, _: &Theme, _: u32, _: &mut String) {}
+        fn draw_sample(&self, _: &mut Picture, _: Rect, _: &Theme) {}
+    }
+
+    fn run(shell: &mut Shell<Counter>, ms: u32) {
+        (0..ms / 20).for_each(|_| assert_eq!(shell.tick(20), Action::Stay));
+    }
+
+    fn started() -> Shell<Counter> {
+        let mut shell = testing::shell::<Counter>();
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        run(&mut shell, READY_MS);
+        shell
+    }
+
+    #[test]
+    fn the_steps_have_a_fixed_length_and_a_long_pause_makes_no_jump() {
+        let mut shell = started();
+        run(&mut shell, 1600);
+        assert_eq!(shell.game.steps, 100);
+        shell.tick(60_000);
+        assert!(shell.game.steps <= 100 + MOST_MS / STEP_MS + 1);
+    }
+
+    #[test]
+    fn no_key_stays_down_after_a_pause_the_end_or_another_app() {
+        let left = Key::typed('z');
+        for stop in [Key::typed('p'), Key::named(key::ESC), Key::named(key::HELP)] {
+            let mut shell = started();
+            shell.handle_key(&left);
+            run(&mut shell, 40);
+            assert!(shell.game.is_left_down);
+            shell.handle_key(&stop);
+            assert!(shell.page == Page::Paused && shell.pad.is_clear() && shell.tick_interval().is_none());
+        }
+        let mut shell = started();
+        shell.handle_key(&left);
+        shell.focused(false);
+        assert!(shell.page == Page::Paused && shell.pad.is_clear());
+        shell.focused(true);
+        assert_eq!(shell.page, Page::Paused);
+        testing::tap(&mut shell, Key::named(key::SPACE));
+        run(&mut shell, READY_MS + 100);
+        assert!(shell.page == Page::Play && !shell.game.is_left_down);
+        shell.handle_key(&left);
+        shell.handle_key(&Key::named(key::ENTER));
+        run(&mut shell, 40);
+        assert!(shell.page == Page::Over && shell.pad.is_clear());
+    }
+
+    #[test]
+    fn one_press_starts_again_but_not_the_one_that_ended_the_game() {
+        for again in [Key::named(key::ENTER), Key::typed('R')] {
+            let mut shell = started();
+            testing::tap(&mut shell, Key::named(key::ENTER));
+            run(&mut shell, 40);
+            testing::tap(&mut shell, again);
+            assert_eq!(shell.page, Page::Over);
+            run(&mut shell, CALM_MS);
+            assert_eq!(shell.tick_interval(), None);
+            testing::tap(&mut shell, Key::named(key::SPACE));
+            assert_eq!(shell.page, Page::Over);
+            testing::tap(&mut shell, again);
+            assert_eq!((shell.page, shell.game.steps), (Page::Play, 0));
+        }
+    }
+
+    #[test]
+    fn a_restart_is_only_in_a_pause() {
+        let mut shell = started();
+        run(&mut shell, 200);
+        let steps = shell.game.steps;
+        testing::tap(&mut shell, Key::typed('r'));
+        assert_eq!((shell.page, shell.game.steps), (Page::Play, steps));
+        testing::tap(&mut shell, Key::typed('p'));
+        testing::tap(&mut shell, Key::typed('r'));
+        assert_eq!((shell.page, shell.game.steps), (Page::Play, 0));
+    }
+
+    #[test]
+    fn every_way_out_keeps_the_best_score_of_its_choice() {
+        let folder = std::env::temp_dir().join(format!("qubix-shell-{}", std::process::id()));
+        let path = folder.join("counter.conf");
+        let open = || Shell::<Counter>::new(Store::at(Some(path.clone()), "Counter."), Sound::silent(), Random::new(1));
+        let best = |name: &str| Store::at(Some(path.clone()), "").number(name);
+        let mut shell = open();
+        testing::tap(&mut shell, Key::typed('c'));
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        run(&mut shell, READY_MS + 160);
+        shell.focused(false);
+        assert_eq!((best("best-high"), best("best-low")), (10, 0));
+        testing::tap(&mut shell, Key::typed('p'));
+        run(&mut shell, READY_MS + 160);
+        // The device ends the program.
+        drop(shell);
+        assert_eq!(best("best-high"), 20);
+        let mut shell = open();
+        assert_eq!((shell.game.level, shell.best()), (1, 20));
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        testing::tap(&mut shell, Key::named(key::ESC));
+        testing::tap(&mut shell, Key::named(key::ESC));
+        assert_eq!((shell.page, best("best-high")), (Page::Menu, 20));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_save_that_fails_says_so() {
+        let store = Store::at(Some("/dev/null/counter.conf".into()), "");
+        let mut shell = Shell::<Counter>::new(store, Sound::silent(), Random::new(1));
+        testing::tap(&mut shell, Key::typed('c'));
+        assert!(shell.is_unsaved);
+        testing::render(&mut shell);
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        testing::tap(&mut shell, Key::typed('m'));
+        assert_eq!(shell.notice, "Sound Off, Not Saved");
+        testing::tap(&mut shell, Key::typed('p'));
+        testing::render(&mut shell);
+    }
+
+    #[test]
+    fn the_shell_stands_what_every_game_has_to_stand() {
+        testing::exercise::<Counter>();
+    }
+}
