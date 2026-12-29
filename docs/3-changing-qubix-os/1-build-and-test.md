@@ -18,7 +18,7 @@ itself.
 They are the same on macOS, Linux and Windows. The first build of each takes some minutes, and later ones only build what changed. After a change to the system or an app, run `zig build` again and then
 `cargo run`.
 
-`left out the apps in Rust` is no error. Christmas Tree, Firework, Snake, Tank Battle and Road Fighter are written in Rust. Without it the build goes on, and Home leaves their tiles out. On Windows it
+`left out the apps in Rust` is no error. Christmas Tree, Firework, Snake, Tank Battle, Road Fighter and the [arcade games](4-apps/23-games.md#the-arcade-games) are written in Rust. Without it the build goes on, and Home leaves their tiles out. On Windows it
 always leaves these five out, also with Rust, and says nothing.
 The build then also deletes these five from its `bin` folder, so that none from an earlier build passes for a new one.
 

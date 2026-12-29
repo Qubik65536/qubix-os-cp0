@@ -38,13 +38,14 @@ Six tiles fit on a page. The pages go round: after the last comes the first. A h
 | Tools | Store, Calculator, Satellites, Aircraft, Radio |
 | Code | Editor, Python, OCaml, Rust, Go |
 | Games | Trace, Bank Shot, Key Lab, Snake, Tank Battle, Road Fighter |
+| Arcade Games | Starwave, Brickfall, Apex, Gridlock, Overclock |
 
-The last three games are there only if they were built. Then come the apps that you installed, and the [official apps](19-official-apps.md#official-apps-on-home) that you installed later. An app that Home finds for the first time comes after those that it
+The last three games and the arcade games are there only if they were built. Then come the apps that you installed, and the [official apps](19-official-apps.md#official-apps-on-home) that you installed later. An app that Home finds for the first time comes after those that it
 knows. When it finds several at once, as at the first start, they come in order of name, as nothing says which came first. This is the first order, and you can change all of it. [The last page](#the-last-page) comes after all of these.
 
-| The Games | More Pages Than Dots |
-| --- | --- |
-| ![The page of games has the tiles Trace, Bank Shot, Key Lab, Snake, Tank Battle and Road Fighter.](../../pictures/home-games.png) | ![Home has many installed apps, and the bar shows the page as a number.](../../pictures/home-many.png) |
+| The Games | The Arcade Games | More Pages Than Dots |
+| --- | --- | --- |
+| ![The page of games has the tiles Trace, Bank Shot, Key Lab, Snake, Tank Battle and Road Fighter.](../../pictures/home-games.png) | ![The page of arcade games has the tiles Starwave, Brickfall, Apex, Gridlock and Overclock.](../../pictures/home-arcade.png) | ![Home has many installed apps, and the bar shows the page as a number.](../../pictures/home-many.png) |
 
 ### The Last Page
 

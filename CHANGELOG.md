@@ -6,6 +6,7 @@ This page says what changed for people who use Qubix OS. The newest version is a
 
 - **Updates:** `qubix-update` finds, checks and installs a newer version, and goes back to the one before. `apt` finds new versions too, in a signed repository of our own.
 - **Backups:** `qubix-backup` saves your settings, scores and files into one file, and brings them back.
+- **Five Arcade Games:** Starwave, Brickfall, Apex, Gridlock and Overclock have a page of their own on Home. [Arcade Games](docs/1-using-qubix-os/6-apps/25-games.md#arcade-games) says how to play them.
 - **The Package:** It needs `ca-certificates`, `curl`, `gpgv` and `python3` now. `apt` installs what is missing. Removing it no longer leaves anything behind that disturbs `apt`.
 
 [Update, Back Up and Recover](docs/1-using-qubix-os/8-update-back-up-and-recover.md) explains them.

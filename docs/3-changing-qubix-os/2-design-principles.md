@@ -57,7 +57,7 @@ wrong. This comes after the first release, as nothing else depends on it.
 
 | Part | Language |
 | --- | --- |
-| The System, the Kit and the Apps | We use Zig. Christmas Tree, Firework, Snake, Tank Battle and Road Fighter are in Rust. |
+| The System, the Kit and the Apps | We use Zig. Christmas Tree, Firework, Snake, Tank Battle, Road Fighter and the arcade games are in Rust. |
 | The Emulator | We use Rust. |
 | Scripts | We use OCaml. If that can't work, we use Python, and if that can't work, sh. |
 

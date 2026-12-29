@@ -62,7 +62,7 @@ A **cap** is a [module that plugs into the device](../../glossary.md#on-the-devi
 
 | Page | What Is in It |
 | --- | --- |
-| [Games and Demos](25-games.md) | Snake, Tank Battle, Road Fighter, Trace, Bank Shot, Key Lab, Christmas Tree, Firework and Catalogue |
+| [Games and Demos](25-games.md) | Snake, Tank Battle, Road Fighter, Trace, Bank Shot, Key Lab, Starwave, Brickfall, Apex, Gridlock, Overclock, Christmas Tree, Firework and Catalogue |
 | [Tank Battle for Two](26-tank-battle-for-two.md) | How to play it on two devices, over the network, Bluetooth, radio or infrared |
 
 **Next:** [Files](01-files.md) · **Back:** [Using Qubix OS](../README.md)

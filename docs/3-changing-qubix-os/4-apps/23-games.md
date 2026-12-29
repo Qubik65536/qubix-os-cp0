@@ -1,6 +1,6 @@
 # Games and Demos
 
-There are six games, two shows for the season and the Catalogue. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md)
+There are six games, five [arcade games](#the-arcade-games), two shows for the season and the Catalogue. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md)
 
 | Snake | Tank Battle | Road Fighter |
 | --- | --- | --- |
@@ -8,11 +8,11 @@ There are six games, two shows for the season and the Catalogue. [How to Use The
 | **Trace** | **Bank Shot** | **Key Lab** |
 | ![The trace is two moves from the first contact.](../../pictures/trace.png) | ![The first beam bounced into a receiver, one of two.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-The games are on one page of Home. The [Catalogue](../3-system/17-app-templates.md) is on [the last page](../3-system/01-home-screen.md#the-last-page), and around New Year
+The games are on two pages of Home: the first six on one, and the arcade games on the next. The [Catalogue](../3-system/17-app-templates.md) is on [the last page](../3-system/01-home-screen.md#the-last-page), and around New Year
 Christmas Tree and Firework are beside it.
 
-**Trace, Bank Shot and Key Lab are in Zig. The others are in Rust**, and each draws its scene pixel by pixel. Snake, Tank Battle, Road Fighter and Firework share [apps/arcade](../../../apps/arcade), which has the picture, the held keys, the notes of the sounds,
-the random numbers and the file of settings. They are one Cargo workspace, so the kit and arcade are built once for all four.
+**Trace, Bank Shot and Key Lab are in Zig. The others are in Rust**, and each draws its scene pixel by pixel. Snake, Tank Battle, Road Fighter, Firework and the arcade games share [apps/arcade](../../../apps/arcade), which has the picture, the held keys, the notes of the sounds,
+the random numbers and the file of settings. They are one Cargo workspace, so the kit and arcade are built once for all nine.
 
 ### Trace
 
@@ -149,6 +149,95 @@ From stage 31 on, where the limits are reached, it drove 300 stages more at each
 | All colours are mixed from the roles of the theme. | The game looks right in both themes. In the orange one the water is orange. |
 | The best score counts for each map. | The maps aren't equally hard. |
 
+### The Arcade Games
+
+Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their own, after the other games. They share their pages, their keys and their look, which are in [apps/arcade](../../../apps/arcade).
+
+![The page has the tiles Starwave, Brickfall, Apex, Gridlock and Overclock.](../../pictures/home-arcade.png)
+
+| Choice | Why |
+| --- | --- |
+| The left thumb has F X Z C or W A S D, and the right thumb has Space, Enter, K and L. | Both thumbs stay where they are. No game needs Fn, Shift or two keys of one thumb at once. |
+| Space is always the main action, P pauses, R starts over, and Esc goes back one page. | Whoever knows one game knows the others. |
+| R works only in a pause and after the end. | In a game it lies beside F, and a slip would end the game. |
+| After the end, Space does nothing, and Enter and R wait for a moment. | A thumb that still fires must not skip the score. |
+| A key that was held counts no more after a pause, the list of keys or a change of the app. | Otherwise the car would go on steering by itself. |
+| After a pause the game counts down for a moment. | You need the time to find the keys again. |
+| A tap between two steps still counts. | The rules run every 16 ms, and a quick tap can be shorter. |
+| The rules know nothing of keys, pictures and sounds. They have a fixed step and their own random numbers. | The tests play whole games in a moment, and the same keys give the same game. |
+| Everything on the field has a fixed number of places. | A long game takes no more memory than a short one. |
+| All colours are roles of the theme. Whatever matters also has its own shape, pattern or text. | The games look like the rest of Qubix OS, and nobody has to tell colours apart. |
+| The help of the most important keys is on the screen, as key hints. | The keys differ in their meaning, so nobody should have to remember them. |
+
+### Starwave
+
+[Source](../../../apps/starwave). A formation of ships comes down, and you stop it with one ship. [Its README](../../../apps/starwave/README.md) explains the waves, the dives and the points.
+
+![Starwave has a formation with gaps, a saucer above it, three shields with holes, and your ship, which fires.](../../pictures/starwave.png)
+
+| Choice | Why |
+| --- | --- |
+| Holding Space fires on and on, and Auto fires without a key. | Pressing a key hundreds of times hurts the thumb. |
+| Enter fires and slows the ship at once. | Aiming then needs one key of the right thumb, not a second one of the left. |
+| Only the middle of your ship can be hit, and your shots reach a bit further than they look. | Whatever looks like a near miss is one. |
+| A ship that dives has an arrow over it. | You see the danger without the colour. |
+
+### Brickfall
+
+[Source](../../../apps/brickfall). Pieces fall into a well, and full lines go away. [Its README](../../../apps/brickfall/README.md) explains the turns, the waits and the points.
+
+![Brickfall has a well with pieces in seven patterns, the outline of where the piece will land, and the next three pieces at the right.](../../pictures/brickfall.png)
+
+| Choice | Why |
+| --- | --- |
+| K turns to the left and L to the right. | They lie in this order on the keyboard. |
+| Hold is on E, at the other side of the keyboard from Space. | Space can't be taken back, so its neighbours must be harmless. |
+| Enter does nothing in the game. | It lies near Space and L, and it starts a game elsewhere. |
+| F turns the piece and doesn't drop it. | Up is a turn for many people, and a drop by mistake costs a game. |
+| Each kind of piece has its own pattern. | A theme has too few colours for seven kinds, and not everybody sees them. |
+
+### Apex
+
+[Source](../../../apps/apex). You drive a rally up an endless road and slide through its bends. [Its README](../../../apps/apex/README.md) explains the tires, the clock and the ghost.
+
+![In Apex an orange car slides on a wet road, and a sign with two arrows announces a bend to the left.](../../pictures/apex.png)
+
+| Choice | Why |
+| --- | --- |
+| The view never turns, and the road bends by at most 47° to a side. | Left on the keyboard is always left on the screen. With a car that drives down, it would be the other way around. |
+| The car accelerates by itself, unless you choose By Hand. | Then the right thumb has only the handbrake, and a slide is one tap. |
+| A tap of the handbrake counts for at least 130 ms. | A short tap would otherwise do nothing that you can feel. |
+| The walls take speed, and don't end the race. | The clock is the enemy. One mistake shouldn't cost the whole run. |
+| A rally is the same road each time. | You can learn it, and the ghost has the same way. |
+
+### Gridlock
+
+[Source](../../../apps/gridlock). You have the traffic lights of a crossing. [Its README](../../../apps/gridlock/README.md) explains the lights, the vehicles and the strikes.
+
+![In Gridlock east and west have green, an ambulance drives out to the left, and a car has broken down in the queue from the south.](../../pictures/gridlock.png)
+
+| Choice | Why |
+| --- | --- |
+| North is up. F, the upper key, is north and south, and C, a key at the side, is east and west. | The key lies where the road is. X and Z, the keys across from them, have the turns to the left of the same road. |
+| Space goes to the other direction, straight on. | Most changes are this one, so one thumb can play the first shifts. |
+| No key skips amber and red. | The lights are safe, so vehicles never hit each other, and the queues are the game. |
+| Tow and Siren aren't used up when they have nothing to do. | A slip costs nothing. |
+| Each lane has a bar at the edge, and a strike comes only after 5 s. | You see it coming, and can still do something. |
+
+### Overclock
+
+[Source](../../../apps/overclock). You are the scheduler of a computer with two cores. [Its README](../../../apps/overclock/README.md) explains the tasks, the policies and the heat.
+
+![Overclock has core C0 with a task, core C1 with a hung task, five tasks in the queue, and a timeline of both cores.](../../pictures/overclock.png)
+
+| Choice | Why |
+| --- | --- |
+| Z sends a task to C0 at the left, and C to C1 at the right. | The key lies on the side of its core. |
+| The terms are the real ones, such as FIFO, EDF and zombie. | Whoever plays learns how a scheduler works. |
+| The policy only orders the queue, and you send every task. | A policy that sends them itself would play the game for you. |
+| Enter reaps a hung task first, and then the oldest zombie. | One key is enough, and a hung core is the more urgent one. |
+| Each kind of task has its own pattern, also in the timeline. | It is readable without the colours. |
+
 ### Christmas Tree
 
 [Source](../../../apps/christmas-tree). It shows a turning tree of glowing particles, with lights, snow and shooting stars.
@@ -209,7 +298,15 @@ change says `Not Saved`.
 ## Tested
 
 - **Headless,** without a screen, all of them are tested: whole games by simple players, thousands of random keys, saved files, and in Road Fighter a way through all traffic. The Catalogue's tests are in [its template](../3-system/17-app-templates.md).
-- **On the device** the new games ran without its screen and without sound (Dec 27, 2026). A game draws every 33 ms, and Christmas Tree every 16 ms. What a key does was in the frame buffer after 9 to 17 ms. The way to the
+- **The arcade games** ran on the device without its screen and without sound, with a fixed row of keys for 20 seconds each (Dec 29, 2026). They used nothing in a pause, and their memory stayed at about 3.5 MB. Snake used 27% in the same run, as more keys were pressed than in the table below. Nobody has played them there or heard their sounds yet:
+
+| App | One Core | App | One Core |
+| --- | --- | --- | --- |
+| Apex | 29% | Gridlock | 33% |
+| Brickfall | 17% | Overclock | 33% |
+| Starwave | 27% | | |
+
+- **On the device** Snake, Tank Battle, Road Fighter, Christmas Tree and Firework ran without its screen and without sound (Dec 27, 2026). A game draws every 33 ms, and Christmas Tree every 16 ms. What a key does was in the frame buffer after 9 to 17 ms. The way to the
   display comes on top, and nobody has measured that. A game takes up to a quarter of one of the four processor cores, and nothing in a pause:
 
 | App | One Core | App | One Core |
