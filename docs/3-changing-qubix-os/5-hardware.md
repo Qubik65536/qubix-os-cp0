@@ -158,6 +158,9 @@ Each key has up to three legends:
   [keyboard.zig](../../kit/keyboard.zig) passes Shift and repeats on to apps. Checked on the
   device: Shift is 42, and the driver sends **no repeats** (value 2) at all, so a held key
   arrives as one press and one release.
+- **A key keeps its code while it is down** (read in the code of the driver on the device on Dec 29, 2026, not tried by hand). The driver notes the code at the
+  press and sends the same one at the release, also when Fn or Sym changed meanwhile. The kit [doesn't rely on it](3-system/15-how-apps-run.md#one-owner-for-each-press),
+  as another keyboard or program may do it differently.
 - **Sym** (checked on the device). [keyboard.zig](../../kit/keyboard.zig) takes code 383 for Sym,
   and also reports Sym for a code that only the Sym layer sends, such as that of `!`.
 - **Tapped modifiers** (checked on the device). The driver latches Shift, Sym and Fn itself: a

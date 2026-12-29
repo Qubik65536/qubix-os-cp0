@@ -6,7 +6,7 @@ use arcade::{mix, put, Picture, Random, Sprite};
 use qubix::{Canvas, Color, Rect, Theme};
 
 use crate::road::{Side, Way, BOX, LANE};
-use crate::rules::{Kind, Rules, Vehicle, RUSH_LEAST, SHIFT, SIREN_COOLDOWN, STRIKES, TOW_COOLDOWN};
+use crate::rules::{Kind, Rules, Vehicle, SHIFT, SIREN_COOLDOWN, STRIKES, TOW_COOLDOWN};
 use crate::signal::{Light, Phase};
 
 /// The middle of the crossing on the screen.
@@ -43,8 +43,44 @@ const LEFT: Sprite = Sprite::new(&[
     "..........##.",
     "..........#..",
 ]);
+/// The box of the arrows of a phase, and how far it begins above its key. It has a pixel around the longer side of the arrows.
+const PHASE_BOX: (i32, i32) = (17, 15);
+const PHASE_RISE: i32 = 2;
+/// The box around the name of Rush, Tow or Siren.
+const HELP_BOX: (i32, i32) = (44, 13);
+
 /// A drop of rain.
 const DROP: Sprite = Sprite::new(&["..#..", "..#..", ".###.", "#####", "#####", ".###."]);
+
+/// Whether Rush, Tow or Siren does something: a box shows it by its shape, as at the phases.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Help {
+    /// The key would do nothing now.
+    Idle,
+    /// The key can be used.
+    Ready,
+    /// It goes on.
+    Active,
+}
+
+impl Help {
+    fn of(is_active: bool, is_ready: bool) -> Help {
+        match (is_active, is_ready) {
+            (true, _) => Help::Active,
+            (false, true) => Help::Ready,
+            (false, false) => Help::Idle,
+        }
+    }
+
+    /// Of Rush, Tow and Siren.
+    fn all(rules: &Rules) -> [Help; 3] {
+        [
+            Help::of(rules.is_rush, rules.can_rush()),
+            Help::of(false, rules.can_tow()),
+            Help::of(rules.siren.is_some(), rules.can_call_siren()),
+        ]
+    }
+}
 
 /// The keys of the four phases, with their places in the corner. Up and down are for the road that goes up and down.
 const PHASES: [(&str, Phase, i32, i32); 4] = [
@@ -188,20 +224,36 @@ fn draw_queues(picture: &mut Picture, rules: &Rules, is_blinking: bool, theme: &
     }
 }
 
+/// The arrows of a phase in their box: filled while it is green, and framed when it comes next, after amber and red.
+fn draw_phase(picture: &mut Picture, phase: Phase, (x, y): (i32, i32), is_green: bool, is_next: bool, theme: &Theme) {
+    let area = Rect::new(x, y, PHASE_BOX.0, PHASE_BOX.1);
+    if is_green {
+        picture.fill(area.x, area.y, area.w, area.h, theme.highlight);
+    } else if is_next {
+        frame(picture, area, theme.highlight);
+    }
+    let color = if is_green { theme.background } else { theme.icon };
+    let sprite = if phase.is_left() { &LEFT } else { &ON };
+    let is_turned = !phase.is_ns();
+    let (w, h) = if is_turned { (sprite.height(), sprite.width()) } else { (sprite.width(), sprite.height()) };
+    picture.sprite(sprite, area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, is_turned as u8, |_| Some(color));
+}
+
+/// A frame around the name of what can be used now, and a filled box behind what goes on.
+fn draw_help(picture: &mut Picture, help: Help, (x, y): (i32, i32), theme: &Theme) {
+    let area = Rect::new(x, y, HELP_BOX.0, HELP_BOX.1);
+    match help {
+        Help::Idle => {}
+        Help::Ready => frame(picture, area, theme.highlight),
+        Help::Active => picture.fill(area.x, area.y, area.w, area.h, theme.highlight),
+    }
+}
+
 fn draw_corners(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     let signal = &rules.signal;
     for (_, phase, x, y) in PHASES {
-        let area = Rect::new(x + 17, y - 1, 17, 14);
         let is_green = signal.green() == Some(phase);
-        if is_green {
-            picture.fill(area.x, area.y, area.w, area.h, theme.highlight);
-        } else if signal.wanted() == phase {
-            // It comes next, after amber and red.
-            frame(picture, area, theme.highlight);
-        }
-        let color = if is_green { theme.background } else { theme.icon };
-        let sprite = if phase.is_left() { &LEFT } else { &ON };
-        picture.sprite(sprite, area.x + 2, area.y + 2, !phase.is_ns() as u8, |_| Some(color));
+        draw_phase(picture, phase, (x + 17, y - PHASE_RISE), is_green, signal.wanted() == phase, theme);
     }
     for index in 0..STRIKES as i32 {
         let area = Rect::new(EAST_END - 42 + index * 15, NORTH, 11, 11);
@@ -218,22 +270,17 @@ fn draw_corners(picture: &mut Picture, rules: &Rules, theme: &Theme) {
             picture.sprite(&DROP, WEST + 86 + drop * 9, NORTH + 18, 0, |_| Some(theme.icon));
         }
     }
-    // What can be used now has the highlight. What is ready but has nothing to do keeps quiet.
-    let is_there = |is_wanted: fn(&Vehicle) -> bool| rules.vehicles.iter().any(is_wanted);
-    let parts = [
-        (rules.charge / 100.0, rules.is_rush || rules.charge >= RUSH_LEAST),
-        (1.0 - rules.tow_wait / TOW_COOLDOWN, is_there(|vehicle| vehicle.stalled > 0.0)),
-        (1.0 - rules.siren_wait / SIREN_COOLDOWN, is_there(Vehicle::is_calling)),
-    ];
-    for (index, (part, is_useful)) in parts.into_iter().enumerate() {
-        let area = Rect::new(EAST + 80, SOUTH + 2 + 15 * index as i32, 50, 8);
-        let is_ready = index == 0 || part >= 1.0;
-        let color = match (is_ready, is_useful) {
-            (true, true) => theme.highlight,
-            (true, false) => theme.icon,
-            (false, _) => theme.disabled,
+    // How much charge there is, and how long Tow and Siren still need.
+    let parts = [rules.charge / 100.0, 1.0 - rules.tow_wait / TOW_COOLDOWN, 1.0 - rules.siren_wait / SIREN_COOLDOWN];
+    for (index, (part, help)) in parts.into_iter().zip(Help::all(rules)).enumerate() {
+        let y = SOUTH + 15 * index as i32;
+        draw_help(picture, help, (EAST + 33, y - 1), theme);
+        let color = match help {
+            Help::Ready | Help::Active => theme.highlight,
+            Help::Idle if index == 0 || part >= 1.0 => theme.icon,
+            Help::Idle => theme.disabled,
         };
-        gauge(picture, area, part, color, theme);
+        gauge(picture, Rect::new(EAST + 80, y + 2, 50, 8), part, color, theme);
     }
 }
 
@@ -275,10 +322,11 @@ pub fn write(canvas: &mut Canvas, rules: &Rules, best: u32, message: Option<&str
     if let Some(message) = message {
         canvas.text(WEST, SOUTH + 30, message, theme.highlight);
     }
-    for (index, (key, name)) in [("K", "Rush"), ("L", "Tow"), ("Ent", "Siren")].into_iter().enumerate() {
+    let helps = [("K", "Rush"), ("L", "Tow"), ("Ent", "Siren")].into_iter().zip(Help::all(rules));
+    for (index, ((key, name), help)) in helps.enumerate() {
         let y = SOUTH + 15 * index as i32;
         badge(canvas, EAST, y - 1, key, theme);
-        canvas.text(EAST + 35, y + 1, name, theme.text);
+        canvas.text(EAST + 35, y + 1, name, if help == Help::Active { theme.background } else { theme.text });
     }
 }
 
@@ -319,8 +367,9 @@ pub fn draw_sample(picture: &mut Picture, area: Rect, theme: &Theme) {
 
 #[cfg(test)]
 mod tests {
-    use super::{draw_light, screen};
+    use super::{draw_help, draw_light, draw_phase, screen, Help, PHASES, PHASE_BOX};
     use crate::road::{Way, BOX};
+    use crate::rules::{Rules, RUSH_LEAST};
     use crate::signal::Light;
     use arcade::testing::themes;
     use arcade::ui::BODY;
@@ -339,6 +388,45 @@ mod tests {
                 });
                 assert!(shapes.iter().all(|shape| shape.iter().filter(|is_set| **is_set).count() > 10), "{way:?}");
                 assert!(shapes[0] != shapes[1] && shapes[1] != shapes[2]);
+            }
+        }
+    }
+
+    #[test]
+    fn what_can_be_used_and_what_goes_on_have_shapes_of_their_own() {
+        for theme in &themes() {
+            let count = |help| {
+                let mut picture = Picture::new();
+                draw_help(&mut picture, help, (10, 10), theme);
+                (0..320 * 170).filter(|at| picture.get(at % 320, at / 320) == Some(theme.highlight)).count()
+            };
+            let [idle, ready, active] = [Help::Idle, Help::Ready, Help::Active].map(count);
+            assert!(idle == 0 && ready > 0 && active > 3 * ready, "{ready} {active}");
+        }
+        let mut rules = Rules::new(1, 1);
+        rules.vehicles.clear();
+        assert!(Help::all(&rules) == [Help::Idle; 3]);
+        rules.charge = RUSH_LEAST;
+        assert!(Help::all(&rules)[0] == Help::Ready);
+        rules.rush();
+        rules.siren = Some(Way::ALL[0]);
+        assert!(Help::all(&rules) == [Help::Active, Help::Idle, Help::Active]);
+    }
+
+    #[test]
+    fn the_arrows_of_a_phase_stay_inside_their_box() {
+        for theme in &themes() {
+            for (key, phase, ..) in PHASES {
+                let mut picture = Picture::new();
+                draw_phase(&mut picture, phase, (40, 40), true, false, theme);
+                let is_edge = |x: i32, y: i32| x == 0 || y == 0 || x == PHASE_BOX.0 - 1 || y == PHASE_BOX.1 - 1;
+                for (x, y) in (0..PHASE_BOX.0).flat_map(|x| (0..PHASE_BOX.1).map(move |y| (x, y))) {
+                    assert!(!is_edge(x, y) || picture.get(40 + x, 40 + y) == Some(theme.highlight), "{key} {x} {y}");
+                }
+                let dark = (0..320 * 170).filter(|at| picture.get(at % 320, at / 320) == Some(theme.background));
+                let sprite = if phase.is_left() { &super::LEFT } else { &super::ON };
+                let wanted = sprite.rows.iter().flat_map(|row| row.bytes()).filter(|mark| *mark == b'#').count();
+                assert_eq!(dark.count(), wanted, "{key}");
             }
         }
     }

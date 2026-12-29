@@ -115,6 +115,7 @@ impl Game for Overclock {
     const ABOUT: &'static str = "What Overclock keeps: the first wave, the sound and the best scores.";
     const AIM: [&'static str; 2] = ["Give every task a core in time.", "The SLA must not fall to zero."];
     const CHOICES: usize = 1;
+    const ENDS: &'static [&'static str] = &["The SLA is broken."];
 
     fn load(store: &Store) -> Overclock {
         let start = STARTS.iter().position(|(_, wave, _)| *wave == store.number("wave")).unwrap_or(0);
@@ -184,7 +185,7 @@ impl Game for Overclock {
     }
 
     fn end(&self) -> Option<&'static str> {
-        self.rules.is_over.then_some("The SLA is broken.")
+        self.rules.is_over.then_some(Self::ENDS[0])
     }
 
     fn score(&self) -> u32 {

@@ -104,6 +104,9 @@ Fn+Q, W and E are ordinary keys for the app in front. An app that plays in the b
 The runtime passes on a key's repeats and its release only to the app that got the press. Leaving the front or coming back
 forgets every key.
 
+One key has several names, such as F, and Up with Fn. When Fn or Sym changes while a key is down, its release may come under another name than its
+press. `kit.HeldKeys` then gives the release the name of the press, so an app always hears that the key that it knows came up.
+
 Inside an app, a change of screen hands the keys that are down over with `kit.HeldKeys`: their repeats and their release are dropped. The
 screen that had them can get their releases at once, to end what they started. A fresh press always goes through, so a release that never came
 can't swallow the next one.

@@ -13,7 +13,7 @@ use std::fmt::Write;
 use arcade::{Button, Choice, Game, Note, Pad, Picture, Shell, Sound, Store, Wave, STEP_MS};
 use qubix::{Canvas, Hint, Rect, Theme};
 
-use rules::{Event, Rules};
+use rules::{Event, Rules, AMBULANCE_LATE, QUEUE_TOO_LONG};
 use signal::Phase;
 
 /// How long a message such as Too Late stays.
@@ -59,7 +59,7 @@ fn notes(event: Event) -> &'static [Note] {
         Event::Passed => &PASSED,
         Event::Chain(_) => &CHAIN,
         Event::Ambulance | Event::Siren => &AMBULANCE,
-        Event::Rescued => &RESCUED,
+        Event::Rescued(_) => &RESCUED,
         Event::Spill | Event::Late => &STRIKE,
         Event::Stall => &STALL,
         Event::Tow => &TOW,
@@ -72,8 +72,8 @@ fn notes(event: Event) -> &'static [Note] {
 /// What the corner says about an event. Nothing for one that can be seen anyway.
 fn message(event: Event, rules: &Rules) -> Option<&'static str> {
     Some(match event {
-        Event::Ambulance => "Ambulance",
-        Event::Rescued => "Ambulance +60",
+        // The points follow it.
+        Event::Ambulance | Event::Rescued(_) => "Ambulance",
         Event::Spill => "Queue Too Long",
         Event::Late => "Too Late",
         Event::Stall => "Broken Down",
@@ -87,13 +87,24 @@ fn message(event: Event, rules: &Rules) -> Option<&'static str> {
 struct Gridlock {
     start: usize,
     rules: Rules,
-    message: &'static str,
+    message: String,
     message_ms: u32,
     /// Steps since the start, for what blinks.
     ticks: u32,
 }
 
 impl Gridlock {
+    fn say(&mut self, event: Event) {
+        let Some(message) = message(event, &self.rules) else { return };
+        self.message_ms = MESSAGE_MS;
+        self.message.clear();
+        self.message.push_str(message);
+        if let Event::Rescued(points) = event {
+            // Writing to a string never fails.
+            let _ = write!(self.message, " +{points}");
+        }
+    }
+
     fn obey(&mut self, button: Button) {
         let rules = &mut self.rules;
         match button {
@@ -116,10 +127,11 @@ impl Game for Gridlock {
     const ABOUT: &'static str = "What Gridlock keeps: the first shift, the sound and the best scores.";
     const AIM: [&'static str; 2] = ["Give each road its green in time.", "Three strikes end the game."];
     const CHOICES: usize = 1;
+    const ENDS: &'static [&'static str] = &[QUEUE_TOO_LONG, AMBULANCE_LATE];
 
     fn load(store: &Store) -> Gridlock {
         let start = STARTS.iter().position(|(_, shift, _)| *shift == store.number("shift")).unwrap_or(0);
-        Gridlock { start, rules: Rules::new(1, 1), message: "", message_ms: 0, ticks: 0 }
+        Gridlock { start, rules: Rules::new(1, 1), message: String::with_capacity(16), message_ms: 0, ticks: 0 }
     }
 
     fn choice(&self, _row: usize) -> Choice {
@@ -169,9 +181,7 @@ impl Game for Gridlock {
         self.rules.step();
         while let Some(event) = self.rules.events.take_first() {
             sound.play(notes(event));
-            if let Some(message) = message(event, &self.rules) {
-                (self.message, self.message_ms) = (message, MESSAGE_MS);
-            }
+            self.say(event);
         }
     }
 
@@ -184,7 +194,6 @@ impl Game for Gridlock {
     }
 
     fn write_title(&self, text: &mut String) {
-        // Writing to a string never fails.
         let _ = write!(text, "Gridlock {}", self.rules.score);
     }
 
@@ -197,7 +206,7 @@ impl Game for Gridlock {
     }
 
     fn write(&self, canvas: &mut Canvas, theme: &Theme, best: u32, text: &mut String) {
-        let message = (self.message_ms > 0).then_some(self.message);
+        let message = (self.message_ms > 0).then_some(self.message.as_str());
         scene::write(canvas, &self.rules, best, message, theme, text);
     }
 
@@ -218,6 +227,17 @@ mod tests {
     #[test]
     fn it_stands_what_every_game_has_to_stand() {
         testing::exercise::<Gridlock>();
+    }
+
+    #[test]
+    fn the_message_of_a_rescue_has_the_points_that_it_gave() {
+        let mut game = Gridlock::load(&Store::at(None, ""));
+        game.say(Event::Rescued(120));
+        assert_eq!(game.message, "Ambulance +120");
+        game.say(Event::Passed);
+        assert_eq!(game.message, "Ambulance +120");
+        game.say(Event::Late);
+        assert_eq!(game.message, "Too Late");
     }
 
     #[test]

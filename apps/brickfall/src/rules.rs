@@ -242,19 +242,7 @@ impl Rules {
         }
     }
 
-    /// Does what a key asks for at once, or as soon as there is a piece again.
-    pub fn obey(&mut self, order: Order) {
-        if self.is_over {
-            return;
-        }
-        if matches!(order, Order::Left | Order::Right) {
-            self.is_left_last = order == Order::Left;
-            self.shift.restart();
-        }
-        let Some(piece) = self.piece else {
-            self.waiting.push(order);
-            return;
-        };
+    fn follow(&mut self, piece: Piece, order: Order) {
         match order {
             Order::Left => drop(self.place(piece.moved(-1, 0))),
             Order::Right => drop(self.place(piece.moved(1, 0))),
@@ -269,12 +257,33 @@ impl Rules {
         }
     }
 
-    /// Gives the keys that waited to the pieces that are there now, one after the other. The rest waits on if lines go again.
-    fn catch_up(&mut self) {
-        while !self.is_over && self.piece.is_some() {
-            let Some(order) = self.waiting.take_first() else { return };
-            self.obey(order);
+    /// Does what a key asks for at once, or as soon as there is a piece again.
+    pub fn obey(&mut self, order: Order) {
+        if self.is_over {
+            return;
         }
+        if matches!(order, Order::Left | Order::Right) {
+            self.is_left_last = order == Order::Left;
+            self.shift.restart();
+        }
+        match self.piece {
+            Some(piece) => self.follow(piece, order),
+            None => drop(self.waiting.push(order)),
+        }
+    }
+
+    /// Gives the keys that waited to the pieces that are there now, one after the other. The rest waits on if lines go again.
+    /// The time that a key was held meanwhile still counts, so it repeats as if there had been a piece.
+    fn catch_up(&mut self) {
+        while let Some(piece) = self.piece.filter(|_| !self.is_over) {
+            let Some(order) = self.waiting.take_first() else { return };
+            self.follow(piece, order);
+        }
+    }
+
+    /// Forgets the keys that wait for the next piece.
+    pub fn let_go(&mut self) {
+        self.waiting.clear();
     }
 
     fn slide(&mut self, held: Held) {
@@ -547,6 +556,35 @@ pub mod tests {
         finish_clear(&mut rules);
         let piece = rules.piece.unwrap();
         assert_eq!((piece.kind, piece.turns, piece.x), (Kind::T, 1, 2));
+    }
+
+    #[test]
+    fn a_key_held_while_lines_go_repeats_as_soon_as_its_time_is_over() {
+        let mut rules = with(Kind::I);
+        fill(&mut rules, 1, 9);
+        stand(&mut rules, 9);
+        rules.next[0] = Kind::O;
+        rules.obey(Order::Drop);
+        // It goes down with the first step of the clear, which is longer than the wait of a held key.
+        let left = Held { left: true, ..NOTHING };
+        rules.obey(Order::Left);
+        run(&mut rules, CLEAR_MS, left);
+        let x = rules.piece.unwrap().x;
+        run(&mut rules, SHIFT_EVERY + STEP_MS, left);
+        assert!(rules.piece.unwrap().x < x, "it waits again");
+    }
+
+    #[test]
+    fn keys_that_wait_can_be_forgotten() {
+        let mut rules = with(Kind::I);
+        fill(&mut rules, 1, 9);
+        stand(&mut rules, 9);
+        rules.obey(Order::Drop);
+        rules.obey(Order::Drop);
+        let score = rules.score;
+        rules.let_go();
+        finish_clear(&mut rules);
+        assert_eq!((rules.score, rules.piece.unwrap().y), (score, 0));
     }
 
     #[test]

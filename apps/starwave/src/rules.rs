@@ -41,6 +41,9 @@ const SAUCER_SPEED: f32 = 46.0;
 pub const SAUCER_Y: f32 = 7.0;
 pub const BURST_MS: u32 = 340;
 pub const BREAK_MS: u32 = 1300;
+/// Why a game is over.
+pub const HAVE_LANDED: &str = "They have landed.";
+pub const NO_SHIP: &str = "No ship is left.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Gift {
@@ -303,7 +306,7 @@ impl Rules {
             let (left, top) = ((x - ENEMY.0 / 2.0) as i32, (y - ENEMY.1 / 2.0) as i32);
             self.shields.iter_mut().for_each(|shield| shield.crush(left, top, ENEMY.0 as i32, ENEMY.1 as i32));
             if y + ENEMY.1 / 2.0 >= LANDED {
-                self.finish("They have landed.");
+                self.finish(HAVE_LANDED);
                 return;
             }
         }
@@ -488,7 +491,7 @@ impl Rules {
         self.power = None;
         self.pellets.clear();
         if self.lives == 0 {
-            return self.finish("No ship is left.");
+            return self.finish(NO_SHIP);
         }
         self.gone_ms = GONE_MS;
     }

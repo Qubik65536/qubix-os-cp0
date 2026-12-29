@@ -219,7 +219,7 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | **Fn+H** | Show all keys. |
 | **Esc** | Pause. Press it again for the menu, and once more to leave. |
 
-In the menu, **F** and **X** choose a row, **Z** and **C** change it, and **Enter** starts. A game pauses by itself when you go to another app. When you go on, it counts down for a moment, and a key that you held before has to be pressed again.
+In the menu, **F** and **X** choose a row, **Z** and **C** change it, and **Enter** starts. A game pauses by itself when you go to another app. When you go on, `Ready` stands at the bottom for a moment, and a key that you held before has to be pressed again.
 
 In Brickfall, Gridlock and Overclock the row **Start** says where you begin, and each value has its own best score. A score counts even if you leave the game early.
 
@@ -234,7 +234,7 @@ A formation of ships comes down. Stop it with your one ship.
 | **Z C** or **A D** | Steer while you hold the key. |
 | **Space** | Fire. Hold it to fire again and again. |
 | **Enter** | Fire and steer slowly at once, to aim. |
-| **X** or **S** | Steer slowly without firing. |
+| **K**, **X** or **S** | Steer slowly without firing. |
 
 - **The formation** gets faster with each ship that you hit. When it reaches the ground, the game is over, however many ships you have left.
 - **A ship with an arrow over it** dives at you. It gives three times the points.
@@ -276,19 +276,19 @@ Each kind of piece has its own pattern, so you don't need the colours to tell th
 
 Drive a rally up a road without an end, and slide through its bends. Each checkpoint gives you more time.
 
-![In Apex an orange car slides on a wet road, and a sign with two arrows announces a bend to the left.](../../pictures/apex.png)
+![In Apex an orange car slides on gravel, and a sign with two arrows announces a bend to the right.](../../pictures/apex.png)
 
 | Key | What It Does |
 | --- | --- |
 | **Z C** or **A D** | Steer while you hold the key. |
 | **Space** | Pull the handbrake. A short tap starts a slide. |
-| **X** or **S** | Brake. |
+| **K**, **X** or **S** | Brake. **K** is for the right thumb, so you can steer meanwhile. |
 | **Enter**, **F** or **W** | Accelerate, with Gas on By Hand. |
 
 - **The road always leads up,** so **Z** is always left on the screen, also in a slide.
 - **To drift,** steer into the bend and tap **Space**. Steer on to hold the slide, and let go to end it.
 - **A drift gives points,** and drifts in quick succession multiply them, up to x5. They count when the car is straight again. If you hit a wall hard, you lose them.
-- **The sign at the top** shows the next bend. One arrow is a gentle bend, and three are a sharp one.
+- **The sign at the top** shows the nearest bend, also when a sharper one follows. One arrow is a gentle bend, and three are a sharp one.
 - **The panel at the left** has the time, the stage with its checkpoints, and the road. **Wet** roads have dashes, and **Gravel** has dots. The car slides more on both.
 - **The outline of a car** is your own fastest run of this stage. The first six stages of each rally have one.
 
@@ -301,7 +301,7 @@ Drive a rally up a road without an end, and slide through its bends. Each checkp
 
 You have the lights of a crossing. Let everybody through before a queue gets too long.
 
-![In Gridlock east and west have green, an ambulance drives out to the left, and a car has broken down in the queue from the south.](../../pictures/gridlock.png)
+![In Gridlock east and west have green, a car with a mark has broken down, an ambulance waits in the south, and Tow and Siren have a frame.](../../pictures/gridlock.png)
 
 | Key | What It Does |
 | --- | --- |
@@ -315,6 +315,7 @@ You have the lights of a crossing. Let everybody through before a queue gets too
 | **L** | Tow: Take away a car that has broken down. |
 
 - **North is up on the screen.** The box at the top left shows each key with its arrows, and the one with green is filled.
+- **Rush, Tow and Siren** have a frame around their name when you can use them. Rush and Siren are filled while they go on. While Siren is filled, the light stays with the ambulance, and the keys for the lights do nothing.
 - **After each change** come amber and red, and nobody drives. So changing all the time costs you more than it gives.
 - **A bar at the edge** of each lane shows how full it is. When it stays full for 5 seconds, you get a strike. An ambulance that stands for 9 seconds gives one too. The third strike ends the game.
 - **Vehicles that follow each other closely** are a chain and multiply the points, up to x5.
@@ -324,7 +325,7 @@ You have the lights of a crossing. Let everybody through before a queue gets too
 
 You are the scheduler of a computer with two cores: you decide which task runs where. The game uses the terms of real schedulers.
 
-![Overclock has core C0 with a task, core C1 with a hung task, five tasks in the queue, and a timeline of both cores.](../../pictures/overclock.png)
+![Overclock has an idle core C0, core C1 with a hung task, five tasks in the queue, a table with two zombies, and a timeline of both cores.](../../pictures/overclock.png)
 
 | Key | What It Does |
 | --- | --- |
@@ -344,7 +345,7 @@ You are the scheduler of a computer with two cores: you decide which task runs w
 - **SLA** is the promise to those who wait. A missed deadline, a task that waits for more than 16 seconds and a full table cost some of it, and each task that is done gives a little back. At 0% the game is over.
 - **A task for a busy core** takes the place of the one that runs. This is a context switch: it takes a moment, and the other task goes back into the queue.
 - **C0** or **C1** beside a task is the core where it ran last. It goes on faster there, as its data is still in the cache.
-- **A zombie** is a task that is done but still has its number, its PID. The table has room for 12. Reap them before it is full.
+- **A zombie** is a task that is done but still has its number, its PID. The table has room for 12. Reap them before it is full. In the table a zombie has a cross, a task that runs has a hole, and one that waits is a full square.
 - **A core that says `Hung`** does nothing and takes no other task until you reap the one that hangs.
 - **Heat** rises at twice the speed. At the end of the bar the clock drops to half until the cores have cooled down.
 - **The timeline** at the bottom shows what both cores have done.

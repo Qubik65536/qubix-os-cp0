@@ -4,7 +4,7 @@ use qubix::{key, text_width, Action, Canvas, Color, Hint, Key, Render, Theme};
 
 use crate::picture::WIDTH;
 use crate::random::Random;
-use crate::shell::{Game, Page, Shell};
+use crate::shell::{Game, Page, Shell, END_WIDTH};
 use crate::sound::Sound;
 use crate::store::Store;
 
@@ -65,6 +65,10 @@ fn check_texts<G: Game>(shell: &mut Shell<G>) {
         assert!(!["P", "M", "R", "Esc", "Tab"].contains(name), "{name} belongs to all games");
         assert!(text_width(name) <= 32 && 52 + text_width(action) <= WIDTH, "{action}");
     }
+    assert!(!G::ENDS.is_empty());
+    for end in G::ENDS {
+        assert!(text_width(end) <= END_WIDTH, "{end} is {} pixels too wide", text_width(end) - END_WIDTH);
+    }
     assert!(G::AIM.iter().all(|line| text_width(line) <= WIDTH - 16));
     for row in 0..G::CHOICES {
         for _ in 0..12 {
@@ -85,6 +89,7 @@ fn check_title<G: Game>(shell: &Shell<G>) {
     text.clear();
     shell.game.write_result(&mut text);
     assert!(!text.is_empty() && text.len() <= 24, "{text}");
+    assert!(shell.game.end().is_none_or(|end| G::ENDS.contains(&end)), "{:?} is not in ENDS", shell.game.end());
 }
 
 /// Goes through every page of a game, and then presses thousands of random keys.

@@ -132,7 +132,8 @@ impl Apex {
         let input = Input {
             steer: pad.axis(Button::Left, Button::Right) as f32,
             gas: self.is_auto || pad.is_down(Button::Up) || pad.is_down(Button::Enter),
-            brake: pad.is_down(Button::Down),
+            // The left thumb steers, so the right one has a brake too.
+            brake: pad.is_down(Button::Letter('k')) || pad.is_down(Button::Down),
             handbrake: pad.is_down(Button::Space) || self.tap_ms > 0,
         };
         // This step counts too, so the time goes only after it.
@@ -147,6 +148,7 @@ impl Game for Apex {
     const ABOUT: &'static str = "What Apex keeps: the rally, the gas, the sound, the best scores and the ghosts.";
     const AIM: [&'static str; 2] = ["Reach each checkpoint in time.", "Slide through the bends for points."];
     const CHOICES: usize = 2;
+    const ENDS: &'static [&'static str] = &["Time is up."];
 
     fn load(store: &Store) -> Apex {
         Apex {
@@ -191,7 +193,7 @@ impl Game for Apex {
         const DRIFT: Hint = Hint { key: "Spc", action: "Drift" };
         const PAUSE: Hint = Hint { key: "P", action: "Pause" };
         match self.is_auto {
-            true => &[STEER, DRIFT, Hint { key: "X", action: "Brake" }, PAUSE],
+            true => &[STEER, DRIFT, Hint { key: "K", action: "Brake" }, PAUSE],
             false => &[STEER, DRIFT, Hint { key: "Ent", action: "Gas" }, PAUSE],
         }
     }
@@ -200,7 +202,7 @@ impl Game for Apex {
         &[
             ("Z/C", "Steer. So do A and D."),
             ("Spc", "Handbrake. Tap it to slide."),
-            ("X", "Brake. S too."),
+            ("K", "Brake. X and S too."),
             ("Ent", "Gas, if it is by hand. F too."),
         ]
     }
@@ -235,8 +237,12 @@ impl Game for Apex {
         }
     }
 
+    fn let_go(&mut self) {
+        self.tap_ms = 0;
+    }
+
     fn end(&self) -> Option<&'static str> {
-        self.rules.is_over.then_some("Time is up.")
+        self.rules.is_over.then_some(Self::ENDS[0])
     }
 
     fn score(&self) -> u32 {
@@ -284,7 +290,7 @@ qubix::render_app!(App);
 mod tests {
     use super::*;
     use arcade::testing;
-    use qubix::{key, Key};
+    use qubix::{key, Key, Render};
 
     #[test]
     fn it_stands_what_every_game_has_to_stand() {
@@ -344,6 +350,29 @@ mod tests {
         game.start(1, &store);
         assert!(!game.input(&mut pad).handbrake);
         assert_eq!(game.input(&mut pad), Input { gas: true, ..Input::default() });
+    }
+
+    #[test]
+    fn a_pause_forgets_the_tap_of_the_handbrake() {
+        let mut shell = testing::shell::<Apex>();
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        while shell.game.tap_ms == 0 {
+            testing::tap(&mut shell, Key::named(key::SPACE));
+            shell.tick(20);
+        }
+        shell.focused(false);
+        assert_eq!(shell.game.tap_ms, 0);
+    }
+
+    #[test]
+    fn each_thumb_can_brake_while_the_left_one_steers() {
+        let mut game = Apex::load(&Store::at(None, ""));
+        for brake in ['k', 'x', 's'] {
+            let mut pad = Pad::default();
+            pad.handle(&Key::typed('z'));
+            pad.handle(&Key::typed(brake));
+            assert_eq!(game.input(&mut pad), Input { steer: -1.0, gas: true, brake: true, handbrake: false });
+        }
     }
 
     #[test]

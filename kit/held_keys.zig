@@ -6,9 +6,13 @@
 //! something can't act again in it. The old screen gets their releases at once, if it is still
 //! there, to end what they started. A fresh press always goes through, so a release that never
 //! came can't swallow the next press.
+//!
+//! A key can come up with the name of another layer, such as F as Up, when Fn went down after it. Its
+//! release then gets the name of its press, so that nothing stays down.
 
 const std = @import("std");
 const events = @import("event.zig");
+const keyboard = @import("keyboard.zig");
 const limits = @import("limits.zig");
 
 const Key = events.Key;
@@ -52,6 +56,13 @@ pub const HeldKeys = struct {
 
     fn find(self: *HeldKeys, key: Key) ?*?Held {
         for (&self.held) |*slot| if (slot.*) |held| if (sameKey(held.press.key, key)) return slot;
+        return null;
+    }
+
+    /// The key that comes up: one with this name, or else one that has it on another layer.
+    fn findReleased(self: *HeldKeys, key: Key) ?*?Held {
+        if (self.find(key)) |slot| return slot;
+        for (&self.held) |*slot| if (slot.*) |held| if (keyboard.isSamePlace(held.press.key, key)) return slot;
         return null;
     }
 
@@ -106,9 +117,14 @@ pub const HeldKeys = struct {
                 return if (slot.*.?.handed_over) null else event;
             },
             .release => {
-                const slot = self.find(event.key) orelse return null;
+                const slot = self.findReleased(event.key) orelse return null;
                 defer slot.* = null;
-                return if (slot.*.?.handed_over) null else event;
+                const held = slot.*.?;
+                if (held.handed_over) return null;
+                if (sameKey(held.press.key, event.key)) return event;
+                var release = held.press;
+                release.down = false;
+                return release;
             },
         }
     }
@@ -222,6 +238,23 @@ test "a letter that went down with Shift comes up without it" {
     _ = held.filter(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
     try std.testing.expect(held.filter(pressed(.space, .repeat)) != null);
     try std.testing.expectEqual(1, held.handOver().all().len);
+}
+
+test "a key that comes up on another layer comes up as it went down" {
+    var held: HeldKeys = .{};
+    _ = held.filter(typed('f', .press));
+    const release = held.filter(pressed(.up, .release)).?;
+    try std.testing.expect(!release.down and release.key.character == 'f');
+    try std.testing.expect(!held.isDown(.{ .character = 'f' }));
+    // Of two keys, such as F and an arrow of a PC keyboard, the one with the name itself comes up.
+    _ = held.filter(typed('f', .press));
+    _ = held.filter(pressed(.up, .press));
+    try std.testing.expect(held.filter(pressed(.up, .release)).?.is(.up));
+    try std.testing.expect(held.isDown(.{ .character = 'f' }));
+    // A key that was handed over is dropped under each of its names, and so is one that never went down.
+    _ = held.handOver();
+    try std.testing.expectEqual(null, held.filter(pressed(.up, .release)));
+    try std.testing.expectEqual(null, held.filter(pressed(.up, .release)));
 }
 
 test "forgetting drops every key, and more keys than fit keep the newest" {

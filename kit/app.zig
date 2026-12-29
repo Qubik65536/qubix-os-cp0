@@ -2338,6 +2338,13 @@ test "a key held while the app leaves the front is not its own when it comes bac
     try std.testing.expectEqualStrings("a+a+a-", heard);
 }
 
+test "a key that comes up on another layer reaches the app as the key that went down" {
+    var listener: Listener = .{};
+    // Fn goes down while F, L and A are held, and comes up while Z is.
+    const heard = try listen("key down f\nkey up up\nkey down l\nkey up pgup\nkey down a\nkey up sym+;\nkey down left\nkey up z\nkey up x\n", &listener);
+    try std.testing.expectEqualStrings("f+f-l+l-a+a-l+l-", heard);
+}
+
 test "on the device a tapped Esc or Tab reaches an app that the system opened once" {
     if (!@import("linux.zig").has_control) return error.SkipZigTest;
     const io = std.testing.io;

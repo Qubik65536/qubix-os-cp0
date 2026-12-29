@@ -75,13 +75,22 @@ fn first_row(rules: &Rules) -> usize {
     rules.chosen().saturating_sub(ROWS - 2).min(rules.queue.len().saturating_sub(ROWS))
 }
 
+/// The row that is chosen: filled as the theme says, with a frame that stands out from it.
+fn draw_chosen(picture: &mut Picture, area: Rect, theme: &Theme) {
+    picture.fill(area.x, area.y, area.w, area.h, theme.selected_tile);
+    frame(picture, area, if theme.selected_fill { theme.name } else { theme.main });
+}
+
 fn draw_queue(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     picture.fill(QUEUE.x, ROWS_Y - 2, QUEUE.w, 1, theme.main);
     let first = first_row(rules);
     for (index, task) in rules.queue.iter().enumerate().skip(first).take(ROWS) {
         let y = ROWS_Y + (index - first) as i32 * ROW;
         if index == rules.chosen() {
-            picture.fill(QUEUE.x, y, QUEUE.w - 5, ROW, theme.main);
+            // The frame begins in the gap above the row, so that it doesn't touch the letters.
+            draw_chosen(picture, Rect::new(QUEUE.x, y - 1, QUEUE.w - 5, ROW + 1), theme);
+            // A dark edge keeps the bar apart from the row, whatever colour the row has.
+            picture.fill(QUEUE.x + 59, y + 1, 46, 7, theme.background);
         }
         draw_burst(picture, task, Rect::new(QUEUE.x + 60, y + 2, 44, 5), theme);
         // How long it waits already. The line is full when it starves.
@@ -99,6 +108,14 @@ fn draw_queue(picture: &mut Picture, rules: &Rules, theme: &Theme) {
         let x = QUEUE.x + QUEUE.w - 3;
         picture.fill(x, ROWS_Y, 3, height, theme.wallpaper);
         picture.fill(x, ROWS_Y + height * first as i32 / count, 3, height * ROWS as i32 / count, theme.icon);
+    }
+}
+
+/// The place of a task that isn't done. One that runs has a hole, so nobody needs the colour.
+fn draw_slot(picture: &mut Picture, (x, y): (i32, i32), is_running: bool, theme: &Theme) {
+    picture.fill(x, y, 9, 9, if is_running { theme.icon } else { theme.main });
+    if is_running {
+        picture.fill(x + 3, y + 3, 3, 3, theme.background);
     }
 }
 
@@ -124,8 +141,7 @@ fn draw_table(picture: &mut Picture, rules: &Rules, theme: &Theme) {
                 picture.set(x + 8 - step, y + step, theme.highlight);
             }
         } else {
-            let is_running = slot < rules.zombies.len() + running;
-            picture.fill(x, y, 9, 9, if is_running { theme.icon } else { theme.main });
+            draw_slot(picture, (x, y), slot < rules.zombies.len() + running, theme);
         }
     }
 }
@@ -216,7 +232,11 @@ fn write_queue(canvas: &mut Canvas, rules: &Rules, theme: &Theme, text: &mut Str
     for (index, task) in rules.queue.iter().enumerate().skip(first).take(ROWS) {
         let y = ROWS_Y + (index - first) as i32 * ROW;
         let is_chosen = index == rules.chosen();
-        let color = if is_chosen { theme.text_on_main } else { theme.text };
+        let color = match (is_chosen, theme.selected_fill) {
+            (true, true) => theme.text_on_main,
+            (true, false) => theme.name,
+            (false, _) => theme.text,
+        };
         canvas.text(QUEUE.x + 2, y, task.class.name(), color);
         canvas.text(QUEUE.x + 30, y, put(text, format_args!("{}", task.pid)), color);
         if let Some(deadline) = task.deadline {
@@ -280,7 +300,7 @@ pub fn draw_sample(picture: &mut Picture, area: Rect, theme: &Theme) {
 
 #[cfg(test)]
 mod tests {
-    use super::{fill_as, first_row, ROWS};
+    use super::{draw_chosen, draw_slot, fill_as, first_row, ROWS};
     use crate::rules::Rules;
     use crate::task::{Class, Task};
     use arcade::testing::themes;
@@ -297,6 +317,29 @@ mod tests {
                 (0..144).map(|at| picture.get(at % 12, at / 12) == first).collect::<Vec<bool>>()
             });
             assert!(patterns[0] != patterns[1] && patterns[1] != patterns[2] && patterns[0] != patterns[2]);
+        }
+    }
+
+    #[test]
+    fn a_task_that_runs_has_another_shape_in_the_table() {
+        for theme in &themes() {
+            let holes = [true, false].map(|is_running| {
+                let mut picture = Picture::new();
+                draw_slot(&mut picture, (0, 0), is_running, theme);
+                (0..81).filter(|at| picture.get(at % 9, at / 9) == Some(theme.background)).count()
+            });
+            assert_eq!(holes, [9, 0]);
+        }
+    }
+
+    #[test]
+    fn the_chosen_row_stands_out_from_the_bars_on_it() {
+        for theme in &themes() {
+            let mut picture = Picture::new();
+            draw_chosen(&mut picture, Rect::new(0, 0, 20, 12), theme);
+            let (edge, middle) = (picture.get(0, 0), picture.get(9, 5));
+            assert!(edge != middle && middle == Some(theme.selected_tile));
+            assert!([theme.icon, theme.name, theme.highlight].iter().all(|bar| Some(*bar) != middle));
         }
     }
 

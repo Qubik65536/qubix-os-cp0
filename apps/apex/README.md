@@ -27,6 +27,8 @@ turns the car faster. So a short tap starts a slide, steering holds it, and a st
 | Wet | Dashes | 145 | 106 |
 | Gravel | Dots | 125 | 96 |
 
+**The sign** looks at the road from 20 pixels ahead of the car on. It shows the first bend of at least 13°, up to where the road turns back. Two arrows are 32° or more, and three are 54° or more.
+
 **The walls** forgive. Only the middle of the car counts, up to 5 pixels to each side. A wall takes the speed towards it and turns the car back along the road. In each step the car is put back onto the road, so it can't get through at any speed.
 
 **A drift** gives points for its angle and its speed. All drifts with less than 1.2 s between them are one chain. Each 160 points raise its multiplier, up to x5. The points count when the chain ends. A hard hit takes them.

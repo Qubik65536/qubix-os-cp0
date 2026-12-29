@@ -10,6 +10,12 @@ const KEPT: usize = 128;
 /// How far a stage goes, and how far it is between two checkpoints.
 pub const STAGE: f32 = 2400.0;
 pub const CHECKPOINT: f32 = 800.0;
+/// Where the sign begins to look ahead of the car, so that a bend that is nearly over gives way to the next one, and at how
+/// many samples it looks.
+const SIGN_FROM: f32 = 20.0;
+const SIGN_STEPS: usize = 55;
+/// A bend that turns less than this, in radians, needs no sign.
+const LEAST_BEND: f32 = 0.22;
 /// The road turns away from straight up by at most so much, in radians.
 const STEEPEST: f32 = 0.82;
 
@@ -153,18 +159,37 @@ impl Track {
         }
     }
 
-    /// The next bend, for a sign: which way it goes, and how sharp it is from 1 to 3. 0 when it goes straight on.
+    /// The next bend, for a sign: which way it goes, and how sharp it is from 1 to 3. 0 when it goes straight on. It is the
+    /// nearest one, up to where the road turns back, also when a sharper one follows.
     pub fn next_bend(&self, y: f32) -> i32 {
-        let now = self.at(y + 60.0).angle;
-        let change = (3..10).map(|step| self.at(y + 60.0 + step as f32 * 20.0).angle - now);
-        let most = change.max_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.0);
-        let sharp = match most.abs() {
-            change if change < 0.22 => 0,
-            change if change < 0.55 => 1,
-            change if change < 0.95 => 2,
+        let first = self.at(y + SIGN_FROM).angle;
+        // The angles between which the road has gone so far. The bend begins at one of them, and ends at the other one.
+        let (mut lowest, mut highest) = (first, first);
+        let mut side = 0;
+        for step in 1..=SIGN_STEPS {
+            let angle = self.at(y + SIGN_FROM + step as f32 * SPACING).angle;
+            let (right, left) = (angle - lowest, highest - angle);
+            // A bend to the right ends when the road turns to the left, and the other way around.
+            if (side > 0 && left >= LEAST_BEND) || (side < 0 && right >= LEAST_BEND) {
+                break;
+            }
+            if side == 0 {
+                side = (right >= LEAST_BEND) as i32 - (left >= LEAST_BEND) as i32;
+            }
+            // Only the end of a bend moves on, and not its beginning.
+            if side <= 0 {
+                lowest = lowest.min(angle);
+            }
+            if side >= 0 {
+                highest = highest.max(angle);
+            }
+        }
+        let sharp = match highest - lowest {
+            turn if turn < 0.55 => 1,
+            turn if turn < 0.95 => 2,
             _ => 3,
         };
-        sharp * most.signum() as i32
+        sharp * side
     }
 }
 
@@ -212,20 +237,39 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_shows_the_side_of_the_bend() {
-        let mut track = Track::new(5);
-        let mut signs = 0;
-        for step in 0..3000 {
-            let y = step as f32 * SPACING;
-            track.reach(y);
-            let sign = track.next_bend(y);
-            if sign.abs() >= 2 {
-                let now = track.at(y + 60.0).angle;
-                let mut ahead = (3..10).map(|step| track.at(y + 60.0 + step as f32 * 20.0).angle - now);
-                assert!(ahead.any(|change| change * sign.signum() as f32 >= 0.5));
-                signs += 1;
+    fn a_sign_shows_the_side_of_the_nearest_bend_and_how_sharp_it_is() {
+        for seed in 1..10 {
+            let mut track = Track::new(seed);
+            let mut counts = [0; 4];
+            for step in 0..6000 {
+                let y = step as f32 * SPACING;
+                track.reach(y);
+                let sign = track.next_bend(y);
+                let angles: Vec<f32> =
+                    (0..=SIGN_STEPS).map(|step| track.at(y + SIGN_FROM + step as f32 * SPACING).angle).collect();
+                // The first place that is turned far enough from any before it says the side.
+                let angles = &angles;
+                let turns = |to: usize| (0..to).map(move |from| angles[to] - angles[from]);
+                let mut enough = (1..angles.len()).flat_map(turns).filter(|turn| turn.abs() >= LEAST_BEND);
+                let side = enough.next().map_or(0, |turn| turn.signum() as i32);
+                assert_eq!(sign.signum(), side, "{seed} {y}");
+                // No bend on that side is sharper than the sharpest one in sight.
+                let most = (1..angles.len()).flat_map(turns).map(|turn| turn * side as f32).fold(0.0, f32::max);
+                assert!(sign.abs() < 2 || most >= [0.55, 0.95][sign.unsigned_abs() as usize - 2], "{seed} {y}");
+                counts[sign.unsigned_abs() as usize] += 1;
             }
+            assert!(counts.iter().all(|count| *count > 100), "{counts:?}");
         }
-        assert!(signs > 100);
+    }
+
+    #[test]
+    fn a_sharper_bend_behind_the_next_one_does_not_take_its_sign() {
+        // In Rally 6 a left bend of half a radian comes first here, and then a right one of more than one.
+        let mut track = Track::new(6);
+        let start = 6.0 * STAGE;
+        track.reach(start + 160.0);
+        for y in (76..=124).step_by(4) {
+            assert_eq!(track.next_bend(start + y as f32), -1, "{y}");
+        }
     }
 }

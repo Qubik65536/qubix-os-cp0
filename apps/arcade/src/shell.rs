@@ -4,7 +4,7 @@
 
 use std::fmt::{self, Write};
 
-use qubix::{key, text_width, Action, Canvas, Context, Hint, Key, Rect, Render, Theme};
+use qubix::{key, Action, Canvas, Context, Hint, Key, Rect, Render, Theme};
 
 use crate::held::Direction;
 use crate::pad::Pad;
@@ -46,6 +46,10 @@ const CARD_ROW: i32 = 18;
 /// The same for every key, so that the texts line up.
 const BADGE_WIDTH: i32 = 38;
 const RESULT_WIDTH: i32 = 204;
+/// The room beside the texts of that card.
+const RESULT_PADDING: i32 = 12;
+/// The widest sentence that fits on it.
+pub(crate) const END_WIDTH: i32 = RESULT_WIDTH - 2 * RESULT_PADDING;
 
 const ARROW: Sprite = Sprite::new(&["#....", "##...", "###..", "####.", "#####", "####.", "###..", "##...", "#...."]);
 
@@ -54,6 +58,9 @@ const MENU_HINTS: [Hint; 3] = [
     Hint { key: "FXZC", action: "Choose" },
     Hint { key: "Fn+H", action: "Keys" },
 ];
+/// Where a message is in the bar of the hints: at the height of their texts.
+const NOTICE_TOP: i32 = BODY.y + BODY.h + 4;
+
 const PAUSE_HINTS: [Hint; 3] =
     [Hint { key: "P", action: "Go On" }, Hint { key: "R", action: "Restart" }, Hint { key: "Esc", action: "Menu" }];
 const OVER_HINTS: [Hint; 3] =
@@ -77,6 +84,8 @@ pub trait Game {
     const AIM: [&'static str; 2];
     /// How many rows of the menu are its own. The sound comes after them.
     const CHOICES: usize;
+    /// Every way in which it can end, for the card of the end.
+    const ENDS: &'static [&'static str];
 
     /// The game with the choices of its file.
     fn load(store: &Store) -> Self;
@@ -93,7 +102,10 @@ pub trait Game {
     fn start(&mut self, seed: u64, store: &Store);
     /// One step of `STEP_MS`.
     fn step(&mut self, pad: &mut Pad, sound: &Sound);
-    /// Why the game is over, as a sentence.
+    /// Forgets what keys have asked for and hasn't happened yet. It comes with a pause, the keys, the end and a change of the
+    /// app, when the pad forgets its keys too.
+    fn let_go(&mut self) {}
+    /// Why the game is over, as a sentence. It is one of `ENDS`.
     fn end(&self) -> Option<&'static str>;
     fn score(&self) -> u32;
     fn write_title(&self, text: &mut String);
@@ -208,14 +220,20 @@ impl<G: Game> Shell<G> {
         self.go_on();
     }
 
-    fn go_on(&mut self) {
+    /// No key that was pressed before does anything after this.
+    fn let_go(&mut self) {
         self.pad.clear();
+        self.game.let_go();
+    }
+
+    fn go_on(&mut self) {
+        self.let_go();
         (self.owed, self.ready, self.since_end) = (0, READY_MS, 0);
         self.page = Page::Play;
     }
 
     fn pause(&mut self) {
-        self.pad.clear();
+        self.let_go();
         self.keep();
         self.page = Page::Paused;
     }
@@ -313,7 +331,7 @@ impl<G: Game> Shell<G> {
         self.game.step(&mut self.pad, &self.sound);
         self.pad.settle();
         if self.game.end().is_some() {
-            self.pad.clear();
+            self.let_go();
             self.keep();
             self.since_end = 0;
             self.page = Page::Over;
@@ -409,7 +427,7 @@ impl<G: Game> Shell<G> {
     fn write_card(&mut self, canvas: &mut Canvas, theme: &Theme, area: Rect) {
         let middle = area.x + area.w / 2;
         text_in_middle(canvas, middle, area.y + 7, self.game.end().unwrap_or("Paused"), theme.name);
-        canvas.fill(Rect::new(area.x + 12, area.y + 22, area.w - 24, 1), theme.wallpaper);
+        canvas.fill(Rect::new(area.x + RESULT_PADDING, area.y + 22, END_WIDTH, 1), theme.wallpaper);
         self.text.clear();
         self.game.write_result(&mut self.text);
         text_in_middle(canvas, middle, area.y + 28, &self.text, theme.text);
@@ -433,6 +451,25 @@ impl<G: Game> Shell<G> {
         }
     }
 
+    /// The message in the bar below, or an empty text.
+    fn notice(&self) -> &'static str {
+        match (self.notice_ms > 0, self.is_running() && self.ready > 0) {
+            (true, _) => self.notice,
+            (false, true) => "Ready",
+            (false, false) => "",
+        }
+    }
+
+    fn hints(&self) -> &'static [Hint<'static>] {
+        match self.page {
+            Page::Paused => &PAUSE_HINTS,
+            // Enter comes only when it does something.
+            Page::Over if self.since_end < CALM_MS => &OVER_HINTS[1..],
+            Page::Over => &OVER_HINTS,
+            _ => self.game.hints(),
+        }
+    }
+
     fn draw_game(&mut self, canvas: &mut Canvas, theme: &Theme) {
         self.picture.clear(theme.background);
         self.game.draw(&mut self.picture, theme);
@@ -447,27 +484,17 @@ impl<G: Game> Shell<G> {
             self.picture.show(canvas);
             self.write_card(canvas, theme, area);
         }
-        let notice = match (self.notice_ms > 0, self.is_running() && self.ready > 0) {
-            (true, _) => self.notice,
-            (false, true) => "Ready",
-            (false, false) => "",
-        };
-        if !notice.is_empty() {
-            let width = text_width(notice) + 20;
-            let area = Rect::new((WIDTH - width) / 2, BODY.y + BODY.h - 23, width, 19);
-            canvas.fill(area, theme.tile);
-            canvas.stroke(area, 1, theme.main);
-            canvas.text(area.x + 10, area.y + 5, notice, theme.name);
-        }
         self.text.clear();
         self.game.write_title(&mut self.text);
         canvas.title_bar(&self.text);
-        let hints = match self.page {
-            Page::Paused => &PAUSE_HINTS,
-            Page::Over => &OVER_HINTS,
-            _ => self.game.hints(),
-        };
-        canvas.hint_bar(hints, 0, 0);
+        // A message takes the place of the hints for a moment, so that it never covers the game.
+        let notice = self.notice();
+        if notice.is_empty() {
+            canvas.hint_bar(self.hints(), 0, 0);
+        } else {
+            canvas.hint_bar(&[], 0, 0);
+            text_in_middle(canvas, WIDTH / 2, NOTICE_TOP, notice, theme.name);
+        }
     }
 }
 
@@ -528,7 +555,7 @@ impl<G: Game> Render for Shell<G> {
         if !on && self.page == Page::Play {
             self.pause();
         }
-        self.pad.clear();
+        self.let_go();
     }
 }
 
@@ -544,6 +571,8 @@ mod tests {
         steps: u32,
         is_over: bool,
         is_left_down: bool,
+        /// Set by a key, and forgotten with the keys.
+        is_asked: bool,
         level: i32,
     }
 
@@ -553,6 +582,7 @@ mod tests {
         const ABOUT: &'static str = "What Counter keeps.";
         const AIM: [&'static str; 2] = ["Wait.", "Wait longer."];
         const CHOICES: usize = 1;
+        const ENDS: &'static [&'static str] = &["You ended it."];
 
         fn load(store: &Store) -> Counter {
             Counter { level: store.number("level") as i32, ..Counter::default() }
@@ -581,7 +611,11 @@ mod tests {
             self.is_left_down = pad.is_down(Button::Left);
             while let Some(button) = pad.take() {
                 self.is_over |= button == Button::Enter;
+                self.is_asked = true;
             }
+        }
+        fn let_go(&mut self) {
+            self.is_asked = false;
         }
         fn end(&self) -> Option<&'static str> {
             self.is_over.then_some("You ended it.")
@@ -627,14 +661,17 @@ mod tests {
             let mut shell = started();
             shell.handle_key(&left);
             run(&mut shell, 40);
-            assert!(shell.game.is_left_down);
+            assert!(shell.game.is_left_down && shell.game.is_asked);
             shell.handle_key(&stop);
             assert!(shell.page == Page::Paused && shell.pad.is_clear() && shell.tick_interval().is_none());
+            assert!(!shell.game.is_asked);
         }
         let mut shell = started();
         shell.handle_key(&left);
+        run(&mut shell, 40);
+        assert!(shell.game.is_asked);
         shell.focused(false);
-        assert!(shell.page == Page::Paused && shell.pad.is_clear());
+        assert!(shell.page == Page::Paused && shell.pad.is_clear() && !shell.game.is_asked);
         shell.focused(true);
         assert_eq!(shell.page, Page::Paused);
         testing::tap(&mut shell, Key::named(key::SPACE));
@@ -643,7 +680,32 @@ mod tests {
         shell.handle_key(&left);
         shell.handle_key(&Key::named(key::ENTER));
         run(&mut shell, 40);
-        assert!(shell.page == Page::Over && shell.pad.is_clear());
+        assert!(shell.page == Page::Over && shell.pad.is_clear() && !shell.game.is_asked);
+    }
+
+    #[test]
+    fn a_message_takes_the_place_of_the_hints_and_goes() {
+        let mut shell = testing::shell::<Counter>();
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        assert_eq!(shell.notice(), "Ready");
+        run(&mut shell, READY_MS);
+        assert_eq!(shell.notice(), "");
+        testing::tap(&mut shell, Key::typed('m'));
+        assert_eq!(shell.notice(), "Sound Off");
+        run(&mut shell, NOTICE_MS);
+        assert_eq!(shell.notice(), "");
+        assert_eq!(shell.hints().len(), 1);
+    }
+
+    #[test]
+    fn the_hint_for_another_game_comes_when_enter_works() {
+        let has_enter = |shell: &Shell<Counter>| shell.hints().iter().any(|hint| hint.key == "Ent");
+        let mut shell = started();
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        run(&mut shell, 40);
+        assert!(shell.page == Page::Over && !has_enter(&shell));
+        run(&mut shell, CALM_MS);
+        assert!(has_enter(&shell));
     }
 
     #[test]

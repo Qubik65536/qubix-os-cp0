@@ -29,7 +29,7 @@ No key can skip that, so vehicles of two phases never meet.
 | Tow | It takes away the car that broke down nearest to the crossing. | 9 s until the next one. |
 | Siren | It gives the way to the ambulance that has stood longest, or to the nearer one of two that have stood equally long, and holds the light until it is through. | 14 s until the next one. |
 
-Tow and Siren aren't used up when there is nothing for them to do.
+Tow and Siren aren't used up when there is nothing for them to do. Each of the three has a frame when it can be used. Rush and Siren are filled while they go on.
 
 **Points** are 10 for a car, 15 for a truck, 25 for a bus and 60 for an ambulance. Vehicles that follow each other within 2.5 s are a chain. Each eight of them raise the multiplier, up to x5.
 

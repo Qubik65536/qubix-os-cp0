@@ -27,7 +27,8 @@ This crate has what the games in Rust share. It is no app: Firework, Snake, Tank
 **One workspace.** `Cargo.toml` here names all nine. So Cargo compiles the shared code once, and everything it builds is in the folder `target` here.
 
 **The pages.** Starwave, Brickfall, Apex, Gridlock and Overclock implement `Game` and are run by `Shell`. So the same keys start, pause, restart and leave each of them. The shell calls `Game::step` each 16 ms of time that has passed, and draws each 33 ms.
-After a long gap it goes on without making up for the time. At each pause, each end and each change of the app it forgets all keys that were down. The older games have pages of their own, with the same keys.
+After a long gap it goes on without making up for the time. At each pause, each end and each change of the app it forgets all keys that were down, and `Game::let_go` forgets what they asked for and hasn't happened yet. A message such as `Ready` takes the place of the key hints for a moment, so it covers nothing of the game.
+`Game::ENDS` has every sentence for the end of a game, and the shared test checks that each fits the card. The older games have pages of their own, with the same keys.
 
 **Sound.** The [kit](../../docs/glossary.md#making-apps) gives sound only to apps in Zig, so this crate starts a player itself: `pacat` or else `aplay` on Linux, and `play` on macOS.
 What the player has can't be changed any more, so it gets the sound in pieces of 10 ms and is never more than about 20 ms ahead. A new sound is in the next piece. When six sounds play already, it takes the place of the one that is nearest to its end.

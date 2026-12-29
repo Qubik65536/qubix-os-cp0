@@ -160,9 +160,10 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | The left thumb has F X Z C or W A S D, and the right thumb has Space, Enter, K and L. | Both thumbs stay where they are. No game needs Fn, Shift or two keys of one thumb at once. |
 | Space is always the main action, P pauses, R starts over, and Esc goes back one page. | Whoever knows one game knows the others. |
 | R works only in a pause and after the end. | In a game it lies beside F, and a slip would end the game. |
-| After the end, Space does nothing, and Enter and R wait for a moment. | A thumb that still fires must not skip the score. |
-| A key that was held counts no more after a pause, the list of keys or a change of the app. | Otherwise the car would go on steering by itself. |
-| After a pause the game counts down for a moment. | You need the time to find the keys again. |
+| After the end, Space does nothing, and Enter and R wait for a moment. The hint for Enter comes when it works. | A thumb that still fires must not skip the score, and a hint must not promise what a key doesn't do. |
+| A key that was held counts no more after a pause, the list of keys or a change of the app. | Otherwise the car would go on steering by itself. What a key asked for and hasn't happened yet is forgotten too, such as a drop that waits for the next piece. |
+| After a pause the game waits for a moment, and says `Ready`. | You need the time to find the keys again. |
+| `Ready`, `Sound On` and `Not Saved` take the place of the key hints for a moment. | Nothing covers the game, where something may need you just then. |
 | A tap between two steps still counts. | The rules run every 16 ms, and a quick tap can be shorter. |
 | The rules know nothing of keys, pictures and sounds. They have a fixed step and their own random numbers. | The tests play whole games in a moment, and the same keys give the same game. |
 | Everything on the field has a fixed number of places. | A long game takes no more memory than a short one. |
@@ -179,6 +180,7 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | --- | --- |
 | Holding Space fires on and on, and Auto fires without a key. | Pressing a key hundreds of times hurts the thumb. |
 | Enter fires and slows the ship at once. | Aiming then needs one key of the right thumb, not a second one of the left. |
+| K slows the ship without firing, and so do X and S. | X and S lie under the thumb that steers, so it can't hold them meanwhile. |
 | Only the middle of your ship can be hit, and your shots reach a bit further than they look. | Whatever looks like a near miss is one. |
 | A ship that dives has an arrow over it. | You see the danger without the colour. |
 
@@ -200,12 +202,14 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 
 [Source](../../../apps/apex). You drive a rally up an endless road and slide through its bends. [Its README](../../../apps/apex/README.md) explains the tires, the clock and the ghost.
 
-![In Apex an orange car slides on a wet road, and a sign with two arrows announces a bend to the left.](../../pictures/apex.png)
+![In Apex an orange car slides on gravel, and a sign with two arrows announces a bend to the right.](../../pictures/apex.png)
 
 | Choice | Why |
 | --- | --- |
 | The view never turns, and the road bends by at most 47° to a side. | Left on the keyboard is always left on the screen. With a car that drives down, it would be the other way around. |
 | The car accelerates by itself, unless you choose By Hand. | Then the right thumb has only the handbrake, and a slide is one tap. |
+| K brakes, and so do X and S. | X and S lie under the thumb that steers, and you brake in a bend. |
+| The sign shows the nearest bend, not the sharpest one in sight. | You steer for the nearest one first. |
 | A tap of the handbrake counts for at least 130 ms. | A short tap would otherwise do nothing that you can feel. |
 | The walls take speed, and don't end the race. | The clock is the enemy. One mistake shouldn't cost the whole run. |
 | A rally is the same road each time. | You can learn it, and the ghost has the same way. |
@@ -214,13 +218,14 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 
 [Source](../../../apps/gridlock). You have the traffic lights of a crossing. [Its README](../../../apps/gridlock/README.md) explains the lights, the vehicles and the strikes.
 
-![In Gridlock east and west have green, an ambulance drives out to the left, and a car has broken down in the queue from the south.](../../pictures/gridlock.png)
+![In Gridlock east and west have green, a car with a mark has broken down, an ambulance waits in the south, and Tow and Siren have a frame.](../../pictures/gridlock.png)
 
 | Choice | Why |
 | --- | --- |
 | North is up. F, the upper key, is north and south, and C, a key at the side, is east and west. | The key lies where the road is. X and Z, the keys across from them, have the turns to the left of the same road. |
 | Space goes to the other direction, straight on. | Most changes are this one, so one thumb can play the first shifts. |
 | No key skips amber and red. | The lights are safe, so vehicles never hit each other, and the queues are the game. |
+| Rush, Tow and Siren have a frame when they can be used. Rush and Siren are filled while they go on. | The boxes of the lights on the same screen say it in the same way, and nobody needs the colour. |
 | Tow and Siren aren't used up when they have nothing to do. | A slip costs nothing. |
 | Each lane has a bar at the edge, and a strike comes only after 5 s. The time starts anew when the lane had room. | You see it coming, and can still do something. |
 | A vehicle decides once, when the light turns amber, whether it stops. | It keeps to it, so you can tell who still drives through. |
@@ -229,7 +234,7 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 
 [Source](../../../apps/overclock). You are the scheduler of a computer with two cores. [Its README](../../../apps/overclock/README.md) explains the tasks, the policies and the heat.
 
-![Overclock has core C0 with a task, core C1 with a hung task, five tasks in the queue, and a timeline of both cores.](../../pictures/overclock.png)
+![Overclock has an idle core C0, core C1 with a hung task, five tasks in the queue, a table with two zombies, and a timeline of both cores.](../../pictures/overclock.png)
 
 | Choice | Why |
 | --- | --- |
@@ -239,7 +244,8 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | Enter reaps a hung task first, and then the oldest zombie. | One key is enough, and a hung core is the more urgent one. |
 | A core with a hung task takes no other one. | Otherwise sending a task there would do the work of a reap. |
 | The clock changes only how fast tasks work. A slice and a switch take the same time at 0.5x and 2x. | A second of the timer is a second, as on a real computer, and the numbers in the guide always hold. |
-| Each kind of task has its own pattern, also in the timeline. | It is readable without the colours. |
+| Each kind of task has its own pattern, also in the timeline. In the table a task that runs has a hole. | It is readable without the colours. |
+| The chosen task has a frame, and a dark edge around its bar. | The bar stays readable on the row, whatever colours the theme has. |
 
 ### Christmas Tree
 

@@ -26,6 +26,9 @@ const RUSH_DRAIN: f32 = 20.0;
 const RUSH_SPEED: f32 = 1.6;
 /// A vehicle that broke down goes on by itself after this time.
 const STALL_TIME: f32 = 18.0;
+/// Why a game is over.
+pub const QUEUE_TOO_LONG: &str = "A queue got too long.";
+pub const AMBULANCE_LATE: &str = "An ambulance was late.";
 /// The flow is counted in parts of a minute.
 const FLOW_PARTS: usize = 12;
 const FLOW_PART: f32 = 60.0 / FLOW_PARTS as f32;
@@ -103,7 +106,8 @@ pub enum Event {
     Light,
     Passed,
     Ambulance,
-    Rescued,
+    /// An ambulance is through, for so many points.
+    Rescued(u32),
     Chain(u32),
     Spill,
     Late,
@@ -404,9 +408,10 @@ impl Rules {
             self.passed += 1;
             self.flow[self.flow_part] += 1;
             self.charge = (self.charge + 2.5).min(100.0);
-            self.score = self.score.saturating_add(vehicle.kind.points() * self.multiplier());
+            let points = vehicle.kind.points() * self.multiplier();
+            self.score = self.score.saturating_add(points);
             let is_ambulance = vehicle.kind == Kind::Ambulance;
-            self.events.push(if is_ambulance { Event::Rescued } else { Event::Passed });
+            self.events.push(if is_ambulance { Event::Rescued(points) } else { Event::Passed });
             if self.multiplier() > before {
                 self.events.push(Event::Chain(self.multiplier()));
             }
@@ -435,14 +440,14 @@ impl Rules {
                 self.spill[index] = 0.0;
                 // The police send the last ones another way, so that there is a chance to go on.
                 self.vehicles.retain(|vehicle| vehicle.way != way || vehicle.along > APPROACH * 0.45);
-                self.strike(Event::Spill, "A queue got too long.");
+                self.strike(Event::Spill, QUEUE_TOO_LONG);
             }
         }
         for index in 0..self.vehicles.len() {
             let vehicle = &mut self.vehicles[index];
             if vehicle.kind == Kind::Ambulance && !vehicle.is_late && vehicle.waited >= AMBULANCE_PATIENCE {
                 vehicle.is_late = true;
-                self.strike(Event::Late, "An ambulance came too late.");
+                self.strike(Event::Late, AMBULANCE_LATE);
             }
         }
     }
@@ -487,6 +492,19 @@ impl Rules {
         self.vehicles.remove(index);
         self.tow_wait = TOW_COOLDOWN;
         self.events.push(Event::Tow);
+    }
+
+    /// Whether a key has something to do now: Rush, Tow or Siren.
+    pub fn can_rush(&self) -> bool {
+        !self.is_rush && self.charge >= RUSH_LEAST
+    }
+
+    pub fn can_tow(&self) -> bool {
+        self.tow_wait <= 0.0 && self.vehicles.iter().any(|vehicle| vehicle.stalled > 0.0)
+    }
+
+    pub fn can_call_siren(&self) -> bool {
+        self.siren_wait <= 0.0 && self.vehicles.iter().any(Vehicle::is_calling)
     }
 
     /// Everybody drives faster as long as there is charge. The key ends it too.
@@ -682,7 +700,7 @@ pub mod tests {
             assert_eq!(rules.strikes, strikes);
             assert!(rules.fill(EAST) < 0.7, "some are gone");
         }
-        assert_eq!(rules.end, Some("A queue got too long."));
+        assert_eq!(rules.end, Some(QUEUE_TOO_LONG));
         let time = rules.time;
         rules.step();
         assert_eq!(rules.time, time);
@@ -732,7 +750,7 @@ pub mod tests {
             was_all_red |= Phase::ALL.iter().all(|phase| rules.signal.light(*phase) == Light::Red);
             assert!(rules.siren_wait > 0.0, "it takes too long");
         }
-        assert!(was_all_red && rules.events.contains(&Event::Rescued) && rules.strikes == 0);
+        assert!(was_all_red && rules.events.contains(&Event::Rescued(60)) && rules.strikes == 0);
         rules.vehicles.push(Vehicle { way: EAST, kind: Kind::Ambulance, along: STOP, ..Vehicle::default() });
         rules.call_siren();
         assert_eq!(rules.siren, None);

@@ -93,6 +93,7 @@ impl Game for Brickfall {
     const ABOUT: &'static str = "What Brickfall keeps: the first level, the sound and the best scores.";
     const AIM: [&'static str; 2] = ["Fill whole lines, and they go.", "Four at once are worth the most."];
     const CHOICES: usize = 1;
+    const ENDS: &'static [&'static str] = &["The well is full."];
 
     fn load(store: &Store) -> Brickfall {
         let start = STARTS.iter().position(|(_, level, _)| *level == store.number("level")).unwrap_or(0);
@@ -157,8 +158,12 @@ impl Game for Brickfall {
         }
     }
 
+    fn let_go(&mut self) {
+        self.rules.let_go();
+    }
+
     fn end(&self) -> Option<&'static str> {
-        self.rules.is_over.then_some("The well is full.")
+        self.rules.is_over.then_some(Self::ENDS[0])
     }
 
     fn score(&self) -> u32 {

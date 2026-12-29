@@ -14,7 +14,7 @@ use std::fmt::Write;
 use arcade::{Button, Choice, Game, Note, Pad, Picture, Shell, Sound, Store, Wave, STEP_MS};
 use qubix::{Canvas, Hint, Rect, Theme};
 
-use rules::{Event, Gift, Input, Rules};
+use rules::{Event, Gift, Input, Rules, HAVE_LANDED, NO_SHIP};
 
 /// How long a message such as Wave 2 stays.
 const MESSAGE_MS: u32 = 1300;
@@ -85,8 +85,9 @@ impl Starwave {
     }
 
     fn input(&self, pad: &Pad) -> Input {
-        // Enter lies right above Space: the thumb rolls up for a shot with care, and down again to run.
-        let slow = pad.is_down(Button::Enter) || pad.is_down(Button::Down);
+        // Enter lies right above Space: the thumb rolls up for a shot with care, and down again to run. K is slow without a
+        // shot, as the left thumb can't hold X while it steers.
+        let slow = [Button::Enter, Button::Letter('k'), Button::Down].into_iter().any(|button| pad.is_down(button));
         Input {
             steer: pad.axis(Button::Left, Button::Right),
             fire: self.is_auto || pad.is_down(Button::Space) || pad.is_down(Button::Enter),
@@ -101,6 +102,7 @@ impl Game for Starwave {
     const ABOUT: &'static str = "What Starwave keeps: how it fires, the sound and the best scores.";
     const AIM: [&'static str; 2] = ["Stop the waves before they land.", "Divers give three times the points."];
     const CHOICES: usize = 1;
+    const ENDS: &'static [&'static str] = &[HAVE_LANDED, NO_SHIP];
 
     fn load(store: &Store) -> Starwave {
         let is_auto = store.switch("auto-fire", false);
@@ -142,7 +144,7 @@ impl Game for Starwave {
             ("Z/C", "Steer. So do A and D."),
             ("Spc", "Hold to fire."),
             ("Ent", "Hold to fire and steer slowly."),
-            ("X", "Hold to steer slowly. S too."),
+            ("K", "Steer slowly. X and S too."),
         ]
     }
 
@@ -218,7 +220,10 @@ mod tests {
         let (space, enter) = (Key::named(key::SPACE), Key::named(key::ENTER));
         assert_eq!(input(false, &[space, Key::typed('z')]), Input { steer: -1, fire: true, slow: false });
         assert_eq!(input(false, &[enter, Key::typed('d')]), Input { steer: 1, fire: true, slow: true });
-        assert_eq!(input(false, &[Key::typed('x')]), Input { steer: 0, fire: false, slow: true });
+        for slow in ['k', 'x', 's'] {
+            let keys = [Key::typed('z'), Key::typed(slow)];
+            assert_eq!(input(false, &keys), Input { steer: -1, fire: false, slow: true });
+        }
         assert_eq!(input(true, &[]), Input { steer: 0, fire: true, slow: false });
     }
 

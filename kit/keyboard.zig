@@ -55,6 +55,36 @@ const sym_codes = [_]struct { u16, u8 }{
     .{ 90, ',' }, .{ 91, '.' },  .{ 92, '/' }, .{ 93, '?' },
 };
 
+/// The keys of the device that have more than one name, in the order of the rows, and what Sym and Fn make of
+/// each. A space means that Sym has nothing there. The emulator has the same layers in emulator/src/keyboard.rs.
+const layer_keys = "1234567890" ++ "qwertyuiop" ++ "asdfghjkl" ++ "zxcvbnm";
+const layer_symbols = "!@#$%^&*()" ++ "~`_-+=[]{}" ++ ";:' \"<>\\|" ++ "   ,./?";
+const layer_names = [layer_keys.len]?events.NamedKey{
+    .f1,   .f2,       .f3,     .f4,     .f5,  .f6,   .f7,         .f8,       .f9,   .f10,
+    .play, .previous, .next,   null,    null, null,  .darker,     .brighter, .f11,  .f12,
+    .mute, .quieter,  .louder, .up,     null, .help, .screenshot, .home,     .pgup, .left,
+    .down, .right,    null,    .insert, .end, .pgdn,
+};
+
+/// The key of the device that gives this name on one of its layers, as an index of the lists above.
+fn layerIndex(key: Key) ?usize {
+    switch (key) {
+        .character => |typed| {
+            if (typed == ' ') return null;
+            return std.mem.indexOfScalar(u8, layer_keys, std.ascii.toLower(typed)) orelse std.mem.indexOfScalar(u8, layer_symbols, typed);
+        },
+        // Fn makes Delete of Backspace, the one key with a layer that has no character of its own.
+        .named => |named| return if (named == .backspace or named == .delete) layer_keys.len else for (layer_names, 0..) |name, index| {
+            if (name == named) break index;
+        } else null,
+    }
+}
+
+/// Whether two names are layers of one key of the device, such as F, and Up of Fn+F.
+pub fn isSamePlace(a: Key, b: Key) bool {
+    return (layerIndex(a) orelse return false) == (layerIndex(b) orelse return false);
+}
+
 /// The number row, and what Shift types with it, as on a PC keyboard. The driver has nothing for Shift with
 /// a number.
 const digits = "1234567890";
@@ -292,6 +322,26 @@ test "the layers of the device" {
     try std.testing.expect(decoder.decode(103, 1).?.is(.up)); // Fn with F
     try std.testing.expectEqual('!', decoder.decode(26, 1).?.key.character); // Sym with 1
     try std.testing.expect(decoder.decode(389, 1) == null); // Fn itself
+}
+
+test "the layers of a key are one place, and other keys are not" {
+    const same = [_][2]Key{
+        .{ .{ .character = 'f' }, .{ .named = .up } },     .{ .{ .character = 'Z' }, .{ .named = .left } },
+        .{ .{ .character = 'x' }, .{ .named = .down } },   .{ .{ .character = 'c' }, .{ .named = .right } },
+        .{ .{ .character = 'l' }, .{ .named = .pgup } },   .{ .{ .character = 'k' }, .{ .character = '\\' } },
+        .{ .{ .character = ';' }, .{ .named = .mute } },   .{ .{ .character = '1' }, .{ .character = '!' } },
+        .{ .{ .character = 'm' }, .{ .character = '?' } }, .{ .{ .character = 'g' }, .{ .character = '"' } },
+        .{ .{ .character = 'm' }, .{ .named = .pgdn } },   .{ .{ .character = 'j' }, .{ .named = .screenshot } },
+        .{ .{ .character = 'b' }, .{ .named = .insert } }, .{ .{ .named = .backspace }, .{ .named = .delete } },
+    };
+    for (same) |pair| try std.testing.expect(isSamePlace(pair[0], pair[1]) and isSamePlace(pair[1], pair[0]));
+    try std.testing.expect(!isSamePlace(.{ .character = 'f' }, .{ .named = .down }));
+    // Space and Enter have one name on every layer, which needs no table.
+    for ([_]events.NamedKey{ .space, .enter, .esc, .tab }) |named| {
+        for (layer_keys) |own| try std.testing.expect(!isSamePlace(.{ .named = named }, .{ .character = own }));
+    }
+    // Every character of the Sym layer has a key.
+    for (sym_codes) |entry| try std.testing.expect(layerIndex(.{ .character = entry[1] }) != null);
 }
 
 test "every printable character can be typed in both layouts" {
