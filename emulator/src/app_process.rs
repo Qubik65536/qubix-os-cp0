@@ -507,8 +507,6 @@ pub fn without_own_files(command: &mut Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // Only the tests with a shell script as the app need it.
-    #[cfg(unix)]
     use crate::test_files;
 
     const TIMEOUT: Duration = Duration::from_secs(5);
@@ -537,8 +535,26 @@ mod tests {
         })
     }
 
+    /// The system, with every page of Home. A build without the apps in Rust, as on Windows, has no page of arcade games, and the
+    /// snapshots have its dot. There a copy of the system lies beside empty files with the names of such a game and of Catalogue, which
+    /// has the last page, as Home only looks whether they are there.
+    fn system_with_every_page() -> PathBuf {
+        let built = find_system().expect("build the system first: run `zig build` in the folder above");
+        let program = |name: &str| format!("qubix-{name}{}", std::env::consts::EXE_SUFFIX);
+        if built.with_file_name(program("starwave")).is_file() {
+            return built;
+        }
+        let folder = test_files::folder("programs");
+        let copy = folder.join(built.file_name().expect("the name of the system"));
+        std::fs::copy(&built, &copy).expect("a copy of the system");
+        for name in ["starwave", "catalogue"] {
+            std::fs::write(folder.join(program(name)), "").expect("a stand-in for an app");
+        }
+        copy
+    }
+
     fn spawn_system() -> AppProcess {
-        let path = find_system().expect("build the system first: run `zig build` in the folder above");
+        let path = system_with_every_page();
         // The lock screen's snapshots name the network that the sample scan is connected to.
         let mut command = Command::new(&path);
         command.env("QUBIX_WIFI_SCAN", "../apps/network/sample/iw-scan.txt");
@@ -590,7 +606,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_kit_works_with_the_stock_interface() {
-        let path = find_system().expect("build the system first: run `zig build` in the folder above");
+        let path = system_with_every_page();
         // Outside the emulator the system greets a new device first, unless its state says the
         // greeting and the tour's offer were seen.
         let setup = test_files::root().join("setup.conf");
