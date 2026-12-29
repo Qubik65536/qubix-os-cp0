@@ -637,7 +637,8 @@ let pages_of ~languages = function
   | "settings" -> [ (design_pages, "settings") ]
   | "catalogue" -> [ ("docs/2-making-apps", "demo-catalogue") ]
   | ("ssh" | "tailscale" | "network") as app -> [ (user_pages, app); (design_pages, "network-ssh-and-tailscale") ]
-  | "trace" | "bank-shot" | "key-lab" | "christmas-tree" | "firework" | "snake" | "road-fighter" | "tank-battle" ->
+  | "trace" | "bank-shot" | "key-lab" | "christmas-tree" | "firework" | "snake" | "road-fighter" | "tank-battle"
+  | "starwave" | "brickfall" | "apex" | "gridlock" | "overclock" ->
       [ (user_pages, "games"); (design_pages, "games") ]
   | app ->
       let page = if List.mem app languages then "programming-languages" else app in

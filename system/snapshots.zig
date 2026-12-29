@@ -248,9 +248,10 @@ const take_tour = accept_tour ++ "key down enter\n";
 const tour_lessons = "key down enter\n" ++ "key down shift+a\n" ++ typed("b") ++ "key down shift+a\nkey down shift+b\nkey down shift+c\nkey down enter\n" ++
     typed("a") ++ "key down shift+h\n" ++ drafted("i ") ++ "key down shift+q\n" ++ drafted("ubix") ++ "key down sym+!\nkey down enter\n" ++
     "key down c\nkey down space\nkey down enter\nkey down f\nkey down down\nkey down enter\n";
-/// From page one to the page of games, to the second installed app after it, and to the last page.
+/// From page one to the page of games, to the one of fast games after it, to the second installed app after that, and to the last page.
 const game_page = repeated(second_page, 5);
-const installed_page = repeated(second_page, 6) ++ "key down right\n";
+const arcade_page = repeated(second_page, 6);
+const installed_page = repeated(second_page, 7) ++ "key down right\n";
 const last_page = "key down l\n";
 /// The menu of the selected tile, with an entry further down chosen.
 const menu_hide = tab ++ "key down x\nkey down x\nkey down enter\n";
@@ -427,6 +428,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "on-charger", .events = "clock 14:07\nbattery 97\nplugged on\nwifi 3\n", .in_documents = false },
     .{ .name = "battery-unknown", .events = "clock 14:07\nbattery unknown\nwifi 3\n", .in_documents = false },
     .{ .name = "home-games", .events = device ++ game_page },
+    .{ .name = "home-arcade", .events = device ++ arcade_page },
     .{ .name = "home-last", .events = device ++ last_page, .apps = .installed },
     // The page before the first one is the last one.
     .{ .name = "home-seasonal", .events = device ++ last_page, .season = "2026-12-24" },

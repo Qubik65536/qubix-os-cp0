@@ -7,7 +7,7 @@ const seasons = @import("season.zig");
 
 /// The kinds of the apps that come with the system. Each has a page of its own on Home, in this
 /// order. The page of the last kind also comes after those of the installed apps, and takes no other app.
-pub const Kind = enum { system, hardware, media, tools, code, games, last };
+pub const Kind = enum { system, hardware, media, tools, code, games, arcade, last };
 
 /// Starts the id of an official app. No other app may have a name that starts like this.
 pub const official_prefix = "official:";
@@ -181,11 +181,17 @@ pub const optional = [_]App{
     // It ends a game for two when it leaves the front. Paused at once, the program that has the radio for it couldn't turn the radio off.
     .{ .kind = .games, .name = "tank-battle", .bitmap = iconOf(@embedFile("tank-battle-icon")), .background = true },
     .{ .kind = .games, .name = "road-fighter", .bitmap = iconOf(@embedFile("road-fighter-icon")) },
+    // The page of games is full, so the fast ones for high scores have the next one.
+    .{ .kind = .arcade, .name = "starwave", .bitmap = iconOf(@embedFile("starwave-icon")) },
+    .{ .kind = .arcade, .name = "brickfall", .bitmap = iconOf(@embedFile("brickfall-icon")) },
+    .{ .kind = .arcade, .name = "apex", .bitmap = iconOf(@embedFile("apex-icon")) },
+    .{ .kind = .arcade, .name = "gridlock", .bitmap = iconOf(@embedFile("gridlock-icon")) },
+    .{ .kind = .arcade, .name = "overclock", .bitmap = iconOf(@embedFile("overclock-icon")) },
     .{ .kind = .last, .name = "catalogue", .bitmap = iconOf(@embedFile("catalogue-icon")) },
     .{ .kind = .last, .season = seasons.christmas, .name = "christmas-tree", .bitmap = iconOf(@embedFile("christmas-tree-icon")) },
     .{ .kind = .last, .season = seasons.new_year, .name = "firework", .bitmap = iconOf(@embedFile("firework-icon")) },
 };
-const optional_count = 6;
+const optional_count = 11;
 
 /// The names of the two programs of the system that aren't apps.
 const helpers = [_][]const u8{ "system", "pinyin" };
@@ -198,7 +204,8 @@ pub fn isTaken(name: []const u8) bool {
 }
 
 fn iconOf(comptime text: []const u8) kit.IconBitmap {
-    @setEvalBranchQuota(20_000);
+    // The limit counts all icons of the list together.
+    @setEvalBranchQuota(100_000);
     return kit.IconBitmap.parse(text) catch unreachable;
 }
 

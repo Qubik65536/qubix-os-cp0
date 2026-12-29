@@ -5,10 +5,10 @@ const std = @import("std");
 
 /// The apps of Qubix OS, also those that a build can leave out, and its two other programs.
 const names = [_][]const u8{
-    "settings",  "files",          "terminal", "network",  "ssh",    "tailscale", "keyboard",  "gps",        "messages",   "listener",    "nfc",
-    "infrared",  "music",          "camera",   "recorder", "scope",  "tracker",   "store",     "calculator", "satellites", "aircraft",    "radio",
-    "editor",    "python",         "ocaml",    "rust",     "go",     "trace",     "bank-shot", "key-lab",    "snake",      "tank-battle", "road-fighter",
-    "catalogue", "christmas-tree", "firework", "system",   "pinyin",
+    "settings", "files",     "terminal", "network",  "ssh",       "tailscale", "keyboard",       "gps",        "messages",   "listener",    "nfc",
+    "infrared", "music",     "camera",   "recorder", "scope",     "tracker",   "store",          "calculator", "satellites", "aircraft",    "radio",
+    "editor",   "python",    "ocaml",    "rust",     "go",        "trace",     "bank-shot",      "key-lab",    "snake",      "tank-battle", "road-fighter",
+    "starwave", "brickfall", "apex",     "gridlock", "overclock", "catalogue", "christmas-tree", "firework",   "system",     "pinyin",
 };
 
 /// Home shows this many installed apps.

@@ -55,7 +55,7 @@ jobs:
           folder=qubix-emulator-${{ matrix.name }}
           mkdir "$folder"
           # The build leaves an app out when it can't build it. Only on Windows that is meant to be.
-          for app in christmas-tree firework snake road-fighter tank-battle; do
+          for app in christmas-tree firework snake road-fighter tank-battle apex brickfall gridlock overclock starwave; do
             [ "${{ matrix.name }}" = windows ] || test -f "zig-out/bin/qubix-$app"
           done
           cp zig-out/bin/qubix-* emulator/target/release/qubix-emulator* "$folder"/
@@ -90,7 +90,7 @@ jobs:
       - name: Build the package
         run: |
           ./qubix package
-          for app in christmas-tree firework snake road-fighter tank-battle; do test -f "zig-out/package/bin/qubix-$app"; done
+          for app in christmas-tree firework snake road-fighter tank-battle apex brickfall gridlock overclock starwave; do test -f "zig-out/package/bin/qubix-$app"; done
       - uses: actions/upload-artifact@v7
         with:
           name: qubix-os-device

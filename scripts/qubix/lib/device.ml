@@ -93,7 +93,7 @@ place() {
 # The names that Qubix OS uses itself, as in system/apps.zig, also of programs that a build leaves out. Home shows no installed app with one.
 taken=" settings files terminal network ssh tailscale keyboard gps messages listener nfc infrared music camera recorder \
 scope tracker store calculator satellites aircraft radio editor python ocaml rust go trace bank-shot key-lab \
-snake tank-battle road-fighter catalogue christmas-tree firework system pinyin "
+snake tank-battle road-fighter starwave brickfall apex gridlock overclock catalogue christmas-tree firework system pinyin "
 # Whether Home has a place for the app $1, as in installed.ml: it shows 96. A complete version of the app has one already.
 has_room() {
   if [ "$(place "$1")" = app ]; then return 0; fi

@@ -99,7 +99,7 @@ jobs:
       - name: Test the apps in Rust
         if: matrix.name != 'windows'
         run: |
-          for app in christmas-tree arcade firework snake road-fighter tank-battle; do
+          for app in christmas-tree arcade firework snake road-fighter tank-battle apex brickfall gridlock overclock starwave; do
             (cd "apps/$app" && zig build test --summary all)
           done
           cd apps/arcade

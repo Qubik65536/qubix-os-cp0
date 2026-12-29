@@ -138,7 +138,7 @@ fn appFolder(b: *std.Build, name: []const u8) []const u8 {
 }
 
 /// The apps in Rust. Home leaves out those that a build doesn't have.
-const rust_apps = [_][]const u8{ "christmas-tree", "firework", "snake", "road-fighter", "tank-battle" };
+const rust_apps = [_][]const u8{ "christmas-tree", "firework", "snake", "road-fighter", "tank-battle", "apex", "brickfall", "gridlock", "overclock", "starwave" };
 
 /// Home shows the apps that not every build has with the icons of their folders.
 fn addOptionalIcons(b: *std.Build, module: *std.Build.Module) void {

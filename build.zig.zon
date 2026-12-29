@@ -10,6 +10,11 @@
         .snake = .{ .path = "apps/snake" },
         .road_fighter = .{ .path = "apps/road-fighter" },
         .tank_battle = .{ .path = "apps/tank-battle" },
+        .apex = .{ .path = "apps/apex" },
+        .brickfall = .{ .path = "apps/brickfall" },
+        .gridlock = .{ .path = "apps/gridlock" },
+        .overclock = .{ .path = "apps/overclock" },
+        .starwave = .{ .path = "apps/starwave" },
     },
     .paths = .{ "VERSION", "build.zig", "build.zig.zon", "kit", "system", "apps", "catalogue", "templates/zig", "LICENSE" },
 }
