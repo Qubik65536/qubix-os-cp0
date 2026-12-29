@@ -132,6 +132,23 @@ pub const KeyEvent = struct {
         if (!self.down) return .release;
         return if (self.repeat) .repeat else .press;
     }
+
+    /// The key as a line of the protocol. The longest has all modifiers and "screenshot".
+    pub fn print(self: KeyEvent, buffer: *[64]u8) []const u8 {
+        var writer: std.Io.Writer = .fixed(buffer);
+        writer.print("key {s} ", .{switch (self.phase()) {
+            .press => "down",
+            .repeat => "repeat",
+            .release => "up",
+        }}) catch unreachable;
+        const modifiers = [_]struct { bool, []const u8 }{ .{ self.ctrl, "ctrl+" }, .{ self.alt, "alt+" }, .{ self.shift, "shift+" }, .{ self.sym, "sym+" }, .{ self.function, "fn+" } };
+        for (modifiers) |modifier| if (modifier[0]) writer.writeAll(modifier[1]) catch unreachable;
+        switch (self.key) {
+            .named => |named| writer.print("{t}\n", .{named}) catch unreachable,
+            .character => |character| writer.print("{c}\n", .{character}) catch unreachable,
+        }
+        return writer.buffered();
+    }
 };
 
 /// The modifier keys that are down.
@@ -388,6 +405,12 @@ test "key events are parsed" {
     try std.testing.expectEqual(Key{ .character = '+' }, plus.key);
     const ctrl_plus = (try Event.parse("key down ctrl++")).key;
     try std.testing.expect(ctrl_plus.ctrl and ctrl_plus.key.character == '+');
+}
+
+test "a key is read as it was written" {
+    var buffer: [64]u8 = undefined;
+    for ([_][]const u8{ "key down a\n", "key up shift+A\n", "key repeat louder\n", "key up sym+;\n", "key down ctrl++\n", "key repeat ctrl+alt+shift+sym+fn+screenshot\n" }) |line|
+        try std.testing.expectEqualStrings(line, (try Event.parse(line)).key.print(&buffer));
 }
 
 test "what the system says about a low battery is read as it was written" {

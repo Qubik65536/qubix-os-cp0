@@ -83,6 +83,7 @@ const stays = @import("front.zig");
 const screenshot = @import("screenshot.zig");
 const Host = @import("host.zig").Host;
 const Key = events.Key;
+const PressNames = @import("held_keys.zig").PressNames;
 const sameKey = @import("held_keys.zig").sameKey;
 
 /// How many programs stay open. Opening one more ends the one used longest ago.
@@ -1110,6 +1111,9 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
     grabKeyboard(host, false);
     if (slot.foreign) return frontForeign(io, host, environment, slot, controls);
     var held: ?Hold = null;
+    // The keys that are down already, such as an arrow that moved in the app switcher. The program doesn't get their release: it would
+    // take that of Up for the one of F.
+    var older: PressNames = if (host.* == .emulator) host.emulator.names else .{};
     // When the program was last told of the hold, for its notice.
     var told_at: ?i64 = null;
     var esc_down_at: ?i64 = null;
@@ -1161,13 +1165,18 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
                 } orelse continue;
                 var whole: [most_at_once]u8 = undefined;
                 const text = std.fmt.bufPrint(&whole, "{s}\n", .{line}) catch continue;
-                const event = Event.parse(line) catch {
+                const event = emulator.read(line) catch {
                     pass(io, slot, text);
                     continue;
                 };
                 if (wakesScreen(host, controls, event, system_now)) continue;
                 const kept = keeps_open and event == .key and (isSwitchKey(event.key) or holdKey(event.key) != null or (isEndKey(event.key) and !slot.takes_volume));
-                if (!kept and !isSystemsKey(slot, event)) passLines(io, slot, text, event);
+                const is_release = event == .key and event.key.phase() == .release;
+                // A key that goes down anew is the program's, also when its last release never came.
+                const is_older = event == .key and event.key.phase() != .repeat and older.take(event.key.key) and is_release;
+                // Only a release can have another name than its line.
+                var named: [64]u8 = undefined;
+                if (!kept and !is_older and !isSystemsKey(slot, event)) passLines(io, slot, if (is_release) event.key.print(&named) else text, event);
                 break :event event;
             },
             .linux => |*linux| event: {
@@ -1854,6 +1863,29 @@ test "when the host goes, the program in front may still draw, and one behind it
         const text = try bench.directory.dir.readFile(io, try std.fmt.bufPrint(&file, "{s}.heard", .{name}), &heard);
         try std.testing.expect(std.mem.endsWith(u8, text, last));
     }
+}
+
+test "a program in front hears its keys come up, also under the name of a system key, and no key of another program" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    var program = try bench.script("keys.sh", "echo up > up; while read -r line; do case $line in key*) echo \"$line\" >> heard;; esac; done\n", &arguments);
+    program.foreign = false;
+    const slot = try bench.begin(program, "up");
+    // Fn goes down while A and Ctrl+D are held, and comes up while the volume key is.
+    try bench.send("key down a\nkey up mute\nkey down ctrl+d\nkey up louder\nkey down quieter\nkey up s\nkey down up\nkey down fn+tab\n");
+    try std.testing.expectEqual(Leave.switcher, (try bench.inFront(slot)).leave);
+    // Up is still down when the program comes back, and Left went down in between. Neither ends F or Z.
+    proceed(Bench.io, &bench.host, &bench.environment, slot);
+    _ = try bench.host.emulator.read("key down left");
+    try bench.send("key down f\nkey down z\nkey up up\nkey up left\nkey repeat f\nkey up f\nkey up left\nkey down fn+tab\n");
+    try std.testing.expectEqual(Leave.switcher, (try bench.inFront(slot)).leave);
+    // It ends when it has read all.
+    endAll(Bench.io);
+    try bench.expectText("heard", "key down a\nkey up a\nkey down ctrl+d\nkey up ctrl+d\nkey down up\n" ++
+        "key down f\nkey down z\nkey repeat f\nkey up f\nkey up z\n");
 }
 
 test "a program that takes the volume keys gets Alt+F4 too" {

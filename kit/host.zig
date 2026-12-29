@@ -5,6 +5,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const events = @import("event.zig");
+const PressNames = @import("held_keys.zig").PressNames;
 const Input = @import("input.zig").Input;
 const Linux = @import("linux.zig").Linux;
 
@@ -16,6 +17,8 @@ pub const Emulator = struct {
     input: Input,
     /// This app's environment, which the programs it opens get. Null where they inherit it.
     environment: ?*std.process.Environ.Map = null,
+    /// Every key passes here, whoever gets it. On Linux the decoder of the keyboard does the same by the code of the key.
+    names: PressNames = .{},
 
     fn open(io: std.Io, path: []const u8) !Emulator {
         return .{
@@ -52,9 +55,15 @@ pub const Emulator = struct {
         return std.mem.trimEnd(u8, self.input.unread()[0..length], "\r");
     }
 
+    /// Reads a line as an event. The release of a key has the name of its press. Whoever calls `nextLine` passes each line here.
+    pub fn read(self: *Emulator, line: []const u8) !Event {
+        const event = try Event.parse(line);
+        return if (event == .key) .{ .key = self.names.follow(event.key) } else event;
+    }
+
     fn next(self: *Emulator, io: std.Io, timeout_ms: ?i64) !?Event {
         const line = try self.nextLine(io, timeout_ms) orelse return null;
-        return Event.parse(line) catch |err| {
+        return self.read(line) catch |err| {
             std.log.warn("ignored event \"{s}\": {t}", .{ std.mem.trim(u8, line, "\r"), err });
             return null;
         };

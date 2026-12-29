@@ -105,7 +105,10 @@ The runtime passes on a key's repeats and its release only to the app that got t
 forgets every key.
 
 One key has several names, such as F, and Up with Fn. When Fn or Sym changes while a key is down, its release may come under another name than its
-press. `kit.HeldKeys` then gives the release the name of the press, so an app always hears that the key that it knows came up.
+press. The kit gives the release the name of the press as soon as it arrives, before the system looks for its own keys. So A that comes up as Mute
+still ends A. On Linux it knows the key by its code, and elsewhere by the layers in [keyboard.zig](../../../kit/keyboard.zig).
+
+A key that was down before the app came to the front stays apart. An arrow that was held in the App Switcher doesn't end F in Editor when it comes up.
 
 Inside an app, a change of screen hands the keys that are down over with `kit.HeldKeys`: their repeats and their release are dropped. The
 screen that had them can get their releases at once, to end what they started. A fresh press always goes through, so a release that never came

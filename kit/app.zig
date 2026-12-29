@@ -2345,6 +2345,22 @@ test "a key that comes up on another layer reaches the app as the key that went 
     try std.testing.expectEqualStrings("f+f-l+l-a+a-l+l-", heard);
 }
 
+test "a key that comes up as one of the system's still ends its press, and one of the system's that comes up as a letter reaches no app" {
+    var listener: Listener = .{};
+    const heard = try listen("key down a\nkey up mute\nkey down d\nkey up louder\nkey down j\nkey up screenshot\nkey down quieter\nkey up s\n", &listener);
+    try std.testing.expectEqualStrings("a+a-d+d-j+j-", heard);
+}
+
+test "an arrow held since before the app came to the front ends no letter when it comes up" {
+    // It went down in the app, or behind it.
+    for ([_][]const u8{ "key down up\nfocus off\nfocus on\n", "focus off\nkey down up\nfocus on\n" }, [_][]const u8{ "u+f+f=f-", "f+f=f-" }) |before, wanted| {
+        var listener: Listener = .{};
+        var lines: [128]u8 = undefined;
+        const text = try std.fmt.bufPrint(&lines, "{s}key down f\nkey up up\nkey repeat f\nkey up f\n", .{before});
+        try std.testing.expectEqualStrings(wanted, try listen(text, &listener));
+    }
+}
+
 test "on the device a tapped Esc or Tab reaches an app that the system opened once" {
     if (!@import("linux.zig").has_control) return error.SkipZigTest;
     const io = std.testing.io;

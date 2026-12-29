@@ -7,8 +7,8 @@
 //! there, to end what they started. A fresh press always goes through, so a release that never
 //! came can't swallow the next press.
 //!
-//! A key can come up with the name of another layer, such as F as Up, when Fn went down after it. Its
-//! release then gets the name of its press, so that nothing stays down.
+//! A key can come up with the name of another layer, such as F as Up, when Fn went down after it. `PressNames`
+//! gives such a release the name of its press. That happens where the keys arrive, before anything else looks at them.
 
 const std = @import("std");
 const events = @import("event.zig");
@@ -56,13 +56,6 @@ pub const HeldKeys = struct {
 
     fn find(self: *HeldKeys, key: Key) ?*?Held {
         for (&self.held) |*slot| if (slot.*) |held| if (sameKey(held.press.key, key)) return slot;
-        return null;
-    }
-
-    /// The key that comes up: one with this name, or else one that has it on another layer.
-    fn findReleased(self: *HeldKeys, key: Key) ?*?Held {
-        if (self.find(key)) |slot| return slot;
-        for (&self.held) |*slot| if (slot.*) |held| if (keyboard.isSamePlace(held.press.key, key)) return slot;
         return null;
     }
 
@@ -117,14 +110,9 @@ pub const HeldKeys = struct {
                 return if (slot.*.?.handed_over) null else event;
             },
             .release => {
-                const slot = self.findReleased(event.key) orelse return null;
+                const slot = self.find(event.key) orelse return null;
                 defer slot.* = null;
-                const held = slot.*.?;
-                if (held.handed_over) return null;
-                if (sameKey(held.press.key, event.key)) return event;
-                var release = held.press;
-                release.down = false;
-                return release;
+                return if (slot.*.?.handed_over) null else event;
             },
         }
     }
@@ -154,6 +142,57 @@ pub const HeldKeys = struct {
     /// somewhere else.
     pub fn forget(self: *HeldKeys) void {
         self.held = @splat(null);
+    }
+};
+
+/// Gives each release the name of its press. It has to see every key that arrives, also those that the system takes and those
+/// that another screen or program gets. Only then can it tell F that comes up as Up from an Up that went down earlier, somewhere else.
+pub const PressNames = struct {
+    /// The keys that are down, the oldest first.
+    down: [HeldKeys.capacity]KeyEvent = undefined,
+    count: usize = 0,
+
+    fn remove(self: *PressNames, index: usize) void {
+        std.mem.copyForwards(KeyEvent, self.down[index .. self.count - 1], self.down[index + 1 .. self.count]);
+        self.count -= 1;
+    }
+
+    fn find(self: *const PressNames, key: Key, comptime isMatch: fn (Key, Key) bool) ?usize {
+        var index = self.count;
+        while (index > 0) {
+            index -= 1;
+            if (isMatch(self.down[index].key, key)) return index;
+        }
+        return null;
+    }
+
+    /// Forgets a key, and returns whether it was down.
+    pub fn take(self: *PressNames, key: Key) bool {
+        self.remove(self.find(key, sameKey) orelse return false);
+        return true;
+    }
+
+    /// The event as it goes on. A release that no press belongs to stays as it is.
+    pub fn follow(self: *PressNames, event: KeyEvent) KeyEvent {
+        const own = self.find(event.key, sameKey);
+        switch (event.phase()) {
+            .press => {
+                // With no room, releases went missing.
+                if (own) |index| self.remove(index) else if (self.count == self.down.len) self.remove(0);
+                self.down[self.count] = event;
+                self.count += 1;
+                return event;
+            },
+            .repeat => return event,
+            .release => {
+                const index = own orelse self.find(event.key, keyboard.isSamePlace) orelse return event;
+                defer self.remove(index);
+                if (own != null) return event;
+                var release = self.down[index];
+                release.down = false;
+                return release;
+            },
+        }
     }
 };
 
@@ -241,20 +280,23 @@ test "a letter that went down with Shift comes up without it" {
 }
 
 test "a key that comes up on another layer comes up as it went down" {
-    var held: HeldKeys = .{};
-    _ = held.filter(typed('f', .press));
-    const release = held.filter(pressed(.up, .release)).?;
-    try std.testing.expect(!release.down and release.key.character == 'f');
-    try std.testing.expect(!held.isDown(.{ .character = 'f' }));
+    var names: PressNames = .{};
+    _ = names.follow(typed('f', .press));
+    const release = names.follow(pressed(.up, .release));
+    try std.testing.expectEqual(typed('f', .release), release);
     // Of two keys, such as F and an arrow of a PC keyboard, the one with the name itself comes up.
-    _ = held.filter(typed('f', .press));
-    _ = held.filter(pressed(.up, .press));
-    try std.testing.expect(held.filter(pressed(.up, .release)).?.is(.up));
-    try std.testing.expect(held.isDown(.{ .character = 'f' }));
-    // A key that was handed over is dropped under each of its names, and so is one that never went down.
-    _ = held.handOver();
-    try std.testing.expectEqual(null, held.filter(pressed(.up, .release)));
-    try std.testing.expectEqual(null, held.filter(pressed(.up, .release)));
+    _ = names.follow(pressed(.up, .press));
+    _ = names.follow(typed('f', .press));
+    try std.testing.expect(names.follow(pressed(.up, .release)).is(.up));
+    try std.testing.expectEqual(1, names.count);
+    try std.testing.expectEqual('f', names.follow(pressed(.up, .release)).key.character);
+    // Nothing is down any more, so a release stays as it is.
+    try std.testing.expect(names.follow(pressed(.up, .release)).is(.up));
+    // A press whose release went missing is there once, and the oldest makes room.
+    for ("aabcdefghi") |character| _ = names.follow(typed(character, .press));
+    try std.testing.expectEqual(HeldKeys.capacity, names.count);
+    try std.testing.expect(names.follow(pressed(.mute, .release)).is(.mute));
+    try std.testing.expectEqual('b', names.follow(pressed(.insert, .release)).key.character);
 }
 
 test "forgetting drops every key, and more keys than fit keep the newest" {

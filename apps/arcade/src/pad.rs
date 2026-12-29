@@ -1,5 +1,5 @@
-//! The keys of a game: which are down, and which went down since the last step of the game. It knows the keys by their
-//! place on the keyboard. So F that comes up as the arrow of Fn+F is let go all the same, and no key stays down.
+//! The keys of a game: which are down, and which went down since the last step of the game. Each key counts for itself, so
+//! that Z still steers after a tap of the left arrow. The kit gives a release the name of its press, also when Fn changed meanwhile.
 
 use qubix::{key, Key};
 
@@ -28,6 +28,10 @@ impl Button {
 
 const SPACE: u32 = 26;
 const ENTER: u32 = 27;
+const UP: u32 = 28;
+const RIGHT: u32 = 29;
+const DOWN: u32 = 30;
+const LEFT: u32 = 31;
 
 fn bit(letter: char) -> u32 {
     1 << (letter as u32 - 'a' as u32)
@@ -38,40 +42,26 @@ fn mask(button: Button) -> u32 {
     match button {
         Button::Space => 1 << SPACE,
         Button::Enter => 1 << ENTER,
-        Button::Up => bit('f') | bit('w'),
-        Button::Right => bit('c') | bit('d'),
-        Button::Down => bit('x') | bit('s'),
-        Button::Left => bit('z') | bit('a'),
+        Button::Up => 1 << UP | bit('f') | bit('w'),
+        Button::Right => 1 << RIGHT | bit('c') | bit('d'),
+        Button::Down => 1 << DOWN | bit('x') | bit('s'),
+        Button::Left => 1 << LEFT | bit('z') | bit('a'),
         Button::Letter(letter) if letter.is_ascii_lowercase() => bit(letter),
         Button::Letter(_) => 0,
     }
 }
 
-/// The place of a key, as a bit. The arrows are printed on F, X, Z and C.
-fn place(key: &Key) -> Option<u32> {
+/// The key as a bit. An arrow has one of its own, as a PC keyboard has it beside F, X, Z and C.
+fn bit_of(key: &Key) -> Option<u32> {
     match key.named {
-        key::UP => Some(bit('f')),
-        key::DOWN => Some(bit('x')),
-        key::LEFT => Some(bit('z')),
-        key::RIGHT => Some(bit('c')),
+        key::UP => Some(1 << UP),
+        key::RIGHT => Some(1 << RIGHT),
+        key::DOWN => Some(1 << DOWN),
+        key::LEFT => Some(1 << LEFT),
         key::SPACE => Some(1 << SPACE),
         key::ENTER => Some(1 << ENTER),
         _ => key.character().map(|letter| letter.to_ascii_lowercase()).filter(char::is_ascii_lowercase).map(bit),
     }
-}
-
-/// The key that comes up with the name that Fn or Sym gives it, when one of them went down in the meantime.
-fn place_behind(key: &Key) -> Option<u32> {
-    place(key).or(match (key.named, key.character()) {
-        (key::PGUP, _) | (_, Some('|')) => Some(bit('l')),
-        (key::HOME, _) | (_, Some('\\')) => Some(bit('k')),
-        (key::NEXT, _) | (_, Some('_')) => Some(bit('e')),
-        (key::PREVIOUS, _) | (_, Some('`')) => Some(bit('w')),
-        (key::MUTE, _) | (_, Some(';')) => Some(bit('a')),
-        (key::QUIETER, _) | (_, Some(':')) => Some(bit('s')),
-        (key::LOUDER, _) | (_, Some('\'')) => Some(bit('d')),
-        _ => None,
-    })
 }
 
 #[derive(Clone, Debug, Default)]
@@ -86,15 +76,15 @@ impl Pad {
     /// Takes a key. A press with Ctrl or Alt is none for a game, but letting go always counts.
     pub fn handle(&mut self, key: &Key) {
         if !key.down {
-            self.down &= !place_behind(key).unwrap_or(0);
+            self.down &= !bit_of(key).unwrap_or(0);
             return;
         }
         if key.repeat || key.ctrl || key.alt {
             return;
         }
-        let Some(place) = place(key) else { return };
-        self.down |= place;
-        self.tapped |= place;
+        let Some(bit) = bit_of(key) else { return };
+        self.down |= bit;
+        self.tapped |= bit;
         let button = match (Direction::of(key), key.named) {
             (Some(direction), _) => Button::of(direction),
             (None, key::SPACE) => Button::Space,
@@ -214,15 +204,29 @@ mod tests {
     }
 
     #[test]
-    fn a_key_that_comes_up_on_another_layer_does_not_stay_down() {
-        let mut pad = Pad::default();
-        for (press, release) in [
-            (Key::typed('f'), Key::named(key::UP)),
-            (Key::named(key::LEFT), Key::typed('z')),
-            (Key::typed('l'), Key::named(key::PGUP)),
-            (Key::typed('a'), Key::typed(';')),
-            (Key::named(key::SPACE), Key { ctrl: true, ..Key::named(key::SPACE) }),
-        ] {
+    fn a_held_key_still_steers_after_a_tap_of_another_one() {
+        let (z, a, left) = (Key::typed('z'), Key::typed('a'), Key::named(key::LEFT));
+        for (held, tapped) in
+            [(z, left), (left, z), (a, left), (z, a), (a, Key::typed(';')), (a, Key::named(key::MUTE))]
+        {
+            let mut pad = Pad::default();
+            pad.handle(&held);
+            pad.handle(&tapped);
+            pad.handle(&up(tapped));
+            pad.settle();
+            assert_eq!(pad.axis(Button::Left, Button::Right), -1, "{held:?} {tapped:?}");
+            pad.handle(&up(held));
+            while pad.take().is_some() {}
+            assert!(pad.is_clear(), "{held:?} {tapped:?}");
+        }
+    }
+
+    #[test]
+    fn letting_go_counts_with_ctrl_and_without_shift() {
+        for (press, release) in
+            [(Key::typed('A'), Key::typed('a')), (Key::named(key::SPACE), Key { ctrl: true, ..Key::named(key::SPACE) })]
+        {
+            let mut pad = Pad::default();
             pad.handle(&press);
             pad.handle(&up(release));
             pad.settle();
