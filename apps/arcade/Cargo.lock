@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "apex"
+version = "0.1.0"
+dependencies = [
+ "arcade",
+ "qubix",
+]
+
+[[package]]
 name = "arcade"
 version = "0.1.0"
 dependencies = [
@@ -10,7 +18,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "brickfall"
+version = "0.1.0"
+dependencies = [
+ "arcade",
+ "qubix",
+]
+
+[[package]]
 name = "firework"
+version = "0.1.0"
+dependencies = [
+ "arcade",
+ "qubix",
+]
+
+[[package]]
+name = "gridlock"
+version = "0.1.0"
+dependencies = [
+ "arcade",
+ "qubix",
+]
+
+[[package]]
+name = "overclock"
 version = "0.1.0"
 dependencies = [
  "arcade",
@@ -31,6 +63,14 @@ dependencies = [
 
 [[package]]
 name = "snake"
+version = "0.1.0"
+dependencies = [
+ "arcade",
+ "qubix",
+]
+
+[[package]]
+name = "starwave"
 version = "0.1.0"
 dependencies = [
  "arcade",

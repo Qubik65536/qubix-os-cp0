@@ -1,0 +1,353 @@
+//! Draws the crossing from above, and what the player has to know in the four corners. North is up. The lights are a bar for
+//! red, a broken bar for amber, and an arrow for green, so that nobody needs a colour to read them.
+
+use arcade::ui::{badge, frame, gauge, hatch, turned, BODY};
+use arcade::{mix, put, Picture, Random, Sprite};
+use qubix::{Canvas, Color, Rect, Theme};
+
+use crate::road::{Side, Way, BOX, LANE};
+use crate::rules::{Kind, Rules, Vehicle, RUSH_LEAST, SHIFT, SIREN_COOLDOWN, STRIKES, TOW_COOLDOWN};
+use crate::signal::{Light, Phase};
+
+/// The middle of the crossing on the screen.
+const MIDDLE: (f32, f32) = (159.5, BODY.y as f32 + 66.5);
+/// The sides of the corners.
+const WEST: i32 = 4;
+const WEST_END: i32 = 134;
+const EAST: i32 = 186;
+const EAST_END: i32 = 316;
+const NORTH: i32 = 22;
+const SOUTH: i32 = 109;
+
+const ON: Sprite = Sprite::new(&[
+    "......#......",
+    ".....###.....",
+    "....#####....",
+    "......#......",
+    "......#......",
+    "......#......",
+    "......#......",
+    "....#####....",
+    ".....###.....",
+    "......#......",
+]);
+const LEFT: Sprite = Sprite::new(&[
+    "...#.........",
+    "..##.........",
+    ".######...#..",
+    "..##..#...#..",
+    "...#..#...#..",
+    "...#...#..#..",
+    "...#...#..##.",
+    "...#...######",
+    "..........##.",
+    "..........#..",
+]);
+/// A drop of rain.
+const DROP: Sprite = Sprite::new(&["..#..", "..#..", ".###.", "#####", "#####", ".###."]);
+
+/// The keys of the four phases, with their places in the corner. Up and down are for the road that goes up and down.
+const PHASES: [(&str, Phase, i32, i32); 4] = [
+    ("F", Phase::NsThrough, WEST, NORTH),
+    ("X", Phase::NsLeft, WEST + 38, NORTH),
+    ("C", Phase::EwThrough, WEST, NORTH + 15),
+    ("Z", Phase::EwLeft, WEST + 38, NORTH + 15),
+];
+
+fn screen((x, y): (f32, f32)) -> (i32, i32) {
+    ((MIDDLE.0 + x).round() as i32, (MIDDLE.1 + y).round() as i32)
+}
+
+/// Fills a rectangle that is given on the road from the south, on the road from any side.
+fn fill_on(picture: &mut Picture, side: Side, (x, y): (f32, f32), (w, h): (f32, f32), color: Color) {
+    let (from, to) = (side.turn((x, y)), side.turn((x + w, y + h)));
+    let (left, top) = screen((from.0.min(to.0), from.1.min(to.1)));
+    let (right, bottom) = screen((from.0.max(to.0), from.1.max(to.1)));
+    picture.fill(left, top, right - left, bottom - top, color);
+}
+
+/// How far the road of a side can be seen from the middle.
+fn reach(side: Side) -> f32 {
+    if side.is_ns() {
+        66.0
+    } else {
+        159.0
+    }
+}
+
+fn draw_roads(picture: &mut Picture, theme: &Theme) {
+    let road = mix(theme.tile, theme.background, 70);
+    let (left, top) = screen((-BOX, -BOX));
+    let side = 2 * BOX as i32 + 1;
+    picture.fill(left, BODY.y, side, BODY.h, road);
+    picture.fill(0, top, BODY.w, side, road);
+    for side in Side::ALL {
+        let mut away = BOX;
+        while away < reach(side) {
+            // The kerbs and the line between both directions go through. The one between two lanes is broken.
+            for x in [-BOX - 1.0, BOX] {
+                fill_on(picture, side, (x, away), (1.0, 2.0), theme.main);
+            }
+            fill_on(picture, side, (-LANE / 2.0, away), (1.0, 2.0), theme.disabled);
+            if (away as i32 / 2) % 4 < 2 {
+                fill_on(picture, side, (LANE / 2.0, away), (1.0, 2.0), theme.wallpaper);
+            }
+            away += 2.0;
+        }
+    }
+    let area = Rect::new(left, top, side, side);
+    hatch(picture, area, 6, theme.wallpaper);
+}
+
+fn draw_light(picture: &mut Picture, way: Way, light: Light, theme: &Theme) {
+    let left = if way.is_left { -5.0 } else { 8.0 };
+    match light {
+        Light::Red => fill_on(picture, way.from, (left, BOX), (10.0, 3.0), theme.text),
+        Light::Amber => {
+            for part in 0..3 {
+                fill_on(picture, way.from, (left + 4.0 * part as f32, BOX), (2.0, 3.0), theme.highlight);
+            }
+        }
+        Light::Green => {
+            let middle = left + 5.0;
+            for step in 0..4 {
+                // The head of the arrow, and then what it stands on.
+                let (step, wide) = (step as f32, 1.0 + 2.0 * step as f32);
+                if way.is_left {
+                    let place = (middle - 4.0 + step, BOX - 6.0 - step);
+                    fill_on(picture, way.from, place, (1.0, wide), theme.highlight);
+                } else {
+                    let place = (middle - step - 0.5, BOX - 9.0 + step);
+                    fill_on(picture, way.from, place, (wide, 1.0), theme.highlight);
+                }
+            }
+            if way.is_left {
+                fill_on(picture, way.from, (middle, BOX - 6.0), (4.0, 1.0), theme.highlight);
+                fill_on(picture, way.from, (middle + 3.0, BOX - 6.0), (1.0, 6.0), theme.highlight);
+            } else {
+                fill_on(picture, way.from, (middle - 0.5, BOX - 6.0), (1.0, 6.0), theme.highlight);
+            }
+        }
+    }
+}
+
+/// The look of a vehicle from above. `ahead` is the way from its middle to its front.
+fn draw_vehicle(picture: &mut Picture, vehicle: &Vehicle, is_blinking: bool, theme: &Theme) {
+    let long = vehicle.kind.length();
+    let (front, rear) = (vehicle.way.at(vehicle.along), vehicle.way.at(vehicle.along - long));
+    let angle = (front.0 - rear.0).atan2(rear.1 - front.1);
+    // On whole pixels both sides of a vehicle look the same.
+    let (x, y) = screen(((front.0 + rear.0) / 2.0, (front.1 + rear.1) / 2.0));
+    let middle = (x as f32, y as f32);
+    let paints = [theme.icon, theme.text, theme.main, mix(theme.icon, theme.name, 130)];
+    let body = paints[vehicle.look as usize % paints.len()];
+    let dark = theme.background;
+    turned(picture, middle, (long, 7.0), angle, |ahead, across| {
+        let (from_front, aside) = (long / 2.0 - ahead, across.abs());
+        Some(match vehicle.kind {
+            Kind::Car if (3.0..5.0).contains(&from_front) && aside < 2.6 => dark,
+            Kind::Car if (8.0..9.2).contains(&from_front) && aside < 2.6 => dark,
+            Kind::Car => body,
+            // The cab, a gap, and the load.
+            Kind::Truck if (4.0..5.0).contains(&from_front) => dark,
+            Kind::Truck if from_front < 4.0 => body,
+            Kind::Truck => mix(theme.name, theme.background, 60),
+            // A row of windows on both sides.
+            Kind::Bus if aside > 2.4 && (from_front as i32) % 3 == 1 => dark,
+            Kind::Bus if (5.0..15.0).contains(&from_front) && aside < 1.0 => theme.wallpaper,
+            Kind::Bus => theme.icon,
+            // A cross on the roof, and lights that blink on both sides in turn.
+            Kind::Ambulance if (3.0..5.0).contains(&from_front) && aside > 0.8 && (across > 0.0) == is_blinking => dark,
+            Kind::Ambulance if (7.0..12.0).contains(&from_front) && aside < 0.9 => theme.highlight,
+            Kind::Ambulance if (8.6..10.4).contains(&from_front) && aside < 2.6 => theme.highlight,
+            Kind::Ambulance => theme.name,
+        })
+    });
+    if vehicle.stalled > 0.0 {
+        // A sign with an exclamation mark.
+        picture.fill(x - 4, y - 5, 9, 11, theme.background);
+        frame(picture, Rect::new(x - 4, y - 5, 9, 11), theme.highlight);
+        picture.fill(x, y - 3, 1, 4, theme.name);
+        picture.fill(x, y + 2, 1, 1, theme.name);
+    }
+}
+
+/// How full each lane is, at its outer end. It blinks when no vehicle finds room any more.
+fn draw_queues(picture: &mut Picture, rules: &Rules, is_blinking: bool, theme: &Theme) {
+    for way in Way::ALL {
+        let left = if way.is_left { -5.5 } else { 7.5 };
+        let end = reach(way.from) - 5.0;
+        let fill = rules.fill(way);
+        let is_full = rules.spill[way.index()] > 0.0;
+        fill_on(picture, way.from, (left - 1.0, end - 1.0), (13.0, 7.0), theme.background);
+        fill_on(picture, way.from, (left, end), (11.0, 4.0), theme.wallpaper);
+        let color = if fill > 0.7 { theme.highlight } else { theme.icon };
+        if !is_full || is_blinking {
+            fill_on(picture, way.from, (left, end), ((11.0 * fill).round(), 4.0), color);
+        }
+    }
+}
+
+fn draw_corners(picture: &mut Picture, rules: &Rules, theme: &Theme) {
+    let signal = &rules.signal;
+    for (_, phase, x, y) in PHASES {
+        let area = Rect::new(x + 17, y - 1, 17, 14);
+        let is_green = signal.green() == Some(phase);
+        if is_green {
+            picture.fill(area.x, area.y, area.w, area.h, theme.highlight);
+        } else if signal.wanted() == phase {
+            // It comes next, after amber and red.
+            frame(picture, area, theme.highlight);
+        }
+        let color = if is_green { theme.background } else { theme.icon };
+        let sprite = if phase.is_left() { &LEFT } else { &ON };
+        picture.sprite(sprite, area.x + 2, area.y + 2, !phase.is_ns() as u8, |_| Some(color));
+    }
+    for index in 0..STRIKES as i32 {
+        let area = Rect::new(EAST_END - 42 + index * 15, NORTH, 11, 11);
+        let is_lost = index < rules.strikes as i32;
+        frame(picture, area, if is_lost { theme.highlight } else { theme.main });
+        for step in (2..9).filter(|_| is_lost) {
+            picture.fill(area.x + step, area.y + step, 1, 1, theme.highlight);
+            picture.fill(area.x + 10 - step, area.y + step, 1, 1, theme.highlight);
+        }
+    }
+    gauge(picture, Rect::new(WEST + 66, SOUTH + 2, 64, 8), rules.time / SHIFT, theme.icon, theme);
+    if rules.is_wet() {
+        for drop in 0..3 {
+            picture.sprite(&DROP, WEST + 86 + drop * 9, NORTH + 18, 0, |_| Some(theme.icon));
+        }
+    }
+    // What can be used now has the highlight. What is ready but has nothing to do keeps quiet.
+    let is_there = |is_wanted: fn(&Vehicle) -> bool| rules.vehicles.iter().any(is_wanted);
+    let parts = [
+        (rules.charge / 100.0, rules.is_rush || rules.charge >= RUSH_LEAST),
+        (1.0 - rules.tow_wait / TOW_COOLDOWN, is_there(|vehicle| vehicle.stalled > 0.0)),
+        (1.0 - rules.siren_wait / SIREN_COOLDOWN, is_there(Vehicle::is_calling)),
+    ];
+    for (index, (part, is_useful)) in parts.into_iter().enumerate() {
+        let area = Rect::new(EAST + 80, SOUTH + 2 + 15 * index as i32, 50, 8);
+        let is_ready = index == 0 || part >= 1.0;
+        let color = match (is_ready, is_useful) {
+            (true, true) => theme.highlight,
+            (true, false) => theme.icon,
+            (false, _) => theme.disabled,
+        };
+        gauge(picture, area, part, color, theme);
+    }
+}
+
+pub fn draw(picture: &mut Picture, rules: &Rules, ticks: u32, theme: &Theme) {
+    let is_blinking = (ticks / 14).is_multiple_of(2);
+    draw_roads(picture, theme);
+    for way in Way::ALL {
+        let light = rules.signal.light(Phase::of(way.from.is_ns(), way.is_left));
+        draw_light(picture, way, light, theme);
+    }
+    rules.vehicles.iter().for_each(|vehicle| draw_vehicle(picture, vehicle, is_blinking, theme));
+    if rules.is_wet() {
+        // Rain on the road only, so that the corners stay easy to read.
+        let mut random = Random::new(u64::from(ticks / 5));
+        for _ in 0..16 {
+            let (x, y) = (random.below(320) as i32, 67 + random.below(36) as i32);
+            (0..3).for_each(|step| picture.blend(x - step / 2, y + step, theme.name, 90));
+        }
+    }
+    draw_queues(picture, rules, is_blinking, theme);
+    draw_corners(picture, rules, theme);
+}
+
+pub fn write(canvas: &mut Canvas, rules: &Rules, best: u32, message: Option<&str>, theme: &Theme, text: &mut String) {
+    for (key, _, x, y) in PHASES {
+        badge(canvas, x, y - 1, key, theme);
+    }
+    let after = badge(canvas, WEST, NORTH + 29, "Spc", theme);
+    canvas.text(after, NORTH + 31, "Flip", theme.text);
+    canvas.text(EAST, NORTH, "Safety", theme.text);
+    canvas.text(EAST, NORTH + 15, "Flow", theme.text);
+    canvas.text_right(EAST_END, NORTH + 15, put(text, format_args!("{}/min", rules.flow())), theme.name);
+    canvas.text(EAST, NORTH + 30, "Chain", theme.text);
+    let color = if rules.multiplier() > 1 { theme.highlight } else { theme.name };
+    canvas.text_right(EAST_END, NORTH + 30, put(text, format_args!("x{}", rules.multiplier())), color);
+    canvas.text(WEST, SOUTH, put(text, format_args!("Shift {}", rules.shift.min(99))), theme.text);
+    canvas.text(WEST, SOUTH + 15, "Best", theme.text);
+    canvas.text_right(WEST_END, SOUTH + 15, put(text, format_args!("{}", best.max(rules.score))), theme.name);
+    if let Some(message) = message {
+        canvas.text(WEST, SOUTH + 30, message, theme.highlight);
+    }
+    for (index, (key, name)) in [("K", "Rush"), ("L", "Tow"), ("Ent", "Siren")].into_iter().enumerate() {
+        let y = SOUTH + 15 * index as i32;
+        badge(canvas, EAST, y - 1, key, theme);
+        canvas.text(EAST + 35, y + 1, name, theme.text);
+    }
+}
+
+/// A small crossing, for the menu.
+pub fn draw_sample(picture: &mut Picture, area: Rect, theme: &Theme) {
+    let (x, y) = (area.x + area.w / 2, area.y + area.h / 2);
+    let road = mix(theme.tile, theme.background, 70);
+    picture.fill(x - 12, area.y, 24, area.h, road);
+    picture.fill(area.x, y - 12, area.w, 24, road);
+    hatch(picture, Rect::new(x - 12, y - 12, 24, 24), 5, theme.main);
+    for side in [-1, 1] {
+        for away in 0..8 {
+            let dash = 16 + away * 5;
+            if dash < area.w / 2 - 3 {
+                picture.fill(x + side * dash - 1, y, 3, 1, theme.disabled);
+            }
+            if dash < area.h / 2 - 2 {
+                picture.fill(x, y + side * dash - 1, 1, 3, theme.disabled);
+            }
+        }
+        picture.fill(x + side * 14 - 1, y + if side < 0 { 1 } else { -11 }, 2, 10, theme.text);
+    }
+    let vehicles = [(-24, 6, Kind::Bus), (-44, 6, Kind::Car), (32, -6, Kind::Ambulance)];
+    for (away, down, kind) in vehicles {
+        let color = if kind == Kind::Ambulance { theme.name } else { theme.icon };
+        let long = kind.length() as i32;
+        picture.fill(x + away - long / 2, y + down - 3, long, 7, color);
+        if kind == Kind::Ambulance {
+            picture.fill(x + away - 1, y + down - 2, 2, 5, theme.highlight);
+            picture.fill(x + away - 3, y + down - 1, 6, 2, theme.highlight);
+        }
+    }
+    for step in 0..5 {
+        picture.fill(x + 6 - step, y - 2 + step, 2 * step + 1, 1, theme.highlight);
+    }
+    picture.fill(x + 5, y + 3, 3, 8, theme.highlight);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{draw_light, screen};
+    use crate::road::{Way, BOX};
+    use crate::signal::Light;
+    use arcade::testing::themes;
+    use arcade::ui::BODY;
+    use arcade::Picture;
+
+    #[test]
+    fn the_three_lights_have_shapes_of_their_own() {
+        for theme in &themes() {
+            for way in Way::ALL {
+                let shapes = [Light::Red, Light::Amber, Light::Green].map(|light| {
+                    let mut picture = Picture::new();
+                    let empty = picture.get(0, 0);
+                    draw_light(&mut picture, way, light, theme);
+                    let places = (0..320 * 170).map(|at| picture.get(at % 320, at / 320) != empty);
+                    places.collect::<Vec<bool>>()
+                });
+                assert!(shapes.iter().all(|shape| shape.iter().filter(|is_set| **is_set).count() > 10), "{way:?}");
+                assert!(shapes[0] != shapes[1] && shapes[1] != shapes[2]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_crossing_is_in_the_middle_of_the_picture() {
+        let (left, top) = screen((-BOX, -BOX));
+        let (right, bottom) = screen((BOX, BOX));
+        assert!((left + right) / 2 == 159 && right - left == 39);
+        assert!((top + bottom - 2 * BODY.y - BODY.h).abs() <= 2);
+    }
+}

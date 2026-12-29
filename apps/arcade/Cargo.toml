@@ -1,7 +1,17 @@
 # The parts that the games in Rust share, and the workspace that builds them all into one target folder.
 [workspace]
 resolver = "2"
-members = ["../firework", "../snake", "../road-fighter", "../tank-battle"]
+members = [
+    "../firework",
+    "../snake",
+    "../road-fighter",
+    "../tank-battle",
+    "../apex",
+    "../brickfall",
+    "../gridlock",
+    "../overclock",
+    "../starwave",
+]
 
 [package]
 name = "arcade"

@@ -1,0 +1,11 @@
+.{
+    .name = .apex,
+    .version = "0.1.0",
+    .fingerprint = 0xb07b41c65c1e07a3, // made from the name above, as Zig expects
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .arcade = .{ .path = "../arcade" },
+        .kit = .{ .path = "../../kit" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "app.conf", "icon.txt", "Cargo.toml", "rustfmt.toml", "src" },
+}

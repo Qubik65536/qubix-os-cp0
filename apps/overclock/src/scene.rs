@@ -1,0 +1,318 @@
+//! Draws the machine: a core on each side, the queue between them, the table of processes, and the timeline of both cores.
+//! Each kind of task has its own pattern as well as its own colour.
+
+use arcade::ui::{badge, badge_width, frame, gauge, hatch, text_in_middle, text_over, BODY};
+use arcade::{mix, put, Picture};
+use qubix::{Canvas, Color, Rect, Theme};
+
+use crate::rules::{Clock, Core, Mark, Rules, COLUMNS, CORES, HOTTEST, SLOTS};
+use crate::task::{Class, Task, PATIENCE};
+
+/// The cores stand where their keys lie: C0 on the left, and C1 on the right.
+const PANELS: [Rect; CORES] = [Rect::new(3, 21, 74, 48), Rect::new(243, 21, 74, 48)];
+const QUEUE: Rect = Rect::new(81, 21, 158, 76);
+const ROW: i32 = 12;
+const ROWS: usize = 5;
+const ROWS_Y: i32 = QUEUE.y + 15;
+/// The gauges below the cores.
+const GAUGES_Y: i32 = 72;
+const TABLE_Y: i32 = 101;
+const TIMELINE: Rect = Rect::new(23, 116, 2 * COLUMNS as i32, 14);
+const TIMELINE_APART: i32 = 18;
+
+fn ink(class: Class, theme: &Theme) -> Color {
+    match class {
+        Class::Rt => theme.highlight,
+        Class::Io => theme.name,
+        Class::Cpu => theme.icon,
+    }
+}
+
+/// Fills an area as a kind of task: solid for RT, striped for IO, and dotted for CPU.
+fn fill_as(picture: &mut Picture, class: Class, area: Rect, theme: &Theme) {
+    let color = ink(class, theme);
+    let quiet = mix(color, theme.background, 150);
+    for y in area.y..area.y + area.h {
+        for x in area.x..area.x + area.w {
+            let is_light = match class {
+                Class::Rt => true,
+                Class::Io => y % 3 != 0,
+                Class::Cpu => x % 4 != 0 || y % 4 != 0,
+            };
+            picture.set(x, y, if is_light { color } else { quiet });
+        }
+    }
+}
+
+/// The work that is left of a task, as a bar.
+fn draw_burst(picture: &mut Picture, task: &Task, area: Rect, theme: &Theme) {
+    picture.fill(area.x, area.y, area.w, area.h, theme.wallpaper);
+    let width = (area.w as f32 * (task.left / 5.5).clamp(0.05, 1.0)) as i32;
+    fill_as(picture, task.class, Rect::new(area.x, area.y, width, area.h), theme);
+}
+
+fn draw_core(picture: &mut Picture, core: &Core, area: Rect, theme: &Theme) {
+    picture.fill(area.x, area.y, area.w, area.h, theme.tile);
+    let is_hung = core.task.is_some_and(|task| task.is_hung);
+    if core.switch > 0.0 || is_hung {
+        hatch(picture, Rect::new(area.x + 1, area.y + 16, area.w - 2, area.h - 17), 5, theme.wallpaper);
+    }
+    let edge = if is_hung {
+        theme.highlight
+    } else if core.task.is_some() {
+        theme.icon
+    } else {
+        theme.main
+    };
+    frame(picture, area, edge);
+    if let Some(task) = core.task.filter(|_| core.switch <= 0.0) {
+        draw_burst(picture, &task, Rect::new(area.x + 5, area.y + 35, area.w - 10, 7), theme);
+    }
+}
+
+/// The first row that is shown, so that the chosen one is among them.
+fn first_row(rules: &Rules) -> usize {
+    rules.chosen().saturating_sub(ROWS - 2).min(rules.queue.len().saturating_sub(ROWS))
+}
+
+fn draw_queue(picture: &mut Picture, rules: &Rules, theme: &Theme) {
+    picture.fill(QUEUE.x, ROWS_Y - 2, QUEUE.w, 1, theme.main);
+    let first = first_row(rules);
+    for (index, task) in rules.queue.iter().enumerate().skip(first).take(ROWS) {
+        let y = ROWS_Y + (index - first) as i32 * ROW;
+        if index == rules.chosen() {
+            picture.fill(QUEUE.x, y, QUEUE.w - 5, ROW, theme.main);
+        }
+        draw_burst(picture, task, Rect::new(QUEUE.x + 60, y + 2, 44, 5), theme);
+        // How long it waits already. The line is full when it starves.
+        let width = (44.0 * (task.age / PATIENCE).min(1.0)) as i32;
+        let is_old = task.age > PATIENCE * 0.65;
+        picture.fill(QUEUE.x + 60, y + 9, 44, 1, theme.wallpaper);
+        picture.fill(QUEUE.x + 60, y + 8, width, 2, if is_old { theme.highlight } else { theme.text });
+        if task.is_hung {
+            hatch(picture, Rect::new(QUEUE.x + 60, y + 1, 44, ROW - 2), 4, theme.name);
+        }
+    }
+    if rules.queue.len() > ROWS {
+        // The scroll bar.
+        let (height, count) = (ROW * ROWS as i32, rules.queue.len() as i32);
+        let x = QUEUE.x + QUEUE.w - 3;
+        picture.fill(x, ROWS_Y, 3, height, theme.wallpaper);
+        picture.fill(x, ROWS_Y + height * first as i32 / count, 3, height * ROWS as i32 / count, theme.icon);
+    }
+}
+
+/// The tasks that wait for a device, and the table with a place for every task.
+fn draw_table(picture: &mut Picture, rules: &Rules, theme: &Theme) {
+    for (index, waiting) in rules.waiting.iter().enumerate().take(5) {
+        // It empties like an hourglass until the task comes back.
+        let (x, height) = (32 + index as i32 * 11, (waiting.left / 3.6 * 7.0).ceil() as i32);
+        frame(picture, Rect::new(x, TABLE_Y, 9, 9), theme.icon);
+        picture.fill(x + 1, TABLE_Y + 8 - height.min(7), 7, height.min(7), theme.name);
+    }
+    let running = rules.cores.iter().filter(|core| core.task.is_some()).count();
+    let used = rules.used();
+    for slot in 0..SLOTS {
+        let (x, y) = (126 + slot as i32 * 11, TABLE_Y);
+        let is_zombie = slot < rules.zombies.len();
+        if slot >= used {
+            frame(picture, Rect::new(x, y, 9, 9), theme.wallpaper);
+        } else if is_zombie {
+            frame(picture, Rect::new(x, y, 9, 9), theme.highlight);
+            for step in 2..7 {
+                picture.set(x + step, y + step, theme.highlight);
+                picture.set(x + 8 - step, y + step, theme.highlight);
+            }
+        } else {
+            let is_running = slot < rules.zombies.len() + running;
+            picture.fill(x, y, 9, 9, if is_running { theme.icon } else { theme.main });
+        }
+    }
+}
+
+fn draw_timeline(picture: &mut Picture, rules: &Rules, theme: &Theme) {
+    let Rect { x: left, y: top, w, h } = TIMELINE;
+    for core in 0..CORES {
+        let y = top + core as i32 * TIMELINE_APART;
+        picture.fill(left, y, w, h, theme.tile);
+        picture.fill(left, y + h, w, 1, theme.wallpaper);
+        for steps in 0..rules.timeline.len() {
+            let Some(marks) = rules.timeline.back(steps) else { break };
+            let x = left + w - 2 - 2 * steps as i32;
+            match marks[core] {
+                Mark::Idle => {}
+                Mark::Work(class) => fill_as(picture, class, Rect::new(x, y + 1, 2, h - 1), theme),
+                Mark::Switch => {
+                    // Hatching that moves along with its column.
+                    for (across, down) in (0..2).flat_map(|across| (0..h).map(move |down| (across, down))) {
+                        let is_light = (2 * steps as i32 - across + down) % 4 == 0;
+                        picture.set(x + across, y + down, if is_light { theme.name } else { theme.background });
+                    }
+                }
+                Mark::Hung => picture.fill(x, y + h / 2 - 1, 2, 3, theme.highlight),
+            }
+        }
+    }
+}
+
+pub fn draw(picture: &mut Picture, rules: &Rules, theme: &Theme) {
+    for (core, area) in rules.cores.iter().zip(PANELS) {
+        draw_core(picture, core, area, theme);
+    }
+    draw_queue(picture, rules, theme);
+    let is_low = rules.sla < 35.0;
+    let sla = Rect::new(PANELS[0].x, GAUGES_Y + 14, 74, 9);
+    gauge(picture, sla, rules.sla / 100.0, if is_low { theme.highlight } else { theme.icon }, theme);
+    let heat = Rect::new(PANELS[1].x + 36, GAUGES_Y + 14, 38, 9);
+    let is_hot = rules.is_throttled || rules.heat > 78.0;
+    gauge(picture, heat, rules.heat / HOTTEST, if is_hot { theme.highlight } else { theme.icon }, theme);
+    if rules.is_throttled {
+        hatch(picture, Rect::new(heat.x + 1, heat.y + 1, heat.w - 2, heat.h - 2), 4, theme.background);
+    }
+    draw_table(picture, rules, theme);
+    draw_timeline(picture, rules, theme);
+}
+
+fn write_core(canvas: &mut Canvas, core: &Core, index: usize, theme: &Theme, text: &mut String) {
+    let area = PANELS[index];
+    let (name, key) = [("C0", "Z"), ("C1", "C")][index];
+    // The key stands on the outer side, as on the keyboard.
+    let key_x = [area.x + 3, area.x + area.w - 3 - badge_width(key)][index];
+    let name_x = [area.x + 22, area.x + area.w - 38][index];
+    canvas.text(name_x, area.y + 5, name, theme.name);
+    badge(canvas, key_x, area.y + 3, key, theme);
+    let middle = area.x + area.w / 2;
+    let Some(task) = core.task else {
+        let word = if core.switch > 0.0 { "CTX" } else { "Idle" };
+        text_in_middle(canvas, middle, area.y + 25, word, theme.text);
+        return;
+    };
+    if let Some(deadline) = task.deadline {
+        let x = [area.x + area.w - 28, area.x + 4][index];
+        canvas.text(x, area.y + 5, put(text, format_args!("{:.0}s", deadline.ceil())), theme.highlight);
+    }
+    let words = put(text, format_args!("{} {}", task.class.name(), task.pid));
+    text_in_middle(canvas, middle, area.y + 20, words, theme.name);
+    if core.switch > 0.0 {
+        text_over(canvas, middle - 12, area.y + 33, "CTX", theme.name, theme.tile);
+    } else if task.is_hung {
+        text_over(canvas, middle - 16, area.y + 33, "Hung", theme.highlight, theme.tile);
+    }
+}
+
+fn write_queue(canvas: &mut Canvas, rules: &Rules, theme: &Theme, text: &mut String) {
+    let after = badge(canvas, QUEUE.x, QUEUE.y, "L", theme);
+    canvas.text(after, QUEUE.y + 2, rules.policy.name(), theme.name);
+    if rules.multiplier() > 1 {
+        let words = put(text, format_args!("x{}", rules.multiplier()));
+        canvas.text(QUEUE.x + 72, QUEUE.y + 2, words, theme.highlight);
+    }
+    let right = QUEUE.x + QUEUE.w;
+    canvas.text_right(right, QUEUE.y + 2, put(text, format_args!("Wave {}", rules.wave.min(99))), theme.text);
+    if rules.queue.is_empty() {
+        text_in_middle(canvas, QUEUE.x + QUEUE.w / 2, ROWS_Y + 24, "No Task Waits", theme.disabled);
+    }
+    let first = first_row(rules);
+    for (index, task) in rules.queue.iter().enumerate().skip(first).take(ROWS) {
+        let y = ROWS_Y + (index - first) as i32 * ROW;
+        let is_chosen = index == rules.chosen();
+        let color = if is_chosen { theme.text_on_main } else { theme.text };
+        canvas.text(QUEUE.x + 2, y, task.class.name(), color);
+        canvas.text(QUEUE.x + 30, y, put(text, format_args!("{}", task.pid)), color);
+        if let Some(deadline) = task.deadline {
+            let words = put(text, format_args!("{:.0}s", deadline.ceil()));
+            canvas.text_right(QUEUE.x + 132, y, words, if is_chosen { color } else { theme.highlight });
+        }
+        if let Some(core) = task.warm {
+            canvas.text(QUEUE.x + 135, y, ["C0", "C1"][core], color);
+        }
+    }
+}
+
+pub fn write(canvas: &mut Canvas, rules: &Rules, message: Option<&str>, theme: &Theme, text: &mut String) {
+    for (index, core) in rules.cores.iter().enumerate() {
+        write_core(canvas, core, index, theme, text);
+    }
+    write_queue(canvas, rules, theme, text);
+    let [left, right] = [PANELS[0].x, PANELS[1].x];
+    canvas.text(left, GAUGES_Y, "SLA", theme.text);
+    canvas.text_right(left + 74, GAUGES_Y, put(text, format_args!("{:.0}%", rules.sla.ceil())), theme.name);
+    let after = badge(canvas, right, GAUGES_Y - 2, "K", theme);
+    // The number has the place of the word when the clock is slow.
+    if rules.clock != Clock::Cool {
+        canvas.text(after, GAUGES_Y, "Cool", theme.text);
+    }
+    let color = if rules.clock == Clock::Normal { theme.name } else { theme.highlight };
+    canvas.text_right(right + 74, GAUGES_Y, rules.clock.name(), color);
+    canvas.text(right, GAUGES_Y + 13, "Heat", theme.text);
+    canvas.text(3, TABLE_Y - 1, "I/O", theme.text);
+    canvas.text(97, TABLE_Y - 1, "PID", theme.text);
+    let used = put(text, format_args!("{}/{SLOTS}", rules.used()));
+    canvas.text_right(317, TABLE_Y - 1, used, if rules.used() + 2 > SLOTS { theme.highlight } else { theme.text });
+    for (index, name) in ["C0", "C1"].into_iter().enumerate() {
+        canvas.text(3, TIMELINE.y + 2 + index as i32 * TIMELINE_APART, name, theme.text);
+    }
+    if let Some(message) = message {
+        let x = BODY.x + (BODY.w - qubix::text_width(message)) / 2;
+        text_over(canvas, x, TIMELINE.y + 10, message, theme.name, theme.background);
+    }
+}
+
+/// A chip with two cores and some of their timeline, for the menu.
+pub fn draw_sample(picture: &mut Picture, area: Rect, theme: &Theme) {
+    for (index, y) in [area.y + 2, area.y + 30].into_iter().enumerate() {
+        frame(picture, Rect::new(area.x, y, 24, 22), theme.main);
+        picture.fill(area.x + 5, y + 5, 14, 12, [theme.highlight, theme.icon][index]);
+        for pin in 0..4 {
+            picture.fill(area.x + 24, y + 3 + 5 * pin, 3, 1, theme.main);
+        }
+        let mut x = area.x + 32;
+        let parts = [
+            [(Class::Rt, 20), (Class::Cpu, 34), (Class::Io, 10)],
+            [(Class::Cpu, 26), (Class::Io, 12), (Class::Rt, 26)],
+        ];
+        for (class, width) in parts[index] {
+            fill_as(picture, class, Rect::new(x, y + 4, width, 14), theme);
+            x += width + 4;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fill_as, first_row, ROWS};
+    use crate::rules::Rules;
+    use crate::task::{Class, Task};
+    use arcade::testing::themes;
+    use arcade::Picture;
+    use qubix::Rect;
+
+    #[test]
+    fn the_kinds_of_tasks_have_patterns_of_their_own() {
+        for theme in &themes() {
+            let patterns = [Class::Rt, Class::Io, Class::Cpu].map(|class| {
+                let mut picture = Picture::new();
+                fill_as(&mut picture, class, Rect::new(0, 0, 12, 12), theme);
+                let first = picture.get(1, 1);
+                (0..144).map(|at| picture.get(at % 12, at / 12) == first).collect::<Vec<bool>>()
+            });
+            assert!(patterns[0] != patterns[1] && patterns[1] != patterns[2] && patterns[0] != patterns[2]);
+        }
+    }
+
+    #[test]
+    fn the_chosen_row_is_always_shown() {
+        let mut rules = Rules::new(1, 1);
+        rules.queue.clear();
+        for pid in 1..=9 {
+            rules.queue.push(Task { pid, turn: pid, ..Task::default() });
+        }
+        rules.choose(-9);
+        for _ in 0..12 {
+            let first = first_row(&rules);
+            assert!((first..first + ROWS).contains(&rules.chosen()) && first + ROWS <= 9);
+            rules.choose(1);
+        }
+        assert_eq!(first_row(&rules), 4);
+    }
+}

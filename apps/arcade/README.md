@@ -1,6 +1,6 @@
 # Arcade
 
-This crate has what the games in Rust share. It is no app: Firework, Snake, Tank Battle and Road Fighter are built with it.
+This crate has what the games in Rust share. It is no app: Firework, Snake, Tank Battle, Road Fighter, Starwave, Brickfall, Apex, Gridlock and Overclock are built with it.
 [Making Apps in Rust](../../docs/2-making-apps/12-cpp-rust-and-ocaml.md) · [The Games](../../docs/3-changing-qubix-os/4-apps/23-games.md)
 
 ## Parts
@@ -9,6 +9,11 @@ This crate has what the games in Rust share. It is no app: Firework, Snake, Tank
 | --- | --- |
 | [picture.rs](src/picture.rs) | It has a picture of the size of the screen, and sprites written as text. |
 | [held.rs](src/held.rs) | It knows which direction keys are down. |
+| [pad.rs](src/pad.rs) | It knows which keys of a game are down and which were pressed, and repeats a held one. |
+| [shell.rs](src/shell.rs) | It has the pages around a game: the menu, the pause, the keys and the result. |
+| [ui.rs](src/ui.rs) | It draws the key badges, gauges, hatching and cards that the games share. |
+| [bounded.rs](src/bounded.rs) | It has lists and rings of a fixed size, which take no memory while a game runs. |
+| [testing.rs](src/testing.rs) | It has the test that every game with these pages has to pass. |
 | [sound.rs](src/sound.rs) | It makes short sounds and hands them to the player of the system. |
 | [store.rs](src/store.rs) | It keeps choices and best scores in a small file. |
 | [replace.rs](src/replace.rs) | It writes a file in one step, and keeps a private one private. Christmas Tree uses this file too. |
@@ -19,7 +24,10 @@ This crate has what the games in Rust share. It is no app: Firework, Snake, Tank
 
 ## How It Works
 
-**One workspace.** `Cargo.toml` here names all four games. So Cargo compiles the shared code once, and everything it builds is in the folder `target` here.
+**One workspace.** `Cargo.toml` here names all nine. So Cargo compiles the shared code once, and everything it builds is in the folder `target` here.
+
+**The pages.** Starwave, Brickfall, Apex, Gridlock and Overclock implement `Game` and are run by `Shell`. So the same keys start, pause, restart and leave each of them. The shell calls `Game::step` each 16 ms of time that has passed, and draws each 33 ms.
+After a long gap it goes on without making up for the time. At each pause, each end and each change of the app it forgets all keys that were down. The older games have pages of their own, with the same keys.
 
 **Sound.** The [kit](../../docs/glossary.md#making-apps) gives sound only to apps in Zig, so this crate starts a player itself: `pacat` or else `aplay` on Linux, and `play` on macOS.
 What the player has can't be changed any more, so it gets the sound in pieces of 10 ms and is never more than about 20 ms ahead. A new sound is in the next piece. When six sounds play already, it takes the place of the one that is nearest to its end.
