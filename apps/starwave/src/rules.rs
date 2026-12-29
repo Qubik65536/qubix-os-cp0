@@ -362,7 +362,9 @@ impl Rules {
             dive.time += STEP;
             let is_back = dive.time >= DIVE + RETURN;
             let (x, y) = self.place(row, column);
-            if dive.shots < most_shots && dive.time > 0.7 + dive.shots as f32 * 0.55 && y < 84.0 {
+            // Only on its way down. What it hasn't fired until then is lost, as on its way back nobody would see it aim.
+            let is_down = dive.time < DIVE && y < 84.0;
+            if is_down && dive.shots < most_shots && dive.time > 0.7 + dive.shots as f32 * 0.55 {
                 dive.shots += 1;
                 self.drop_pellet(x, y + 5.0);
             }
@@ -450,8 +452,8 @@ impl Rules {
             let is_diving = enemy.dive.take().is_some();
             self.burst(place.0, place.1, false);
             self.events.push(Event::Hit);
-            let points = [30, 20, 10, 10][row] * if is_diving { 3 } else { 1 };
-            self.add(points + 2 * (self.wave - 1).min(20));
+            let points = [30, 20, 10, 10][row] + 2 * (self.wave - 1).min(20);
+            self.add(points * if is_diving { 3 } else { 1 });
             if is_diving && self.random.chance(14) {
                 self.give(place.0, place.1);
             }
@@ -465,9 +467,7 @@ impl Rules {
         while index < self.shots.len() {
             let shot = self.shots[index];
             let to = shot.y - SHOT_SPEED * STEP;
-            let x = shot.x.round() as i32;
-            let is_stopped =
-                self.shields.iter_mut().any(|shield| shield.stop(x, shot.y.round() as i32, to.round() as i32));
+            let is_stopped = self.shields.iter_mut().any(|shield| shield.stop((shot.x, shot.y), (shot.x, to)));
             if is_stopped || to < 0.0 || self.hit(shot.x, to) {
                 self.shots.remove(index);
             } else {
@@ -500,10 +500,7 @@ impl Rules {
         while index < self.pellets.len() {
             let pellet = self.pellets[index];
             let (x, y) = (pellet.x + pellet.right * STEP, pellet.y + speed * STEP);
-            let is_stopped = self
-                .shields
-                .iter_mut()
-                .any(|shield| shield.stop(x.round() as i32, pellet.y.round() as i32, y.round() as i32));
+            let is_stopped = self.shields.iter_mut().any(|shield| shield.stop((pellet.x, pellet.y), (x, y)));
             let is_at_ship = self.is_ship_at(x, y, (0.5, 1.5));
             is_hit |= is_at_ship;
             if is_stopped || is_at_ship || y > HEIGHT - 3.0 || !(2.0..WIDTH - 2.0).contains(&x) {
@@ -683,6 +680,46 @@ pub mod tests {
     }
 
     #[test]
+    fn one_that_dives_fires_only_on_its_way_down() {
+        for seed in 0..40 {
+            let mut rules = Rules::new(seed);
+            rules.wave = 5;
+            quiet(&mut rules);
+            rules.until_dive = 0.0;
+            rules.safe_ms = u32::MAX;
+            rules.step(NOTHING);
+            rules.until_dive = 1e9;
+            let mut fired = 0;
+            while let Some(dive) = rules.enemies.iter().flatten().find_map(|enemy| enemy.dive) {
+                rules.pellets.clear();
+                rules.step(NOTHING);
+                assert!(rules.pellets.is_empty() || dive.time + STEP < DIVE, "{}", dive.time);
+                assert!(rules.pellets.iter().all(|pellet| pellet.y > 0.0));
+                fired += rules.pellets.len();
+            }
+            assert!((1..=3).contains(&fired), "{fired}");
+        }
+    }
+
+    #[test]
+    fn one_that_dives_gives_three_times_the_points_in_every_wave() {
+        for (wave, row, points) in [(1, 0, 30), (1, 3, 10), (2, 3, 12), (2, 0, 32), (30, 1, 60)] {
+            let hit = |time: Option<f32>| {
+                let mut rules = calm();
+                rules.wave = wave;
+                let from = rules.slot(row, 2);
+                let dive = time.map(|time| Dive { time, from, to: 100.0, side: 1.0, shots: 0 });
+                rules.enemies = Default::default();
+                rules.enemies[row][2] = Enemy { hits: 1, dive };
+                let (x, y) = rules.place(row, 2);
+                assert!(rules.hit(x, y));
+                rules.score
+            };
+            assert_eq!((hit(None), hit(Some(1.5))), (points, 3 * points), "{wave} {row}");
+        }
+    }
+
+    #[test]
     fn a_shot_takes_a_piece_of_the_shield_above_the_ship() {
         let mut rules = calm();
         rules.ship = (rules.shields[1].x + 3) as f32;
@@ -702,7 +739,8 @@ pub mod tests {
     #[test]
     fn a_wave_that_is_gone_brings_the_next_one_with_whole_shields() {
         let mut rules = calm();
-        rules.shields[0].stop(rules.shields[0].x + 5, 90, 120);
+        let x = (rules.shields[0].x + 5) as f32;
+        assert!(rules.shields[0].stop((x, 90.0), (x, 120.0)));
         for enemy in rules.enemies.iter_mut().flatten() {
             enemy.hits = 0;
         }

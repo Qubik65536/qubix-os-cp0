@@ -21,16 +21,16 @@ In Overclock you are the scheduler of a computer with two cores. You decide whic
 | IO | It works, waits for a device, and comes back once or twice. | 0.6 to 1.2 s each Time | 25 |
 | CPU | It computes for long. | 2.4 to 4.6 s | 30 |
 
-**A context switch** takes 0.6 s. It comes when you send a task to a busy core. The task that ran there goes back into the queue with the work that is left. An idle core begins at once.
+**A context switch** takes 0.6 s at every clock. It comes when you send a task to a busy core. The task that ran there goes back into the queue with the work that is left. An idle core begins at once.
 
-**A cold cache** adds 0.9 s of work. A task has a warm cache on the core where it ran last, and the queue shows that core.
+**A cold cache** adds 0.9 s of work when a task begins to run. A task has a warm cache on the core where it ran last, and the queue shows that core. One that is sent away during the switch hasn't run, so nothing changes for it.
 
 | Policy | What Comes First |
 | --- | --- |
 | FIFO | The task that came first. |
 | SJF | The task with the least work left. |
 | EDF | The task with the nearest deadline. |
-| RR | The task that came first. Each runs for 2 s, and then goes back to the end if others wait. |
+| RR | The task that came first. Each runs for 2 s at every clock, and then goes back to the end if others wait. |
 
 The policy only orders the queue. You send every task yourself.
 
@@ -43,7 +43,7 @@ The policy only orders the queue. You send every task yourself.
 | A task has waited for 16 s. | 6% less |
 | A new task finds no free PID. | 6% less |
 
-**Zombies.** One of four tasks that are done keeps its place in the table of 12 PIDs until you reap it, and in late waves it is one of two. From the second wave on a CPU task may hang. It blocks its core, and a reap ends it too.
+**Zombies.** One of four tasks that are done keeps its place in the table of 12 PIDs until you reap it, and in late waves it is one of two. From the second wave on a CPU task may hang. It blocks its core, which takes no other task until a reap ends the hung one.
 
 **The clock** at 2x does twice the work, and the machine gets 11° warmer each second. At 100° it is held at 0.5x until it has cooled down to 55°. At 0.5x it cools by 16° a second, and at 1x by 5°.
 

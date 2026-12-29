@@ -74,7 +74,10 @@ pub struct Rules {
     bag: Bag,
     /// Keys pressed while there was no piece. The next one gets them.
     waiting: Bounded<Order, 4>,
-    fall_ms: f32,
+    /// The part of a row that the piece has fallen already. It stays right when the speed changes in the middle of a row.
+    fallen: f32,
+    /// The lowest row that the piece has reached.
+    lowest: i32,
     lock_ms: u32,
     lock_moves: u32,
     /// The direction pressed last, which counts while both keys are down.
@@ -102,7 +105,8 @@ impl Rules {
             first_level,
             bag,
             waiting: Bounded::default(),
-            fall_ms: 0.0,
+            fallen: 0.0,
+            lowest: 0,
             lock_ms: 0,
             lock_moves: 0,
             is_left_last: false,
@@ -166,7 +170,7 @@ impl Rules {
 
     fn appear(&mut self, kind: Kind) {
         let piece = Piece::new(kind);
-        (self.fall_ms, self.lock_ms, self.lock_moves) = (0.0, 0, 0);
+        (self.fallen, self.lowest, self.lock_ms, self.lock_moves) = (0.0, 0, 0, 0);
         self.piece = Some(piece);
         if !self.is_free(&piece) {
             self.end();
@@ -184,9 +188,6 @@ impl Rules {
         self.next[NEXT - 1] = self.bag.take();
         self.can_keep = true;
         self.appear(kind);
-        while let (false, Some(order)) = (self.is_over || self.piece.is_none(), self.waiting.take_first()) {
-            self.obey(order);
-        }
     }
 
     fn keep(&mut self, piece: Piece) {
@@ -268,6 +269,14 @@ impl Rules {
         }
     }
 
+    /// Gives the keys that waited to the pieces that are there now, one after the other. The rest waits on if lines go again.
+    fn catch_up(&mut self) {
+        while !self.is_over && self.piece.is_some() {
+            let Some(order) = self.waiting.take_first() else { return };
+            self.obey(order);
+        }
+    }
+
     fn slide(&mut self, held: Held) {
         let direction = match (held.left, held.right) {
             (true, true) if self.is_left_last => -1,
@@ -285,16 +294,20 @@ impl Rules {
     fn fall(&mut self, is_soft: bool) {
         let row_ms = Rules::row_ms(self.level);
         let row_ms = if is_soft { row_ms.min(SOFT_MS) } else { row_ms };
-        self.fall_ms += STEP_MS as f32;
-        while let (true, Some(piece)) = (self.fall_ms >= row_ms, self.piece) {
-            self.fall_ms -= row_ms;
+        self.fallen += STEP_MS as f32 / row_ms;
+        while let (true, Some(piece)) = (self.fallen >= 1.0, self.piece) {
+            self.fallen -= 1.0;
             let below = piece.moved(0, 1);
             if !self.is_free(&below) {
-                self.fall_ms = 0.0;
+                self.fallen = 0.0;
                 break;
             }
             self.piece = Some(below);
-            self.lock_ms = 0;
+            // A turn can lift the piece. Falling back to where it was gives it no more time.
+            let bottom = below.bottom();
+            if bottom > self.lowest {
+                (self.lowest, self.lock_ms) = (bottom, 0);
+            }
             self.add(is_soft as u32);
         }
         let Some(piece) = self.piece.filter(|piece| !self.is_free(&piece.moved(0, 1))) else { return };
@@ -314,6 +327,7 @@ impl Rules {
             if self.clear_ms == 0 {
                 self.remove_full_rows();
                 self.appear_next();
+                self.catch_up();
             }
             return;
         }
@@ -414,6 +428,38 @@ pub mod tests {
     }
 
     #[test]
+    fn a_turn_that_lifts_a_piece_does_not_keep_it_from_locking() {
+        let soft = Held { soft: true, ..NOTHING };
+        let mut rules = with(Kind::I);
+        rules.piece = rules.landing();
+        let mut cycles = 0;
+        while !rules.events.contains(&Event::Locked) {
+            for order in [Order::TurnRight, Order::TurnLeft, Order::Left] {
+                rules.obey(order);
+                run(&mut rules, 48, soft);
+            }
+            rules.events.retain(|event| *event != Event::Turned);
+            cycles += 1;
+            assert!(cycles < 60, "it never locks");
+        }
+        assert!(cycles * 3 > LOCK_MOVES && rules.score < 200, "{cycles} {}", rules.score);
+    }
+
+    #[test]
+    fn a_faster_fall_begins_where_the_slow_one_was() {
+        let mut rules = with(Kind::T);
+        run(&mut rules, 768, NOTHING);
+        assert_eq!(rules.piece.unwrap().y, 0);
+        rules.step(Held { soft: true, ..NOTHING });
+        assert_eq!((rules.piece.unwrap().y, rules.score), (1, 1));
+        // The other way around nothing is lost either.
+        run(&mut rules, 2 * STEP_MS, Held { soft: true, ..NOTHING });
+        let before = rules.piece.unwrap().y;
+        run(&mut rules, 800, NOTHING);
+        assert_eq!(rules.piece.unwrap().y, before + 1);
+    }
+
+    #[test]
     fn a_piece_is_exchanged_once_until_the_next_one_locks() {
         let mut rules = with(Kind::S);
         let next = rules.next[0];
@@ -501,6 +547,29 @@ pub mod tests {
         finish_clear(&mut rules);
         let piece = rules.piece.unwrap();
         assert_eq!((piece.kind, piece.turns, piece.x), (Kind::T, 1, 2));
+    }
+
+    #[test]
+    fn hold_pressed_while_lines_go_follows_the_same_rule() {
+        let clearing = || {
+            let mut rules = with(Kind::I);
+            fill(&mut rules, 1, 9);
+            stand(&mut rules, 9);
+            rules.next = [Kind::T, Kind::S, Kind::Z];
+            rules.obey(Order::Drop);
+            assert!(rules.piece.is_none());
+            rules
+        };
+        let mut rules = clearing();
+        rules.obey(Order::Hold);
+        rules.obey(Order::Hold);
+        finish_clear(&mut rules);
+        assert_eq!((rules.kept, rules.piece.unwrap().kind, rules.can_keep), (Some(Kind::T), Kind::S, false));
+        let mut rules = clearing();
+        rules.obey(Order::Hold);
+        rules.obey(Order::Drop);
+        finish_clear(&mut rules);
+        assert_eq!((rules.kept, rules.piece.unwrap().kind, rules.can_keep), (Some(Kind::T), Kind::Z, true));
     }
 
     #[test]

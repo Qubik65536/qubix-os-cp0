@@ -345,7 +345,7 @@ You are the scheduler of a computer with two cores: you decide which task runs w
 - **A task for a busy core** takes the place of the one that runs. This is a context switch: it takes a moment, and the other task goes back into the queue.
 - **C0** or **C1** beside a task is the core where it ran last. It goes on faster there, as its data is still in the cache.
 - **A zombie** is a task that is done but still has its number, its PID. The table has room for 12. Reap them before it is full.
-- **A core that says `Hung`** does nothing until you reap its task.
+- **A core that says `Hung`** does nothing and takes no other task until you reap the one that hangs.
 - **Heat** rises at twice the speed. At the end of the bar the clock drops to half until the cores have cooled down.
 - **The timeline** at the bottom shows what both cores have done.
 

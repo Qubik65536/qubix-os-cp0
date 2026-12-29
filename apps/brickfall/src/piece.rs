@@ -83,6 +83,11 @@ impl Piece {
         })
     }
 
+    /// The row of its lowest cell.
+    pub fn bottom(&self) -> i32 {
+        self.cells().iter().fold(0, |lowest, (_, y)| lowest.max(*y))
+    }
+
     pub fn moved(self, x: i32, y: i32) -> Piece {
         Piece { x: self.x + x, y: self.y + y, ..self }
     }

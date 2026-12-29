@@ -222,7 +222,8 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | Space goes to the other direction, straight on. | Most changes are this one, so one thumb can play the first shifts. |
 | No key skips amber and red. | The lights are safe, so vehicles never hit each other, and the queues are the game. |
 | Tow and Siren aren't used up when they have nothing to do. | A slip costs nothing. |
-| Each lane has a bar at the edge, and a strike comes only after 5 s. | You see it coming, and can still do something. |
+| Each lane has a bar at the edge, and a strike comes only after 5 s. The time starts anew when the lane had room. | You see it coming, and can still do something. |
+| A vehicle decides once, when the light turns amber, whether it stops. | It keeps to it, so you can tell who still drives through. |
 
 ### Overclock
 
@@ -236,6 +237,8 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | The terms are the real ones, such as FIFO, EDF and zombie. | Whoever plays learns how a scheduler works. |
 | The policy only orders the queue, and you send every task. | A policy that sends them itself would play the game for you. |
 | Enter reaps a hung task first, and then the oldest zombie. | One key is enough, and a hung core is the more urgent one. |
+| A core with a hung task takes no other one. | Otherwise sending a task there would do the work of a reap. |
+| The clock changes only how fast tasks work. A slice and a switch take the same time at 0.5x and 2x. | A second of the timer is a second, as on a real computer, and the numbers in the guide always hold. |
 | Each kind of task has its own pattern, also in the timeline. | It is readable without the colours. |
 
 ### Christmas Tree
@@ -298,7 +301,7 @@ change says `Not Saved`.
 ## Tested
 
 - **Headless,** without a screen, all of them are tested: whole games by simple players, thousands of random keys, saved files, and in Road Fighter a way through all traffic. The Catalogue's tests are in [its template](../3-system/17-app-templates.md).
-- **The arcade games** ran on the device without its screen and without sound, with a fixed row of keys for 20 seconds each (Dec 29, 2026). They used nothing in a pause, and their memory stayed at about 3.5 MB. Snake used 27% in the same run, as more keys were pressed than in the table below. Nobody has played them there or heard their sounds yet:
+- **The arcade games** ran on the device without its screen and without sound, with a fixed row of keys for 20 seconds each (Dec 29, 2026). They used nothing in a pause, and their memory stayed at about 3.5 MB. Snake used 27% in the same run, as more keys were pressed than in the table below. The tests of their rules passed there on the same day. Nobody has played them there or heard their sounds yet:
 
 | App | One Core | App | One Core |
 | --- | --- | --- | --- |

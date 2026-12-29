@@ -71,6 +71,8 @@ pub struct Vehicle {
     /// It has counted already, for the score or for a strike.
     is_through: bool,
     is_late: bool,
+    /// It was too fast to stop at the line when its light turned amber, so it goes on.
+    is_committed: bool,
     /// Picks its look.
     pub look: u8,
 }
@@ -314,27 +316,48 @@ impl Rules {
         room
     }
 
-    /// Whether a vehicle has to stop at the line. One that comes too fast for that may still go on at amber.
-    fn has_to_stop(&self, vehicle: &Vehicle, brake: f32) -> bool {
-        if !vehicle.is_waiting() {
-            return false;
+    fn brake(&self) -> f32 {
+        if self.is_wet() {
+            55.0
+        } else {
+            90.0
         }
-        let way = vehicle.way;
-        match self.signal.light(Phase::of(way.from.is_ns(), way.is_left)) {
-            Light::Green => false,
-            Light::Amber => vehicle.speed * vehicle.speed / (2.0 * brake) <= STOP - vehicle.along,
-            Light::Red => true,
+    }
+
+    fn light(&self, way: Way) -> Light {
+        self.signal.light(Phase::of(way.from.is_ns(), way.is_left))
+    }
+
+    /// Decides once, when a light changes, which vehicles are too fast to stop at amber. A decision in each step would let
+    /// one go that brakes as late as it can.
+    fn commit(&mut self) {
+        let brake = self.brake();
+        for index in 0..self.vehicles.len() {
+            let vehicle = self.vehicles[index];
+            let needed = vehicle.speed * vehicle.speed / (2.0 * brake);
+            let is_too_fast = needed > (STOP - vehicle.along).max(0.0);
+            self.vehicles[index].is_committed = self.light(vehicle.way) == Light::Amber && is_too_fast;
         }
+    }
+
+    /// Whether a vehicle has to stop at the line.
+    fn has_to_stop(&self, vehicle: &Vehicle) -> bool {
+        vehicle.is_waiting()
+            && match self.light(vehicle.way) {
+                Light::Green => false,
+                Light::Amber => !vehicle.is_committed,
+                Light::Red => true,
+            }
     }
 
     fn drive(&mut self) {
         let factor = if self.is_rush { RUSH_SPEED } else { 1.0 };
-        let brake = if self.is_wet() { 55.0 } else { 90.0 };
+        let brake = self.brake();
         let gap = self.gap();
         for index in 0..self.vehicles.len() {
             let vehicle = self.vehicles[index];
             let mut room = self.room(index) - gap;
-            if self.has_to_stop(&vehicle, brake) {
+            if self.has_to_stop(&vehicle) {
                 room = room.min(STOP - vehicle.along);
             }
             let room = room.max(0.0);
@@ -402,7 +425,7 @@ impl Rules {
             let index = way.index();
             // A lane is full when not even a car finds room at its start.
             if self.has_room(way, Kind::Car) {
-                self.spill[index] = (self.spill[index] - STEP).max(0.0);
+                self.spill[index] = 0.0;
                 continue;
             }
             // A vehicle that has only just come also stands there. Only a queue counts.
@@ -440,7 +463,8 @@ impl Rules {
     /// Clears the crossing and gives the way to the ambulance that has waited longest. Those before it hurry.
     pub fn call_siren(&mut self) {
         let waiting = self.vehicles.iter().filter(|vehicle| vehicle.is_calling());
-        let first = waiting.max_by(|a, b| (a.waited + a.along * 0.001).total_cmp(&(b.waited + b.along * 0.001)));
+        // Of two that have waited equally long, it takes the one nearer to the crossing.
+        let first = waiting.max_by(|a, b| a.waited.total_cmp(&b.waited).then(a.along.total_cmp(&b.along)));
         let Some(way) = first.map(|vehicle| vehicle.way).filter(|_| self.siren_wait <= 0.0) else {
             self.events.push(Event::Nothing);
             return;
@@ -510,6 +534,7 @@ impl Rules {
         let is_empty = !self.vehicles.iter().any(Vehicle::is_in_box);
         if self.signal.step(is_empty) {
             self.events.push(Event::Light);
+            self.commit();
         }
         self.arrivals();
         self.drive();
@@ -593,6 +618,19 @@ pub mod tests {
     }
 
     #[test]
+    fn at_amber_a_vehicle_stops_if_it_can_and_goes_on_if_it_can_not() {
+        // At this speed it needs 12.8 pixels to stop.
+        for (away, passed) in [(46.0, 0), (30.0, 0), (13.5, 0), (12.0, 1), (4.0, 1)] {
+            let mut rules = empty();
+            rules.vehicles.push(Vehicle { way: SOUTH, along: STOP - away, speed: 48.0, ..Vehicle::default() });
+            rules.flip();
+            run(&mut rules, 6.0);
+            assert_eq!(rules.passed, passed, "{away}");
+            assert!(passed == 1 || (rules.vehicles[0].along - STOP).abs() < 0.1, "{away}");
+        }
+    }
+
+    #[test]
     fn nobody_drives_into_the_one_ahead_not_even_in_the_rain_or_in_a_rush() {
         for (shift, is_rush) in [(1, false), (3, false), (3, true)] {
             let mut rules = empty();
@@ -651,6 +689,22 @@ pub mod tests {
     }
 
     #[test]
+    fn a_lane_that_had_room_again_gets_the_whole_time_anew() {
+        let mut rules = empty();
+        queue(&mut rules, EAST, 10);
+        run(&mut rules, SPILL_TIME * 0.8);
+        let last = rules.vehicles.len() - 1;
+        let vehicle = rules.vehicles.remove(last);
+        run(&mut rules, 2.0 * STEP);
+        assert_eq!(rules.spill[EAST.index()], 0.0);
+        rules.vehicles.push(vehicle);
+        run(&mut rules, SPILL_TIME * 0.8);
+        assert_eq!(rules.strikes, 0);
+        run(&mut rules, SPILL_TIME * 0.3);
+        assert_eq!(rules.strikes, 1);
+    }
+
+    #[test]
     fn an_ambulance_that_stands_too_long_is_a_strike_but_only_once() {
         let mut rules = empty();
         rules.vehicles.push(Vehicle { way: EAST, kind: Kind::Ambulance, along: STOP, ..Vehicle::default() });
@@ -685,6 +739,19 @@ pub mod tests {
         rules.vehicles.clear();
         run(&mut rules, SIREN_COOLDOWN);
         assert_eq!(rules.siren_wait, 0.0);
+    }
+
+    #[test]
+    fn a_siren_takes_the_ambulance_that_has_waited_longest_and_then_the_nearest_one() {
+        for (waited, along, first) in [(0.4, 40.0, EAST), (0.384, 40.0, SOUTH), (0.384, STOP, EAST)] {
+            let mut rules = empty();
+            let kind = Kind::Ambulance;
+            let near = if along == STOP { 100.0 } else { STOP };
+            rules.vehicles.push(Vehicle { way: SOUTH, kind, along: near, waited: 0.384, ..Vehicle::default() });
+            rules.vehicles.push(Vehicle { way: EAST, kind, along, waited, ..Vehicle::default() });
+            rules.call_siren();
+            assert_eq!(rules.siren, Some(first), "{waited} {along}");
+        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ In Starwave a formation of ships comes down, and you stop it with one ship. The 
 
 **The formation** has 4 rows of 8 ships. It marches to an edge, comes 5 pixels lower and turns around. The fewer ships are left, the faster it marches. When one of them is at the ground, the game is over.
 
-**A dive** is a curve that takes 3.4 s down through the field. The ship that dives has an arrow over it, drops up to two shots, and three from the fifth wave on. Then it comes back from the top to its place. It gives three times the points.
+**A dive** is a curve that takes 3.4 s down through the field. The ship that dives has an arrow over it, drops up to two shots on its way down, and three from the fifth wave on. Then it comes back from the top to its place. It gives three times the points.
 
 **The shields** stop every shot, also yours. Each hit takes up to 14 pixels. A new wave brings whole ones.
 
@@ -26,7 +26,7 @@ In Starwave a formation of ships comes down, and you stop it with one ship. The 
 
 | What You Hit | Points |
 | --- | --- |
-| A Ship of the First, Second or Another Row | 30, 20 or 10, and 2 more for Each Wave |
+| A Ship of the First, Second or Another Row | 30, 20 or 10, and 2 more for Each Wave after the First, up to 40 |
 | A Ship That Dives | Three Times as Much |
 | The Saucer | 100 to 300 |
 | The Last Ship of a Wave | 100 times the Wave |

@@ -52,22 +52,34 @@ impl Shield {
         }
     }
 
-    /// Stops a shot on its way from one height to another. It takes a few pixels with it. Every pixel of the way counts, so
-    /// a quick shot doesn't jump over a thin wall.
-    pub fn stop(&mut self, x: i32, from: i32, to: i32) -> bool {
-        let step = if to < from { -1 } else { 1 };
-        let mut y = from;
+    /// Stops a shot on its straight way from one place to another. It takes a few pixels with it. Every pixel of the way
+    /// counts, so neither a quick shot nor a slanted one gets through a thin wall.
+    pub fn stop(&mut self, from: (f32, f32), to: (f32, f32)) -> bool {
+        let (first, last) = (from.1.round() as i32, to.1.round() as i32);
+        let down_step = if last < first { -1 } else { 1 };
+        let slope = if first == last { 0.0 } else { (to.0 - from.0) / (to.1 - from.1) };
+        let (mut y, mut enters) = (first, from.0);
         loop {
-            if self.is_there(x, y) {
-                for (right, down) in HOLE {
-                    self.remove(x + right, y + down * step);
+            // Where it leaves this row of pixels for the next one. A slanted shot can pass several pixels of a row.
+            let edge = y as f32 + 0.5 * down_step as f32;
+            let leaves = if y == last { to.0 } else { from.0 + (edge - from.1) * slope };
+            let (mut x, end) = (enters.round() as i32, leaves.round() as i32);
+            loop {
+                if self.is_there(x, y) {
+                    for (right, down) in HOLE {
+                        self.remove(x + right, y + down * down_step);
+                    }
+                    return true;
                 }
-                return true;
+                if x == end {
+                    break;
+                }
+                x += (end - x).signum();
             }
-            if y == to {
+            if y == last {
                 return false;
             }
-            y += step;
+            (y, enters) = (y + down_step, leaves);
         }
     }
 
@@ -99,20 +111,49 @@ mod tests {
         let mut last = shield.left();
         assert!(last > 200);
         let mut hits = 0;
-        while shield.stop(14, 80, 40) {
+        while shield.stop((14.0, 80.0), (14.0, 40.0)) {
             assert!((1..=14).contains(&(last - shield.left())), "{hits}");
             last = shield.left();
             hits += 1;
         }
         assert!((3..=6).contains(&hits), "{hits}");
-        assert!(last > 150 && shield.stop(25, 40, 80), "the other side still stands");
+        assert!(last > 150 && shield.stop((25.0, 40.0), (25.0, 80.0)), "the other side still stands");
+    }
+
+    #[test]
+    fn a_slanted_shot_is_stopped_by_every_pixel_on_its_way() {
+        // A single pixel is left, at 20, 55.
+        let single = || {
+            let mut shield = Shield { rows: [0; HEIGHT as usize], ..Shield::new(10, 50) };
+            shield.rows[5] = 1 << 10;
+            shield
+        };
+        for (from, to, is_hit) in [
+            // It begins and ends in the columns beside the pixel, and crosses its corner.
+            ((19.4, 54.4), (20.6, 55.6), true),
+            ((20.6, 54.4), (19.4, 55.6), true),
+            // In the last row it is there already, but it came through the pixel.
+            ((20.2, 54.0), (20.7, 55.4), true),
+            // It goes along a row, and upwards.
+            ((15.0, 55.0), (25.0, 55.0), true),
+            ((23.0, 58.0), (17.0, 52.0), true),
+            // It passes the pixel on its left, and on its right.
+            ((19.0, 54.0), (19.4, 56.0), false),
+            ((20.6, 54.0), (22.0, 56.0), false),
+        ] {
+            let mut shield = single();
+            assert_eq!(shield.stop(from, to), is_hit, "{from:?} {to:?}");
+            assert_eq!(shield.left() == 0, is_hit);
+        }
     }
 
     #[test]
     fn a_shot_beside_it_goes_on_and_a_ship_takes_all_it_touches() {
         let mut shield = Shield::new(10, 50);
         let whole = shield;
-        assert!(!shield.stop(9, 80, 40) && !shield.stop(10 + WIDTH, 80, 40) && !shield.stop(12, 80, 63));
+        for (x, to) in [(9, 40), (10 + WIDTH, 40), (12, 63)] {
+            assert!(!shield.stop((x as f32, 80.0), (x as f32, to as f32)));
+        }
         shield.crush(40, 50, 11, 8);
         assert_eq!(shield, whole);
         shield.crush(8, 48, WIDTH + 4, HEIGHT + 4);

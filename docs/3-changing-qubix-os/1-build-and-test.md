@@ -19,8 +19,8 @@ They are the same on macOS, Linux and Windows. The first build of each takes som
 `cargo run`.
 
 `left out the apps in Rust` is no error. Christmas Tree, Firework, Snake, Tank Battle, Road Fighter and the [arcade games](4-apps/23-games.md#the-arcade-games) are written in Rust. Without it the build goes on, and Home leaves their tiles out. On Windows it
-always leaves these five out, also with Rust, and says nothing.
-The build then also deletes these five from its `bin` folder, so that none from an earlier build passes for a new one.
+always leaves these ten out, also with Rust, and says nothing.
+The build then also deletes these ten from its `bin` folder, so that none from an earlier build passes for a new one.
 
 ### One Program Alone
 
@@ -63,7 +63,7 @@ another arm64 computer with Linux, add `-Dmax-scale=4`** to `zig build` of the s
 
 Git ignores all of these folders.
 
-**On Windows** the programs end in `.exe`. There is no `qubix-pinyin`, and none of the five apps in Rust.
+**On Windows** the programs end in `.exe`. There is no `qubix-pinyin`, and none of the ten apps in Rust.
 
 ### Run the Tests
 

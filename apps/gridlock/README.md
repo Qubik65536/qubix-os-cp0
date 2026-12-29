@@ -19,15 +19,15 @@ In Gridlock you have the traffic lights of a crossing. Let everybody through bef
 **The lights** have four phases: north and south straight on, north and south to the left, and the same for east and west. Only one is green. A change takes 1.4 s of amber and at least 0.6 s of red for all, and goes on only when the crossing is empty.
 No key can skip that, so vehicles of two phases never meet.
 
-**A vehicle** drives as fast as it can still stop behind the one ahead, or at the line. At amber it goes on only when it can't stop any more. In the rain, in every third shift, braking takes longer and the gaps are wider.
+**A vehicle** drives as fast as it can still stop behind the one ahead, or at the line. It goes on at amber only when it can't stop any more, and that is decided once, when the light changes. In the rain, in every third shift, braking takes longer and the gaps are wider.
 
-**A strike** comes when a lane is full up to its edge for 5 s, or when an ambulance has stood for 9 s. The third one ends the game. After a full lane its last vehicles leave, so that there is a chance to go on.
+**A strike** comes when a lane is full up to its edge for 5 s without a break, or when an ambulance has stood for 9 s. The third one ends the game. After a full lane its last vehicles leave, so that there is a chance to go on.
 
 | Help | What It Does | What It Takes |
 | --- | --- | --- |
 | Rush | Everybody drives 1.6 times as fast. | At least 30% charge, and then 20% in a second. Each vehicle that gets through gives 2.5%. |
 | Tow | It takes away the car that broke down nearest to the crossing. | 9 s until the next one. |
-| Siren | It gives the way to the ambulance that has stood longest, and holds the light until it is through. | 14 s until the next one. |
+| Siren | It gives the way to the ambulance that has stood longest, or to the nearer one of two that have stood equally long, and holds the light until it is through. | 14 s until the next one. |
 
 Tow and Siren aren't used up when there is nothing for them to do.
 

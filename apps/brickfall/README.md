@@ -21,11 +21,11 @@ In Brickfall pieces fall into a well. A line without a gap goes away and makes r
 
 **A held key** moves the piece again after 176 ms, and then each 40 ms. The keyboard of the device doesn't repeat keys, so the game does that itself. A key that is held while lines go moves the next piece at once.
 
-**On the ground** a piece waits 500 ms before it locks. Each move and each turn starts this time again, up to 15 times. From Level 20 on the wait gets shorter, down to 280 ms.
+**On the ground** a piece waits 500 ms before it locks. Each move and each turn starts this time again, up to 15 times, and so does each row that it falls lower than before. A turn that lifts it gives it no more. From Level 20 on the wait gets shorter, down to 280 ms.
 
 **Hold** exchanges the piece for the one that you kept. It works once until a piece locks. The kept piece is only an outline as long as you can't take it.
 
-**Keys pressed while lines go** wait for the next piece, up to four of them.
+**Keys pressed while lines go** wait for the next piece, up to four of them. They follow the same rules as later ones, so Hold works once here too.
 
 | What You Do | Points |
 | --- | --- |

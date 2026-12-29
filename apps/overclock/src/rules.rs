@@ -84,7 +84,7 @@ pub struct Core {
     pub task: Option<Task>,
     /// The seconds until the switch is done.
     pub switch: f32,
-    /// The time since the task began, for time slices.
+    /// How long the task has run, for time slices. It is time on the wall, whatever the clock of the cores does.
     ran: f32,
 }
 
@@ -239,7 +239,9 @@ impl Rules {
 
     /// Sends the chosen task to a core. A task that runs there goes back into the queue, and the switch takes time.
     pub fn dispatch(&mut self, core: usize) {
-        if self.queue.is_empty() || self.is_over {
+        // A hung task gives its core back only to a reap.
+        let is_hung = self.cores[core].task.is_some_and(|task| task.is_hung);
+        if self.queue.is_empty() || self.is_over || is_hung {
             self.events.push(Event::Nothing);
             return;
         }
@@ -248,11 +250,6 @@ impl Rules {
         // The next one in its place is chosen now, so that two keys fill both cores.
         self.chosen = None;
         let is_cold = task.warm.is_some_and(|warm| warm != core);
-        if is_cold {
-            task.left += COLD;
-            task.burst = task.burst.max(task.left);
-        }
-        task.warm = Some(core);
         task.age = 0.0;
         let before = self.cores[core].task.replace(task);
         self.cores[core].ran = 0.0;
@@ -268,10 +265,7 @@ impl Rules {
         let hung = self.cores.iter_mut().find(|core| core.task.is_some_and(|task| task.is_hung));
         let was_there = match hung {
             Some(core) => core.task.take().is_some(),
-            None => match self.queue.iter().position(|task| task.is_hung) {
-                Some(index) => self.queue.remove(index).is_hung,
-                None => self.zombies.take_first().is_some(),
-            },
+            None => self.zombies.take_first().is_some(),
         };
         if was_there {
             self.score = self.score.saturating_add(5);
@@ -332,13 +326,18 @@ impl Rules {
         let speed = self.clock.speed();
         let core = &mut self.cores[index];
         if core.switch > 0.0 {
-            core.switch = (core.switch - STEP * speed.max(1.0)).max(0.0);
+            core.switch = (core.switch - STEP).max(0.0);
             return;
         }
         let Some(task) = core.task.as_mut().filter(|task| !task.is_hung) else { return };
+        // Only work brings its data into the cache, so a task that was sent away during the switch hasn't moved.
+        if task.warm.replace(index).is_some_and(|warm| warm != index) {
+            task.left += COLD;
+            task.burst = task.burst.max(task.left);
+        }
         let was_early = task.left > task.burst * 0.4;
         task.left -= STEP * speed;
-        core.ran += STEP * speed;
+        core.ran += STEP;
         let (task, ran) = (*task, core.ran);
         if task.left <= 0.0 {
             core.task = None;
@@ -489,15 +488,37 @@ pub mod tests {
             let mut rules = empty();
             rules.enqueue(Task { warm: Some(0), ..task(1, 2.0) });
             rules.dispatch(core);
+            assert_eq!((rules.cores[core].task.unwrap().left, rules.events[0]), (2.0, event));
+            rules.step();
             let running = rules.cores[core].task.unwrap();
-            assert_eq!((running.left, running.warm, rules.events[0]), (2.0 + extra, Some(core), event));
+            assert_eq!((running.left, running.warm), (2.0 + extra - STEP, Some(core)));
             assert!(running.left <= running.burst);
         }
         // One that never ran has nothing in any cache.
         let mut rules = empty();
         rules.enqueue(task(1, 2.0));
         rules.dispatch(1);
-        assert_eq!(rules.cores[1].task.unwrap().left, 2.0);
+        rules.step();
+        assert_eq!(rules.cores[1].task.unwrap().left, 2.0 - STEP);
+    }
+
+    #[test]
+    fn a_task_that_is_replaced_during_the_switch_has_not_moved_to_that_core() {
+        let mut rules = empty();
+        rules.enqueue(task(1, 9.0));
+        rules.dispatch(0);
+        run(&mut rules, 1.0);
+        for (pid, warm) in [(2, None), (3, Some(1))] {
+            rules.enqueue(Task { warm, ..task(pid, 2.0) });
+            rules.dispatch(0);
+            run(&mut rules, SWITCH * 0.5);
+            // The first one takes its core back before the other has done any work.
+            rules.dispatch(0);
+            let back = rules.queue[0];
+            assert_eq!((back.pid, back.left, back.burst, back.warm), (pid, 2.0, 2.0, warm));
+            rules.queue.clear();
+            run(&mut rules, SWITCH + 0.1);
+        }
     }
 
     #[test]
@@ -532,6 +553,25 @@ pub mod tests {
         run(&mut rules, 0.1);
         assert!(rules.cores[0].task.is_none() && rules.cores[0].switch > 0.0);
         assert_eq!([rules.queue[0].pid, rules.queue[1].pid], [2, 1]);
+    }
+
+    #[test]
+    fn a_slice_and_a_switch_take_the_same_time_at_every_clock() {
+        for clock in [Clock::Cool, Clock::Normal, Clock::Fast] {
+            let mut rules = empty();
+            (rules.policy, rules.clock) = (Policy::Rr, clock);
+            rules.enqueue(task(1, 9.0));
+            rules.enqueue(task(2, 9.0));
+            rules.dispatch(0);
+            run(&mut rules, SLICE - 0.1);
+            assert!(rules.cores[0].task.is_some(), "{clock:?}");
+            run(&mut rules, 0.15);
+            assert!(rules.cores[0].task.is_none(), "{clock:?}");
+            run(&mut rules, SWITCH - 0.15);
+            assert!(rules.cores[0].switch > 0.0, "{clock:?}");
+            run(&mut rules, 0.15);
+            assert_eq!(rules.cores[0].switch, 0.0, "{clock:?}");
+        }
     }
 
     #[test]
@@ -629,6 +669,15 @@ pub mod tests {
         run(&mut rules, 5.0);
         assert_eq!((rules.cores[0].task.unwrap().left, rules.done), (2.0, 0));
         assert_eq!(rules.timeline.back(0).unwrap()[0], Mark::Hung);
+        // No other task takes its place, and the one that was chosen stays in the queue.
+        rules.enqueue(task(2, 1.0));
+        rules.events.clear();
+        rules.dispatch(0);
+        assert_eq!(
+            (rules.cores[0].task.unwrap().pid, rules.cores[0].switch, rules.events[0]),
+            (1, 0.0, Event::Nothing)
+        );
+        assert_eq!((rules.queue.len(), rules.queue[0].pid), (1, 2));
         rules.reap();
         assert!(rules.cores[0].task.is_none() && rules.zombies.len() == 1);
         rules.reap();

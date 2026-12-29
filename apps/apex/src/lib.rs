@@ -129,14 +129,15 @@ impl Apex {
                 self.tap_ms = TAP_MS;
             }
         }
-        self.tap_ms = self.tap_ms.saturating_sub(STEP_MS);
-        let brake = pad.is_down(Button::Down);
-        Input {
+        let input = Input {
             steer: pad.axis(Button::Left, Button::Right) as f32,
             gas: self.is_auto || pad.is_down(Button::Up) || pad.is_down(Button::Enter),
-            brake,
+            brake: pad.is_down(Button::Down),
             handbrake: pad.is_down(Button::Space) || self.tap_ms > 0,
-        }
+        };
+        // This step counts too, so the time goes only after it.
+        self.tap_ms = self.tap_ms.saturating_sub(STEP_MS);
+        input
     }
 }
 
@@ -336,12 +337,34 @@ mod tests {
             count += game.input(&mut pad).handbrake as u32;
             pad.settle();
         }
-        assert!((5..=9).contains(&count), "{count}");
+        assert_eq!(count, TAP_MS.div_ceil(STEP_MS));
         pad.handle(&space);
         assert!(game.input(&mut pad).handbrake);
         pad.clear();
         game.start(1, &store);
         assert!(!game.input(&mut pad).handbrake);
         assert_eq!(game.input(&mut pad), Input { gas: true, ..Input::default() });
+    }
+
+    #[test]
+    fn a_short_tap_while_steering_starts_a_slide() {
+        let store = Store::at(None, "");
+        let mut game = Apex::load(&store);
+        game.start(1, &store);
+        let car = &mut game.rules.car;
+        (car.y, car.velocity) = (40.0, (0.0, 105.0));
+        let mut pad = Pad::default();
+        let space = Key::named(key::SPACE);
+        pad.handle(&Key::typed('c'));
+        pad.handle(&space);
+        pad.handle(&Key { down: false, ..space });
+        let mut has_slid = false;
+        for _ in 0..30 {
+            let input = game.input(&mut pad);
+            game.rules.car.step(input, &game.rules.track);
+            pad.settle();
+            has_slid |= game.rules.car.is_sliding;
+        }
+        assert!(has_slid);
     }
 }
