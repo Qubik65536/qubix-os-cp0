@@ -4,8 +4,8 @@ This page says how to put Qubix OS on your CardputerZero, open it, update it and
 the home screen that the device came with. Either one can start with the device.
 
 > [!IMPORTANT]
-> **This is the first release, 0.1.0.** Its package was installed, used and removed on one CardputerZero on Dec 22, 2026, and the
-> device started straight into Qubix OS. The [Hardware Tests](../3-changing-qubix-os/6-hardware-tests.md#15-the-installed-package) say
+> **The newest release is 0.1.1.** A test package of 0.1.0 was installed, used and removed on one CardputerZero on Dec 22, 2026, and the
+> device started straight into Qubix OS. One of 0.1.1 was installed over 0.1.0 there on Dec 29, 2026. The [Hardware Tests](../3-changing-qubix-os/6-hardware-tests.md#15-the-installed-package) say
 > what is still open. To look at Qubix OS without installing it, use
 > [the emulator](../../README.md#try-it-on-your-computer).
 
@@ -17,7 +17,7 @@ the home screen that the device came with. Either one can start with the device.
     in the right USB-C port, the side switch on **Slave**, and ADB switched on in the Settings of the stock launcher.
     `adb devices` on the computer then lists the device.
   - **Wi-Fi, with SSH:** SSH gives you the command line of the device on your computer.
-- You need the package, the file that installs Qubix OS. Download `qubix-os_0.1.0_arm64.deb` from the
+- You need the package, the file that installs Qubix OS. Download `qubix-os_0.1.1_arm64.deb` from the
   [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest). You can also [build it yourself](#build-the-package-yourself).
 
 ## Install
@@ -29,12 +29,12 @@ the home screen that the device came with. Either one can start with the device.
 
    ```sh
    adb shell mkdir -p /var/cache/qubix-updates
-   adb push qubix-os_0.1.0_arm64.deb /var/cache/qubix-updates/
+   adb push qubix-os_0.1.1_arm64.deb /var/cache/qubix-updates/
    adb shell apt-get update
-   adb shell apt-get install -y --reinstall /var/cache/qubix-updates/qubix-os_0.1.0_arm64.deb
+   adb shell apt-get install -y --reinstall /var/cache/qubix-updates/qubix-os_0.1.1_arm64.deb
    ```
 
-3. Wait for `Setting up qubix-os (0.1.0) ...` and the end of the command.
+3. Wait for `Setting up qubix-os (0.1.1) ...` and the end of the command.
 4. Restart the device once if you use Bluetooth. Wi-Fi reads its new settings only then.
 
 ### Over Wi-Fi
@@ -44,8 +44,8 @@ Use the name of your user and the address of the device instead of `ada@192.0.2.
 1. In the folder with the package on your computer, copy it to the device and install it:
 
    ```sh
-   scp qubix-os_0.1.0_arm64.deb ada@192.0.2.7:
-   ssh -t ada@192.0.2.7 "sudo apt update && sudo apt install ./qubix-os_0.1.0_arm64.deb"
+   scp qubix-os_0.1.1_arm64.deb ada@192.0.2.7:
+   ssh -t ada@192.0.2.7 "sudo apt update && sudo apt install ./qubix-os_0.1.1_arm64.deb"
    ```
 
 2. Restart the device once if you use Bluetooth.
@@ -55,9 +55,9 @@ Use the name of your user and the address of the device instead of `ada@192.0.2.
 You can also do it without a computer. In a terminal on the device, type:
 
 ```sh
-curl -fLO https://github.com/Qubik65536/qubix-os-cp0/releases/download/v0.1.0/qubix-os_0.1.0_arm64.deb &&
+curl -fLO https://github.com/Qubik65536/qubix-os-cp0/releases/download/v0.1.1/qubix-os_0.1.1_arm64.deb &&
 sudo apt update &&
-sudo apt install ./qubix-os_0.1.0_arm64.deb
+sudo apt install ./qubix-os_0.1.1_arm64.deb
 ```
 
 `&&` runs the next line only if the one before it worked. If `curl` shows an error, nothing is installed: type all lines again.
@@ -72,7 +72,7 @@ programs that some apps use, such as `rpicam-apps` for Camera. To leave out the 
 | Command | What It Does |
 | --- | --- |
 | `./qubix package --install` | It builds the package and installs it over USB in one step. |
-| `./qubix package` | It builds the package as `zig-out/package/qubix-os_0.1.0_arm64.deb`. Install it as above. |
+| `./qubix package` | It builds the package as `zig-out/package/qubix-os_0.1.1_arm64.deb`. Install it as above. |
 
 ## Open It
 

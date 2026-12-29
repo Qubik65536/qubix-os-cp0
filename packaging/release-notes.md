@@ -42,6 +42,7 @@ If you have Qubix OS already, install the new package in the same way. Your sett
   the antennas that come with the caps, and not measured. The certificates of the LoRa cap cover other frequencies and less power than its private channels use. In North America and Australia
   these channels send with less power, to keep to an estimate of the limits, so they are for chatting nearby. Nobody has tested the cap near a person at the power of Messages. **L** in Region lets Messages only listen.
 - Tank Battle for two was played between a device and a computer over Wi-Fi. Over Bluetooth, a cap or infrared nobody has played it with two devices.
-- `qubix-update` and `qubix-backup` ran in automatic tests only.
+- The five arcade games ran on the device without its screen and sound. No person has played them there yet.
+- `qubix-update` installed a test package on one device, went back and forward again. `qubix-backup` has no noted result from a device yet.
 - Turn Off shuts the system down, but nobody has checked yet whether it also cuts the power.
 - The emulator for Linux started on a simulated PC only. The one for Windows was built and tested automatically, but nobody has opened it.

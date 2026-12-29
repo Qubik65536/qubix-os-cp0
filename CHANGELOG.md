@@ -2,7 +2,9 @@
 
 This page says what changed for people who use Qubix OS. The newest version is at the top.
 
-## Not Released Yet
+## 0.1.1
+
+This release is from Dec 29, 2026. If you have 0.1.0, [update by hand](docs/1-using-qubix-os/8-update-back-up-and-recover.md#update-from-010) this once.
 
 - **Updates:** `qubix-update` finds, checks and installs a newer version, and goes back to the one before. `apt` finds new versions too, in a signed repository of our own.
 - **Backups:** `qubix-backup` saves your settings, scores and files into one file, and brings them back.

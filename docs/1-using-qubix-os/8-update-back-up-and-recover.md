@@ -3,9 +3,8 @@
 This page says how to get a newer Qubix OS, how to save your files, and what to do when an update goes wrong.
 
 > [!IMPORTANT]
-> **`qubix-update`, `qubix-backup` and the APT repository come with the first release after 0.1.0.** That release also publishes the repository, so its
-> addresses don't answer before. If you have 0.1.0, make the first update [by hand](#update-from-010). Nobody has tried the new tools on a device yet: they ran in tests with
-> stand-ins for the system.
+> **`qubix-update`, `qubix-backup` and the APT repository come with 0.1.1.** If you have 0.1.0, make the first update [by hand](#update-from-010). On Dec 29, 2026, `qubix-update` installed
+> a test package of 0.1.1 on one device, went back to 0.1.0 and forward again. The [Hardware Tests](../3-changing-qubix-os/6-hardware-tests.md#22-updates-and-backups) say what is still open.
 
 **On this page:** [Update from 0.1.0](#update-from-010) · [Update with qubix-update](#update-with-qubix-update) · [Update with apt](#update-with-apt) ·
 [Back Up Your Files](#back-up-your-files) · [Recover](#recover) · [Planned](#planned)
@@ -14,7 +13,7 @@ An update keeps your settings, scores, apps and files. It closes nothing: Qubix 
 
 ## Update from 0.1.0
 
-**You need the first release after 0.1.0.** While 0.1.0 is the [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest), there is nothing to update to. You also need the internet, about
+**You need** the internet, about
 350 MB of free storage and a charger. In Terminal or over SSH, type this:
 
 ```sh
@@ -30,9 +29,8 @@ sudo apt update &&
 sudo apt install "./qubix-os_${version}_arm64.deb"
 ```
 
-- If the first lines say `0.1.0`, stop there: that is the version that you have.
 - `df` shows the free storage under `Avail`.
-- `sha256sum` says `OK` when the download is complete. Each release after 0.1.0 has the file with the checksum. For 0.1.0 itself see [below](#go-back-to-010-by-hand).
+- `sha256sum` says `OK` when the download is complete. Each release from 0.1.1 on has the file with the checksum. For 0.1.0 itself see [below](#go-back-to-010-by-hand).
 - `&&` runs the next line only if the one before it worked.
 
 **Don't put the package into `/tmp`.** On this device that folder is in the memory, which is small and also needed by the installation. `/var/cache/qubix-updates` is on the card.
@@ -45,8 +43,8 @@ Restart the device when it suits you. From then on you have the tools below.
 
 ```console
 $ qubix-update --check
-Installed  0.1.0
-Newest     0.1.0
+Installed  0.1.1
+Newest     0.1.1
 Rollback   None
 Qubix OS is up to date.
 ```
@@ -75,7 +73,7 @@ sudo apt update
 sudo apt upgrade
 ```
 
-**To set it up by hand,** also before Qubix OS is installed, fetch the key and the file with the address. The first release after 0.1.0 has to be out for this:
+**To set it up by hand,** also before Qubix OS is installed, fetch the key and the file with the address:
 
 ```sh
 sudo curl -fsSL -o /usr/share/keyrings/qubix-os-archive-keyring.gpg https://apt.qubik65536.top/key.gpg &&
