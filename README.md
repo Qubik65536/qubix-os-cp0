@@ -86,7 +86,8 @@ Settings of the device, set the side switch to **Slave** and connect the right U
 ```
 
 Qubix OS is then a tile in the stock launcher, the home screen that the device came with. Removing it brings everything back.
-[Install Qubix OS](docs/1-using-qubix-os/1-install.md) goes through it step by step.
+[Install Qubix OS](docs/1-using-qubix-os/1-install.md) goes through it step by step. [Update, Back Up and Recover](docs/1-using-qubix-os/8-update-back-up-and-recover.md) says how to get a newer version and
+save your files, and the [Changelog](CHANGELOG.md) what is new.
 
 ## Make an App
 
@@ -117,6 +118,7 @@ emulator so far. Apps made with the official template run in Qubix OS too.
 zig build test                              # unit and snapshot tests of the kit, the system and the apps
 zig build && cd emulator && cargo test      # the emulator, including the real system
 cd scripts/qubix && dune test               # the ./qubix command
+python3 scripts/test_updates.py             # updates, backups and the APT repository
 ```
 
 Start each line in the folder of the repository. [Build and Test](docs/3-changing-qubix-os/1-build-and-test.md) explains more.
@@ -132,9 +134,10 @@ documentation_images`, in `emulator/`, renders the images of the emulator in the
 | `apps/` | It has the apps. |
 | `templates/` | `./qubix new` copies these. |
 | `emulator/` | This is the emulator, in Rust. |
-| `packaging/` | It has what the Debian package adds: services, the `qubix` command and rules. |
+| `packaging/` | It has what the Debian package adds: services, commands and rules. It also has the settings of the APT repository. |
+| `image/` | It has the plan of an SD card image, which isn't built yet. |
 | `catalogue/` | It has the browser preview and its checks. |
-| `scripts/` | It has the `./qubix` command, in OCaml, and the scripts that make the font and the Pinyin dictionary. |
+| `scripts/` | It has the `./qubix` command, in OCaml, and the scripts for releases, the font and the Pinyin dictionary. |
 
 Every change is built and tested on macOS, Linux and Windows, and the system is built for the
 device. The [releases](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) have the emulator with Qubix OS and its apps, and the Debian package for the device. Every

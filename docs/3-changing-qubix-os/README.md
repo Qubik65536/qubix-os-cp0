@@ -70,6 +70,7 @@ Before you commit, read [AGENTS.md](../../AGENTS.md), which has the rules for co
 | [Design Principles](2-design-principles.md) | It says how Qubix OS looks and behaves, and has the themes and their colours. |
 | [Writing Documents](8-writing-documents.md) | It says how these pages are ordered and written. |
 | [Plan](7-plan.md) | It says what comes next, and what is done. |
+| [Release Checklist](9-release-checklist.md) | It has the steps for publishing a version. |
 
 ### What the User Sees
 
@@ -100,6 +101,7 @@ Before you commit, read [AGENTS.md](../../AGENTS.md), which has the rules for co
 | [Emulator](3-system/18-emulator.md) | It says what the emulator imitates, and has its side panel and the browser pages. |
 | [Official Apps](3-system/19-official-apps.md) | It says how apps from the catalogue of M5Stack run, and how they are removed. |
 | [Launcher and Package](3-system/20-launcher-and-package.md) | It says which launcher starts, and how Qubix OS gets onto the device. |
+| [Updates and Images](3-system/21-updates-and-images.md) | It is about the APT repository, updates, backups, and the plan of an SD card image. |
 
 ### The Device
 
@@ -130,7 +132,7 @@ Each page has a table with its choices and their reasons. A few rows say that th
 | --- | --- |
 | Screens and Keys | [Home](3-system/01-home-screen.md#decisions) · [Search](3-system/02-search.md#decisions) · [System Keys](3-system/05-system-keys.md#decisions) · [External Keyboards](3-system/06-external-keyboards.md#decisions) · [Lock and Battery](3-system/07-screen-lock-and-battery.md#decisions) · [Password Prompt](3-system/08-password-prompt.md#decisions) · [Sound and Radios](3-system/09-sound-light-and-radios.md#decisions) · [Chinese Input](3-system/10-chinese-input.md#decisions) |
 | The First Start | [Lessons and Tour](3-system/11-first-start.md#decisions) · [OS Setup](3-system/12-os-setup.md#decisions) · [In the Browser](3-system/13-first-start-in-the-browser.md#decisions) |
-| Inside | [Kit](3-system/14-kit.md#decisions) · [How Apps Run](3-system/15-how-apps-run.md#decisions) · [Components](3-system/16-components.md#decisions) · [Templates](3-system/17-app-templates.md#decisions) · [Emulator](3-system/18-emulator.md#decisions) · [Official Apps](3-system/19-official-apps.md#decisions) · [Launcher and Package](3-system/20-launcher-and-package.md#decisions) |
+| Inside | [Kit](3-system/14-kit.md#decisions) · [How Apps Run](3-system/15-how-apps-run.md#decisions) · [Components](3-system/16-components.md#decisions) · [Templates](3-system/17-app-templates.md#decisions) · [Emulator](3-system/18-emulator.md#decisions) · [Official Apps](3-system/19-official-apps.md#decisions) · [Launcher and Package](3-system/20-launcher-and-package.md#decisions) · [Updates and Images](3-system/21-updates-and-images.md#decisions) |
 | System Apps | [Settings](4-apps/01-settings.md#decisions) · [Files](4-apps/02-files.md#decisions) · [Terminal](4-apps/03-terminal.md#decisions) |
 | Hardware Apps | [Keyboard](4-apps/05-keyboard.md#decisions) · [GPS](4-apps/06-gps.md#decisions) · [Messages](4-apps/07-messages.md#decisions) · [Listener](4-apps/08-listener.md#decisions) · [NFC](4-apps/09-nfc.md#decisions) · [Infrared](4-apps/10-infrared.md#decisions) |
 | Media Apps | [Music](4-apps/11-music.md#decisions) · [Camera](4-apps/12-camera.md#decisions) · [Recorder](4-apps/13-recorder.md#decisions) · [Scope](4-apps/14-scope.md#decisions) · [Tracker](4-apps/15-tracker.md#decisions) |

@@ -20,6 +20,7 @@ This page says what to do about what you see. Messages are written as the screen
 | `A test copy of Qubix OS runs, so the package stays` | Type `./qubix stop` on the computer that sent the test copy, or restart the device. Then [remove Qubix OS](1-install.md#remove) again. |
 | `It can't be known whether a test copy has the screen` | The program `pgrep` is missing or fails, so no launcher opens. Type `sudo apt install --reinstall procps`, and try again. |
 | Qubix OS crashes. | It starts again by itself. After four times within a minute the stock launcher comes back and becomes the one that starts. `qubix launcher status` says when that was. |
+| Qubix OS got worse with an update, or an update was interrupted. | See [Recover](8-update-back-up-and-recover.md#recover). |
 | You want to know why it crashed. | Type `journalctl --user -u qubix.service -e`, as your user. |
 | The screen stays empty or frozen. | Type `qubix launcher set stock --now` over ADB or SSH. If that doesn't help, restart the device. |
 | Wi-Fi got worse after the installation. | Restart the device once. To go without the changed Wi-Fi settings, delete the file in `/usr/lib/firmware/updates/brcm` with `sudo` and restart. The next update of Qubix OS brings it back. |
@@ -162,4 +163,4 @@ These are in Settings, Wireless, Bluetooth Devices. See [Pair a Bluetooth Device
 | An app from the catalogue of M5Stack has a problem. | [Official Apps](6-apps/08-official-apps.md) |
 | Any other app has a problem. | [The Apps](6-apps/README.md) |
 
-**Back:** [Using Qubix OS](README.md)
+**Next:** [Update, Back Up and Recover](8-update-back-up-and-recover.md) · **Back:** [Using Qubix OS](README.md)

@@ -1,6 +1,6 @@
 #!/bin/sh
 # After removing: Wi-Fi has its own settings again from the next restart on, sessions forget the services,
-# and the stock launcher starts if nothing has the screen.
+# and the stock launcher starts if nothing has the screen. Files in home folders stay, also after purging. Before an update it does nothing.
 set -e
 root=${DPKG_ROOT:-}
 # postinst and postrm have the same function. A test compares them.
@@ -18,6 +18,18 @@ whose() {
 test_copy_runs() {
   pgrep -f '^(/[^ ]*/qubix-dev/bin/qubix-system|[^ ]*sh /[^ ]*/qubix-dev/device\.sh run)( |$)' >/dev/null 2>&1
 }
+source="$root/etc/apt/sources.list.d/qubix-os.sources"
+case "$1" in
+remove | abort-install | abort-upgrade)
+  # The key of the APT repository is gone with the package, and without it every apt update would fail. dpkg leaves the file that names
+  # the repository, as somebody may have changed it. So it waits under a name that apt doesn't read, and preinst brings it back.
+  if [ -f "$source" ] && [ ! -e "$root/usr/share/keyrings/qubix-os-archive-keyring.gpg" ]; then mv -f "$source" "$source.dpkg-removed"; fi
+  ;;
+purge)
+  rm -f "$source.dpkg-removed"
+  rm -rf "$root/var/cache/qubix-updates"
+  ;;
+esac
 if [ "$1" = remove ]; then
   ours="$root/usr/lib/firmware/updates/brcm/brcmfmac43439-sdio.raspberrypi,0-compute-module.txt"
   if [ -e "$ours" ]; then

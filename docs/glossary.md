@@ -12,13 +12,16 @@ This page says what the words in Qubix OS and in these pages mean. Each thing ha
 | --- | --- |
 | **ADB** | The Android Debug Bridge is a program on your computer that copies files to the device and runs commands there, over USB. |
 | **`apt`** | It is the program that installs and removes software on Debian, the Linux of the device. |
+| **APT Repository** | It is a server with packages and a signed list of them, where `apt` finds new versions. Qubix OS has one of its own. |
 | **Cap** | It is a module that plugs into the 14-pin connector of the device. The LoRa cap (`Cap-LoRa-1262`) has LoRa radio and GPS. The CC1101 cap (`Cap-CC1101`) has a radio below 1 GHz and NFC. |
 | **Command Line**, **Shell** | It is a screen where you type commands. The Terminal app has one. |
 | **Device** | It is the M5Stack CardputerZero. |
 | **EXT Power**, **Grove Power** | They are the 5 volts for a cap, and for the Grove port. |
 | **Grove Port** | It is a small socket for sensors and other units. |
 | **Home Folder**, `~` | It is the folder with your own files, such as `/home/ada`. |
+| **Mirror** | It is another server with the same files. It helps when the first one can't be reached. |
 | **Qubix OS** | It is the system that these pages are about: a home screen and its apps. It is installed on the device and stays there. |
+| **Rollback** | It installs the version from before the last update again. |
 | **Root**, **`sudo`** | Root is the user who may change everything. `sudo` lets you do one thing as root, after your password. |
 | **Power Switch** | It is the slide switch that gives the device its power. Use [Turn Off](1-using-qubix-os/3-home-screen.md#turn-off-or-restart) first. |
 | **Side Switch** | It is the switch on the case with two positions. On **Host** the device uses keyboards, USB sticks and Ethernet. On **Slave** a computer can use the device. |
@@ -100,9 +103,11 @@ This page says what the words in Qubix OS and in these pages mean. Each thing ha
 | **Helper** | It is a small program that does one thing for an app, such as holding the power of a cap. |
 | **Interface Revision** | It is the number of the interface between the kit and an app. Both must have the same. |
 | **Launcher** | It is the program that has the screen when no app does: Qubix OS or the stock launcher. |
+| **Manifest** | It is a file that lists other files with their sizes and checksums, such as those of a release or a backup. |
 | **Overlay** | It is a file that tells Linux which hardware is connected to its pins. |
 | **Package** | It is the file that installs Qubix OS, for Debian's program `apt`. |
 | **Pseudoterminal** | It lets a program believe that it runs in a terminal. |
+| **Slot** | It is one of two places on a card for a whole system. One runs while the other is updated. It is only [planned](3-changing-qubix-os/3-system/21-updates-and-images.md#track-2-the-image). |
 | **SPI** | It is the set of wires over which the device talks to a chip on a cap. |
 | **Stand-In** | It is a small program that plays the part of another in a test, such as `sudo`. |
 | **Test Copy** | It is a second Qubix OS on the device, in the folder `~/qubix-dev`, to try a change. `./qubix push` sends it from the computer, and `./qubix stop` ends it. It has its own apps, settings and files. |

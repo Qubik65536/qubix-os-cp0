@@ -1302,7 +1302,7 @@ let device_apps () =
   Files.write deb "package";
   is "a package" "when it starts next.\nRestart the device once, so that it works." (Device.install_package ~serial deb);
   check "also of the same version" (Str_find.contains (Files.read (at [ "apt" ])) "--reinstall");
-  check "its copy on the device is gone" (not (Array.exists (fun name -> String.starts_with ~prefix:"qubix-package." name && Sys.file_exists ("/tmp/" ^ name ^ "/" ^ Filename.basename deb)) (Sys.readdir "/tmp")));
+  check "its copy on the device is gone" (not (Array.exists (fun name -> String.starts_with ~prefix:"qubix-package." name && Sys.file_exists ("/var/tmp/" ^ name ^ "/" ^ Filename.basename deb)) (Sys.readdir "/var/tmp")));
   Files.write (at [ "refuse" ]) "";
   is "a package that apt refuses" "E: held" (Device.install_package ~serial deb);
   Files.remove (at [ "user"; "qubix-dev" ]);
@@ -1705,8 +1705,9 @@ let browser_pages () =
 let debian () =
   let root = repository () in
   let read path = Files.read (Filename.concat root path) in
-  check "the version" (Package.version_of (read "build.zig.zon") |> Result.is_ok);
-  check "no version" (Result.is_error (Package.version_of ".name = .qubix,\n"));
+  check "the version" (Package.version_of (read "VERSION") |> Result.is_ok);
+  check "a version" (Package.version_of "10.2.1\n" = Ok "10.2.1");
+  List.iter (fun text -> check (Printf.sprintf "no version: %S" text) (Result.is_error (Package.version_of text))) [ ""; "0.1\n"; "0.1.\n"; "v0.1.0\n"; "0.1.0\n0.1.1\n" ];
   let files = Package.files ~read ~programs:[ ("qubix-system", "\x7fELF") ] in
   let there = List.map (fun (path, _, _) -> "/" ^ path) files in
   let text path = match List.find_opt (fun (name, _, _) -> name = path) files with Some (_, text, _) -> text | None -> "" in
@@ -1724,7 +1725,17 @@ let debian () =
       ("usr/bin/qubix", "/usr/lib/qubix/rime-ice");
       ("usr/bin/qubix", "/usr/lib/qubix/light-pin");
       ("usr/lib/systemd/system-shutdown/qubix-dark", "/usr/lib/qubix/light-pin");
+      ("etc/apt/sources.list.d/qubix-os.sources", "/usr/share/keyrings/qubix-os-archive-keyring.gpg");
+      ("usr/bin/qubix-update", "/usr/share/keyrings/qubix-os-archive-keyring.gpg");
+      ("usr/bin/qubix-update", "/etc/apt/sources.list.d/qubix-os.sources");
+      ("usr/bin/qubix-update", "/usr/lib/systemd/user/APPLaunch.service.d/50-qubix.conf");
     ];
+  List.iter
+    (fun name -> check (name ^ " can be started") (List.exists (fun (path, _, mode) -> path = "usr/bin/" ^ name && mode = 0o755) files))
+    [ "qubix"; "qubix-update"; "qubix-backup" ];
+  (* What gpg --dearmor makes of the same file. *)
+  check "the key of the APT repository"
+    (Archive.sha256 (text "usr/share/keyrings/qubix-os-archive-keyring.gpg") = "c13d8bd8fbe3602504244e40d36034c36744617227f87085a098eaab70493ec7");
   check "the picture of the tile" (String.starts_with ~prefix:"\x89PNG" (text "usr/share/APPLaunch/share/images/qubix.png"));
   check "the cube of the tile" (Package.cube_at 0. (-0.4) = Some (0xcf, 0xda, 0xe2) && Package.cube_at 0.9 0. = None);
   check "folders come before what is in them" (Package.folders_of [ "usr/lib/a"; "usr/b" ] = [ "usr"; "usr/lib" ]);
@@ -1732,7 +1743,7 @@ let debian () =
     (fun name ->
       let status = Sys.command (Filename.quote_command "sh" [ "-n"; Filename.concat root ("packaging/" ^ name) ]) in
       check (name ^ " is a shell script") (Sys.win32 || status = 0))
-    [ "qubix"; "rime-ice"; "postinst"; "prerm"; "postrm"; "dark-when-off"; "light-pin" ];
+    [ "qubix"; "rime-ice"; "preinst"; "postinst"; "prerm"; "postrm"; "dark-when-off"; "light-pin" ];
   let programs = [ ("snake", "\x7fELF/home/ada/\000/home/ada/my qubix/kit/lib.rs"); ("music", "\x7fELF/home/ada/my qubi"); ("empty", "") ] in
   (match Package.folder_warning ~folder:"/home/ada/my qubix" programs with
   | Some text -> check "only the program with the path is named" (Str_find.contains text ": snake.\n")
@@ -1742,7 +1753,8 @@ let debian () =
   check "a Debian package" (String.starts_with ~prefix:"!<arch>\ndebian-binary   " package);
   List.iter
     (fun text -> check ("the package has " ^ text) (Str_find.contains package text))
-    [ "Package: qubix-os\nVersion: 1.2.3\nArchitecture: arm64\n"; "librime1t64 | librime1, rime-data-luna-pinyin, procps\nRecommends: "; "./usr/lib/systemd/user/default.target.wants/qubix.service"; "  usr/bin/qubix\n"; "./postinst" ]
+    [ "Package: qubix-os\nVersion: 1.2.3\nArchitecture: arm64\n"; "librime1t64 | librime1, rime-data-luna-pinyin, procps, ca-certificates, curl, gpgv, python3\nRecommends: "; "./usr/lib/systemd/user/default.target.wants/qubix.service"; "  usr/bin/qubix\n"; "./postinst"; "./conffiles"; "\000/etc/apt/sources.list.d/qubix-os.sources\n\000" ];
+  check "dpkg looks after the checksum of a settings file itself" (not (Str_find.contains package "  etc/apt/sources.list.d/qubix-os.sources\n"))
 
 (* A scratch folder with stand-ins for programs of the device, in front of the PATH. [act] gets the path of a file in it
    and a function that runs a script there, with its output and exit status. *)
@@ -2372,7 +2384,7 @@ let maintainers () =
           put [ "asked" ] "";
           put [ "run"; "1000"; "qubix-launcher" ] "";
           (* No system may be touched, neither its sessions nor its firmware. *)
-          put [ name ] (Commands.replace_all [ ("/run/user", at [ "run" ]); ("/usr/lib/firmware", at [ "firmware" ]); ("/proc/self/cgroup", at [ "cgroup" ]) ] (Files.read (Filename.concat (repository ()) ("packaging/" ^ name))));
+          put [ name ] (Commands.replace_all [ ("/run/user", at [ "run" ]); ("/usr/lib/firmware", at [ "firmware" ]); ("/proc/self/cgroup", at [ "cgroup" ]); ("/var/cache/qubix-updates", at [ "updates" ]); ("/etc/apt/sources.list.d", at [ "sources" ]) ] (Files.read (Filename.concat (repository ()) ("packaging/" ^ name))));
           Unix.putenv "DPKG_ROOT" root;
           let said, status = run (at [ name ]) [ argument ] in
           Unix.putenv "DPKG_ROOT" "";

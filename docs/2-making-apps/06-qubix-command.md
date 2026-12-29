@@ -252,6 +252,8 @@ On the device, sudo apt install ./qubix-os_0.1.0_arm64.deb installs it.
 Over USB, ./qubix package --install builds and installs it in one go.
 ```
 
+A file with the checksum of the package lies beside it, `….deb.sha256`. Copy both to the device if you install it with [`qubix-update --file`](../1-using-qubix-os/8-update-back-up-and-recover.md#update-with-qubix-update).
+
 This package has all apps. On a computer without Rust for the device, the five apps in Rust are left out and the package is smaller.
 
 ## Send a Test Copy

@@ -1,0 +1,865 @@
+#!/bin/bash
+# qubix-backup: puts your settings, scores and files of Qubix OS into one archive, and brings them back.
+#
+# It works for one user and needs no root. The archive also fits another installation, as its paths don't name a home folder.
+# docs/3-changing-qubix-os/3-system/21-updates-and-images.md has the format.
+set -euo pipefail
+# The archive has passwords of channels, and is for nobody else.
+umask 077
+
+usage() {
+  cat <<'TEXT'
+Usage: qubix-backup <command> [options]
+
+  --export [file]    Save your files of Qubix OS, in your home folder or as this .tar.gz file.
+  --verify <file>    Check that a backup is complete, and say what it is. It changes nothing.
+  --restore <file>   Bring the files of a backup back. What they replace goes into a folder of its own.
+
+  --include-media    With --export: also save music, photos, recordings and screenshots.
+  --user <name>      As root: whose files are meant.
+  --json             Print the result as one JSON object.
+  --help             Show this text.
+TEXT
+}
+
+action=
+file=
+media=no
+json=no
+user=
+# Before anything can be wrong, so that a program that waits for JSON gets it in any order.
+for argument in "$@"; do if [ "$argument" = --json ]; then json=yes; fi; done
+
+# Ends with an error about the arguments. As JSON it has the same fields as every other answer.
+wrong() {
+  if [ $json = yes ]; then
+    python3 -I -c '
+import json, sys
+action, file, message = sys.argv[1:]
+print(json.dumps({"schema_version": 1, "action": action or None, "ok": False, "file": file or None, "qubix_version": None, "created_at": None,
+                  "includes_media": None, "entries": 0, "bytes": 0, "skipped": [], "replaced_folder": None, "error": {"code": "usage", "message": message}}))' \
+      "$action" "$file" "$1 See qubix-backup --help."
+  else echo "qubix-backup: $1 See qubix-backup --help." >&2; fi
+  exit 2
+}
+
+while [ $# -gt 0 ]; do
+  case $1 in
+  --export | --verify | --restore)
+    if [ -n "$action" ]; then wrong "Only one command at a time."; fi
+    action=${1#--}
+    if [ $# -gt 1 ] && [ "${2#-}" = "$2" ]; then
+      file=$2
+      shift
+    elif [ "$action" != export ]; then wrong "--$action needs the path of a backup."; fi
+    ;;
+  --include-media) media=yes ;;
+  --json) ;;
+  --user)
+    if [ $# -lt 2 ]; then wrong "--user needs a name."; fi
+    user=$2
+    shift
+    ;;
+  --help | -h)
+    usage
+    exit 0
+    ;;
+  *) wrong "There is no option $1." ;;
+  esac
+  shift
+done
+if [ -z "$action" ]; then
+  if [ $json = yes ]; then wrong "A command is missing."; fi
+  usage >&2
+  exit 2
+fi
+if [ $media = yes ] && [ "$action" != export ]; then wrong "--include-media is only for --export. A backup is always restored whole."; fi
+
+# With sudo and over ADB this runs as root. The files belong to a user, and what is written has to belong to them too.
+if [ "$(id -u)" = 0 ]; then
+  user=${user:-${SUDO_USER:-}}
+  if [ -z "$user" ] || [ "$user" = root ]; then wrong "Say whose files are meant, with --user and a name."; fi
+  home=$(getent passwd "$user" | cut -d: -f6) || home=
+  if [ -z "$home" ]; then wrong "There is no user $user."; fi
+  set -- "--$action"
+  if [ -n "$file" ]; then set -- "$@" "$file"; fi
+  if [ $media = yes ]; then set -- "$@" --include-media; fi
+  if [ $json = yes ]; then set -- "$@" --json; fi
+  exec runuser -u "$user" -- env HOME="$home" "$0" "$@"
+elif [ -n "$user" ] && [ "$user" != "$(id -un)" ]; then wrong "Only root may choose another user."; fi
+
+version=$(dpkg-query -W -f='${Version}' qubix-os 2>/dev/null) || version=
+
+exec python3 -I - "$action" "$file" "$media" "$json" "$version" <<'PYTHON'
+import errno
+import gzip
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import zlib
+from array import array
+
+SCHEMA_VERSION = 1
+MANIFEST = "backup-manifest.json"
+# The device has about 140 MiB of memory free, and all names and checksums have to fit in a part of that. Folders count as files.
+MAX_ENTRIES = 20000
+MAX_MANIFEST = 8 * 1024 * 1024
+MAX_NAME = 4096
+# What the headers of one file in a backup may take together.
+MAX_HEADER = 1024 * 1024
+LEAST_FREE = 256 * 1024 * 1024
+# What the manifest says about a file beside its name, at most.
+ENTRY = 128
+# What a file takes on the card beside its contents: its name in a folder, and its times and rights.
+RECORD = 1024
+# How much the files may grow while a backup is written. An open app writes a little all the time.
+GROWTH = 4 * 1024 * 1024
+# What a user makes with the apps, in the home folder.
+APPS = "data/apps"
+FILES = ["notes.md"]
+FOLDERS = ["golang", "ocaml", "python", "rust", "sub-ghz", "tracker", "tracks"]
+MEDIA = ["Music", "photos", "recordings", "screenshots"]
+# What a compiler made can be made again. It is a folder with this name in the tree of its language, beside one of these files. Anywhere
+# else such a name is the user's own.
+BUILT = {"rust": ("target", ["Cargo.toml"]), "ocaml": ("_build", ["dune-project", "dune-workspace"]), "python": ("__pycache__", [])}
+# These are about this device at this moment. An old airtime would let Messages send more than the rules of the region allow.
+MOMENTARY = {
+    "state/cap", "state/clipboard", "state/messages-airtime-lora", "state/messages-airtime-sub-ghz", "state/pinyin.sock",
+    "state/practice", "state/usb-receiver",
+}
+
+
+class Refused(Exception):
+    def __init__(self, code, message, replaced=None):
+        super().__init__(message)
+        self.code, self.replaced = code, replaced
+
+
+asked_to_stop = False
+
+
+def ask_to_stop(*_):
+    """Ctrl+C, a closed terminal and kill only leave a note. An exception right here could come between moving a file and writing down
+    where it went, or in the middle of putting files back."""
+    global asked_to_stop
+    asked_to_stop = True
+
+
+def may_stop():
+    """Ends the work, at a place where nothing is half done."""
+    if asked_to_stop:
+        raise KeyboardInterrupt
+
+
+def damaged():
+    return Refused("bad_backup", "The file is damaged, or it is no backup.")
+
+
+def exists(file):
+    return Refused("exists", f"{file} is there already. Choose another name.")
+
+
+def too_many():
+    return Refused("too_many", f"These are more than {MAX_ENTRIES} files and folders, or their names are too long for one backup. Move away what isn't from Qubix OS, or leave out --include-media.")
+
+
+def check_stopped():
+    """Open apps save what they have when they close, over whatever was restored."""
+    try:
+        status = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "qubix-system"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+    except OSError:
+        status = None
+    # Ctrl+C also ends pgrep, and then its answer means nothing.
+    may_stop()
+    if status == 0:
+        raise Refused("running", "Qubix OS has the screen, and its apps would save over the restored files. Type qubix launcher open stock over ADB or SSH, and then try again there.")
+    # Only 1 means that nothing was found. Anything else is no answer.
+    if status != 1:
+        raise Refused("unknown", "It can't be known whether Qubix OS runs, as pgrep is missing or fails. Type sudo apt install --reinstall procps, and try again. Nothing has changed.")
+
+
+def music_folder(home):
+    """Where Music looks, as kit/paths.zig finds it."""
+    if os.environ.get("XDG_MUSIC_DIR"):
+        return os.environ["XDG_MUSIC_DIR"]
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+    try:
+        with open(os.path.join(base, "user-dirs.dirs"), encoding="utf-8", errors="replace") as file:
+            found = re.findall(r'^XDG_MUSIC_DIR="(\$HOME)?(/[^"\n]+)"$', file.read(65536), re.MULTILINE)
+    except OSError:
+        found = []
+    return (home if found[-1][0] else "") + found[-1][1] if found else os.path.join(home, "Music")
+
+
+def places():
+    """Each part of a backup, by its name in the archive, and where it is for this user. As kit/paths.zig finds them."""
+    moved = os.environ.get("QUBIX_HOME")
+    home = moved or os.environ["HOME"]
+
+    def base(variable, usual):
+        return os.path.join((not moved and os.environ.get(variable)) or os.path.join(home, usual), "qubix")
+
+    # Installed apps have a place of their own, which neither QUBIX_HOME nor XDG_DATA_HOME moves. It comes before "data", which it is in.
+    found = {}
+    apps = os.environ.get("QUBIX_APPS") or (os.path.isabs(os.environ["HOME"]) and os.path.join(os.environ["HOME"], ".local/share/qubix/apps"))
+    if apps:
+        found[APPS] = os.path.abspath(apps)
+    found |= {
+        "config": base("XDG_CONFIG_HOME", ".config"),
+        "data": base("XDG_DATA_HOME", ".local/share"),
+        "state": base("XDG_STATE_HOME", ".local/state"),
+    }
+    found.update({f"home/{name}": os.path.join(home, name) for name in FILES + FOLDERS + MEDIA})
+    if not moved:
+        found["home/Music"] = music_folder(home)
+    return found
+
+
+def is_momentary(name):
+    return any(name == one or name.startswith(one + "/") for one in MOMENTARY)
+
+
+class Budget:
+    """Counts what the names in a backup take. Each file, each folder and what is skipped counts when it is found, so that no home folder
+    fills the memory before somebody looks."""
+
+    def __init__(self):
+        self.count, self.bytes = 0, 0
+
+    def take(self, name):
+        self.count += 1
+        self.bytes += len(json.dumps(name)) + ENTRY
+        # The rest of the manifest needs a little too.
+        if self.count > MAX_ENTRIES or self.bytes > MAX_MANIFEST - 4096:
+            raise too_many()
+
+
+def names_in(name, folder, budget):
+    """What is in a folder, by the names in the archive and in order."""
+    names = []
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            names.append(f"{name}/{entry.name}")
+            budget.take(names[-1])
+    return sorted(names)
+
+
+def built_in(name, folder, names):
+    """The folder of a compiler among the [names] that are in a folder, or None."""
+    above, _, tree = name.partition("/")
+    built, marks = BUILT.get(tree.split("/")[0], (None, [])) if above == "home" else (None, [])
+    one = f"{name}/{built}"
+    if built is None or one not in names or (marks and not any(f"{name}/{mark}" in names for mark in marks)):
+        return None
+    return one if stat.S_ISDIR(os.lstat(os.path.join(folder, built)).st_mode) else None
+
+
+def files_in(name, path, budget, skipped):
+    """The regular files at a path and below it, as (name in the archive, path). A link isn't followed: it may lead anywhere."""
+    waiting = [name]
+    while waiting:
+        may_stop()
+        found = waiting.pop()
+        place = path + found[len(name) :]
+        try:
+            kind = os.lstat(place).st_mode
+        except FileNotFoundError:
+            continue
+        if is_momentary(found):
+            continue
+        if stat.S_ISREG(kind):
+            yield found, place
+        elif stat.S_ISDIR(kind):
+            names = names_in(found, place, budget)
+            left_out = (APPS, built_in(found, place, names))
+            waiting += [one for one in reversed(names) if one not in left_out]
+        elif skipped is not None:
+            skipped.append(found)
+
+
+def root_of(name, path):
+    """A folder may be a link that the user made, such as Music on a USB stick. A single file that is a link is somebody else's file."""
+    return path if name.removeprefix("home/") in FILES else os.path.realpath(path)
+
+
+def roots_to_save(media):
+    return [(name, root_of(name, path)) for name, path in places().items() if media or name.removeprefix("home/") not in MEDIA]
+
+
+def files_to_save(media, skipped=None):
+    """Every file for a backup. It is walked twice, so that no list of all files is in the memory. [skipped] gets what is no plain file."""
+    budget = Budget()
+    for name, root in roots_to_save(media):
+        yield from files_in(name, root, budget, skipped)
+
+
+def check_outside(file, media):
+    """A backup in a folder that it saves would have itself in it, and would be replaced by half of itself when it is restored."""
+    for _, root in roots_to_save(media):
+        root = os.path.join(os.path.realpath(os.path.dirname(root)), os.path.basename(root))
+        above = file
+        while True:
+            if above == root or (os.path.exists(above) and os.path.exists(root) and os.path.samefile(above, root)):
+                raise Refused("bad_path", f"{root} is saved too, so the backup would have itself in it. Choose another folder, such as your home folder.")
+            if above == os.path.dirname(above):
+                break
+            above = os.path.dirname(above)
+
+
+def check_space(folder, needed):
+    free = shutil.disk_usage(folder).free
+    if free < needed + LEAST_FREE:
+        raise Refused("low_space", f"{folder} has {free // 1048576} MiB free, and this needs {(needed + LEAST_FREE) // 1048576}. Delete something first.")
+
+
+def device_of(folder):
+    return os.stat(folder).st_dev
+
+
+class Space:
+    """What is needed on each file system. A file takes whole blocks, so many small ones take far more than what is in them."""
+
+    def __init__(self):
+        self.places = {}
+
+    def add(self, folder, size, folders=0):
+        """One file with this many bytes, in or below a folder that is there, and new folders for it."""
+        device = device_of(folder)
+        if device not in self.places:
+            self.places[device] = [folder, max(4096, os.statvfs(folder).f_frsize), 0]
+        block = self.places[device][1]
+        self.places[device][2] += (-(-size // block) + folders) * block + RECORD
+
+    def check(self):
+        for folder, _, needed in self.places.values():
+            check_space(folder, needed)
+
+
+def check_not_in_memory(folder):
+    """/tmp of the device is in its memory, which is small and forgets everything at a restart."""
+    best = ("", "")
+    try:
+        with open("/proc/self/mounts", encoding="utf-8", errors="surrogateescape") as file:
+            for line in file:
+                _, place, kind = line.split(" ")[:3]
+                place = place.replace("\\040", " ")
+                if (folder + "/").startswith(place.rstrip("/") + "/") and len(place) >= len(best[0]):
+                    best = (place, kind)
+    except OSError:
+        return
+    if best[1] in ("tmpfs", "ramfs"):
+        raise Refused("in_memory", f"{folder} is in the memory of the device and is gone after a restart. Choose another folder.")
+
+
+class Digest:
+    """Hashes and counts what is read through it."""
+
+    def __init__(self, file):
+        self.file, self.sha256, self.size = file, hashlib.sha256(), 0
+
+    def read(self, size=-1):
+        may_stop()
+        data = self.file.read(size)
+        self.sha256.update(data)
+        self.size += len(data)
+        return data
+
+
+def member_of(name, size, mode, changed):
+    # No user and no group: the files belong to whoever restores them.
+    member = tarfile.TarInfo(name)
+    member.size, member.mode, member.mtime = size, mode, int(changed)
+    return member
+
+
+def space_for(name, size):
+    """The most that a file takes in an archive when it can't be made smaller: its contents, and what tar and gzip write about them."""
+    return size + size // 1024 + 3 * RECORD + 4 * len(name)
+
+
+def write_archive(into, files, about, manifest, room):
+    """Writes the files, and after them the manifest, which grows meanwhile in the file [manifest]. The files get no more than [room]."""
+    manifest.write(json.dumps(about)[:-1].encode("ascii") + b', "entries": [')
+    count = 0
+    with tarfile.open(fileobj=into, mode="w:gz", compresslevel=6, format=tarfile.PAX_FORMAT) as archive:
+        for name, path in files:
+            # A pipe that took the place of the file wouldn't be waited for.
+            with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
+                found = os.fstat(file.fileno())
+                if not stat.S_ISREG(found.st_mode):
+                    raise Refused("changed", f"{path} was changed meanwhile. Close the apps, and try again.")
+                room -= space_for(name, found.st_size)
+                if room < 0:
+                    raise Refused("changed", "Your files grew while the backup was written, and there may be no room for all of them. Stop recordings and copies, and try again.")
+                digest = Digest(file)
+                try:
+                    archive.addfile(member_of(f"files/{name}", found.st_size, found.st_mode & 0o777, found.st_mtime), digest)
+                except OSError as error:
+                    if error.errno is None:
+                        raise Refused("changed", f"{path} was changed meanwhile. Close the apps, and try again.") from error
+                    raise
+            # tarfile remembers every member otherwise.
+            archive.members.clear()
+            entry = json.dumps({"path": name, "size": found.st_size, "sha256": digest.sha256.hexdigest()})
+            manifest.write((",\n" if count else "\n").encode() + entry.encode("ascii"))
+            count += 1
+            if count > MAX_ENTRIES or manifest.tell() > MAX_MANIFEST - 16:
+                raise too_many()
+        manifest.write(b"\n]}\n")
+        size = manifest.tell()
+        manifest.seek(0)
+        archive.addfile(member_of(MANIFEST, size, 0o600, time.time()), manifest)
+
+
+def is_known(name):
+    """Whether a name in an archive is one that this program writes. Anything else could lead out of the folders."""
+    parts = name.split("/")
+    if len(name) > MAX_NAME or "\0" in name or any(part in ("", ".", "..") for part in parts) or len(parts) < 2:
+        return False
+    if parts[0] in ("config", "data", "state"):
+        return name != APPS
+    return parts[0] == "home" and (len(parts) == 2 and parts[1] in FILES or len(parts) > 2 and parts[1] in FOLDERS + MEDIA)
+
+
+class Limited:
+    """Refuses a header without an end: it may say that it has a gigabyte, and tarfile would keep all of it in the memory."""
+
+    def __init__(self, file):
+        self.file = file
+        self.before_header()
+
+    def before_header(self):
+        self.left = MAX_HEADER
+
+    def before_contents(self, size):
+        # tarfile reads whole blocks.
+        self.left = size + MAX_HEADER
+
+    def read(self, size=-1):
+        if size is None or not 0 <= size <= self.left:
+            raise damaged()
+        self.left -= size
+        return self.file.read(size)
+
+    def seek(self, *place):
+        return self.file.seek(*place)
+
+    def tell(self):
+        return self.file.tell()
+
+
+def checked_manifest(text):
+    """The manifest from its text, when each entry has what an entry needs."""
+    about = json.loads(text)
+    if not isinstance(about, dict) or not isinstance(about.get("schema_version"), int):
+        raise Refused("bad_backup", "The backup has no manifest, so it isn't complete.")
+    if about["schema_version"] > SCHEMA_VERSION:
+        raise Refused("newer_format", "A newer Qubix OS made this backup. Update this one first.")
+    entries, skipped = about.get("entries"), about.get("skipped", [])
+    are_right = isinstance(entries, list) and len(entries) <= MAX_ENTRIES and isinstance(skipped, list) and all(isinstance(one, str) for one in skipped)
+    if not are_right or not all(isinstance(one, dict) and type(one.get("path")) is str and type(one.get("size")) is int and type(one.get("sha256")) is str for one in entries):
+        raise Refused("bad_backup", "The manifest of the backup is damaged.")
+    return about
+
+
+def line_of(name, size, sha256):
+    return f"{size} {sha256} {name}\0".encode("utf-8", "surrogatepass")
+
+
+def open_backup(path):
+    # A pipe would be waited for, and can't be read twice.
+    handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    if not stat.S_ISREG(os.fstat(handle).st_mode):
+        os.close(handle)
+        raise Refused("bad_path", f"{path} is no file.")
+    return open(handle, "rb")
+
+
+def read_archive(file, each=None):
+    """Reads a whole backup from an open file and compares each file in it with the manifest. [each] gets the name, the member and its
+    contents first. It gives back the manifest, and a checksum over everything that a restore uses.
+
+    The manifest comes last and lists the files in their order. So one checksum over all of them is enough until then."""
+    names, length, text, all_found, seal = set(), 0, None, hashlib.sha256(), hashlib.sha256()
+    file.seek(0)
+    try:
+        with gzip.open(file, "rb") as unpacked, tarfile.open(fileobj=(limited := Limited(unpacked)), mode="r:") as archive:
+            while (member := archive.next()) is not None:
+                archive.members.clear()
+                limited.before_contents(member.size)
+                if not member.isreg() or member.issparse():
+                    raise Refused("bad_backup", "The backup has something else than files in it.")
+                contents = archive.extractfile(member)
+                if member.name == MANIFEST and text is None:
+                    if member.size > MAX_MANIFEST:
+                        raise Refused("bad_backup", "The manifest of the backup is too large.")
+                    text = b"".join(iter(lambda: contents.read(65536), b""))
+                    limited.before_header()
+                    continue
+                name = member.name.removeprefix("files/")
+                if name == member.name or name in names or not is_known(name):
+                    raise Refused("bad_backup", f"The backup has a file that doesn't belong there: {member.name[:200]!r}.")
+                names.add(name)
+                length += len(name)
+                if len(names) > MAX_ENTRIES or length > MAX_MANIFEST:
+                    raise Refused("bad_backup", "The backup has more files than this program ever puts into one.")
+                digest = Digest(contents)
+                if each:
+                    each(name, member, digest)
+                while digest.read(65536):
+                    pass
+                limited.before_header()
+                line = line_of(name, digest.size, digest.sha256.hexdigest())
+                all_found.update(line)
+                seal.update(line + f"{member.mode} {member.mtime}\0".encode())
+            # gzip has a checksum and a length at its end, and Python compares them only when all is read. tar fills up with some zeros.
+            for _ in range(MAX_HEADER // 65536):
+                rest = unpacked.read(65536)
+                if rest.strip(b"\0"):
+                    raise damaged()
+                if not rest:
+                    break
+            else:
+                raise damaged()
+        names.clear()
+        # The bytes and the text aren't both needed, and each can have 8 MiB.
+        text = (text or b"null").decode("utf-8")
+        seal.update(text.encode("utf-8"))
+        about = checked_manifest(text)
+        del text
+    except (tarfile.TarError, zlib.error, EOFError, ValueError, RecursionError) as error:
+        raise damaged() from error
+    except OSError as error:
+        if error.errno is None:
+            raise damaged() from error
+        raise
+    all_listed = hashlib.sha256()
+    for entry in about["entries"]:
+        all_listed.update(line_of(entry["path"], entry["size"], entry["sha256"]))
+    if all_listed.digest() != all_found.digest():
+        raise Refused("bad_backup", "The files of the backup aren't those of its manifest, so it is damaged.")
+    return about, seal.digest()
+
+
+def publish(source, target):
+    """Gives a file its name, unless something has that name. Looking first wouldn't do, as another program can be faster."""
+    import ctypes
+
+    try:
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+    except AttributeError:
+        status, error = -1, errno.ENOSYS
+    else:
+        # Both paths are whole ones, and 1 is RENAME_NOREPLACE.
+        status = rename(-1, os.fsencode(source), -1, os.fsencode(target), 1)
+        error = ctypes.get_errno()
+    try:
+        if status and error in (errno.ENOSYS, errno.EINVAL, errno.ENOTSUP):
+            # Some file systems don't know that. A second name for the same file isn't given either when it is taken.
+            os.link(source, target)
+            os.unlink(source)
+        elif status:
+            raise OSError(error, os.strerror(error), target)
+    except FileExistsError as found:
+        raise exists(target) from found
+    # The name is on the card before anybody hears that the backup is complete.
+    try:
+        folder = os.open(os.path.dirname(target), os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+    except OSError as failed:
+        # Some file systems can't do this for a folder.
+        if failed.errno not in (errno.EINVAL, errno.ENOTSUP):
+            raise Refused("unconfirmed", f"The backup is in {target}, but nobody knows whether it would survive a power cut now: {failed.strerror}. Type sync, and then qubix-backup --verify with this file.") from failed
+
+
+def export(file, media, version):
+    now = time.gmtime()
+    if not file:
+        file = os.path.join(os.environ["HOME"], f"qubix-backup-{time.strftime('%Y%m%d-%H%M%S', now)}.tar.gz")
+    file = os.path.abspath(file)
+    folder = os.path.realpath(os.path.dirname(file))
+    if not os.path.isdir(folder):
+        raise Refused("bad_path", f"There is no folder {folder}.")
+    check_outside(os.path.join(folder, os.path.basename(file)), media)
+    if os.path.lexists(file):
+        raise exists(file)
+    check_not_in_memory(folder)
+    skipped, size = [], 0
+    for name, path in files_to_save(media, skipped):
+        size += space_for(name, os.lstat(path).st_size)
+    if not size:
+        raise Refused("nothing", "There are no files of Qubix OS to save.")
+    size += GROWTH
+    # The manifest is there twice until the backup is complete.
+    check_space(folder, size + 2 * MAX_MANIFEST)
+    about = {
+        "schema_version": SCHEMA_VERSION, "qubix_version": version or None, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", now),
+        "includes_media": media, "skipped": skipped,
+    }
+    # The backup gets its name only when it is complete. So there is never half of one, also when the power goes.
+    handle, unfinished = tempfile.mkstemp(prefix=".qubix-backup-", dir=folder)
+    try:
+        with open(handle, "wb") as into, tempfile.TemporaryFile(dir=folder) as manifest:
+            write_archive(into, files_to_save(media), about, manifest, size)
+            into.flush()
+            os.fsync(into.fileno())
+        with open_backup(unfinished) as archive:
+            about, _ = read_archive(archive)
+        # Something else may have filled the card meanwhile. Without the backup there is room again.
+        check_space(folder, 0)
+        publish(unfinished, os.path.join(folder, os.path.basename(file)))
+    finally:
+        # Only this one is ours to delete. When all went well it has its name.
+        if os.path.lexists(unfinished):
+            os.unlink(unfinished)
+    return file, about, None
+
+
+def move(source, target):
+    """Moves a file. On another file system it is complete under a name that nobody has before it gets its own."""
+    try:
+        os.replace(source, target)
+        return
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+    handle, unfinished = tempfile.mkstemp(prefix=".qubix-restore-", dir=os.path.dirname(target))
+    try:
+        with open(handle, "wb") as into, open(source, "rb") as file:
+            shutil.copyfileobj(file, into, 65536)
+            into.flush()
+            os.fsync(into.fileno())
+        shutil.copystat(source, unfinished)
+        os.replace(unfinished, target)
+    except BaseException:
+        os.unlink(unfinished)
+        raise
+    os.unlink(source)
+
+
+def is_same(path, entry, mode):
+    """Whether a file already has the contents that the backup has for it, and rights that are as good: its owner may do as much, such as
+    start an app, and others may read or change no more. A USB stick may know no exact rights."""
+    try:
+        found = os.stat(path)
+    except FileNotFoundError:
+        return False
+    if found.st_size != entry["size"] or mode & 0o700 & ~found.st_mode or found.st_mode & 0o066 & ~mode:
+        return False
+    with open(path, "rb") as file:
+        digest = Digest(file)
+        while digest.read(65536):
+            pass
+    return digest.sha256.hexdigest() == entry["sha256"]
+
+
+def rights_of(member):
+    """The rights that a restored file gets. Its owner may always read and change it."""
+    return member.mode & 0o777 | 0o600
+
+
+def standing(folder):
+    """A folder, or the nearest one above it that is there already."""
+    while not os.path.isdir(folder):
+        folder = os.path.dirname(folder)
+    return folder
+
+
+def put_back(done, replaced):
+    """Undoes the replacements in [done], and gives back those that it couldn't undo. Each has its target, and the name under which the file
+    from before is in the folder [replaced], or None for a new file. What wasn't moved yet stays where it is."""
+    left = []
+    for target, name in reversed(done):
+        try:
+            if name is None:
+                if os.path.lexists(target):
+                    os.unlink(target)
+            elif os.path.lexists(os.path.join(replaced, name)):
+                move(os.path.join(replaced, name), target)
+        except OSError:
+            left.append((target, name))
+    return left
+
+
+def restore_from(archive, file):
+    """Restores from the open file [archive], which stays the same one when its name [file] gets another."""
+    # All of it is read and checked before anything changes. The manifest has the files in the same order.
+    modes = array("H")
+    about, seal = read_archive(archive, lambda name, member, digest: modes.append(rights_of(member)))
+    home = os.environ["HOME"]
+    roots = {name: root_of(name, path) for name, path in places().items()}
+    targets = {}
+    # Everything is unpacked in the home folder first. What moves to another file system, or from there, is there twice for a while.
+    needed, moving = Space(), Space()
+    before, room = [], 0
+    for entry, mode in zip(about["entries"], modes):
+        name = entry["path"]
+        if is_momentary(name):
+            continue
+        root = next((root for root in roots if name == root or name.startswith(root + "/")), None)
+        if root is None:
+            raise Refused("bad_path", f"There is no folder for {name}. Nothing has changed.")
+        parts = name[len(root) + 1 :].split("/") if name != root else []
+        target = os.path.join(roots[root], *parts)
+        above = roots[root]
+        for part in parts[:-1]:
+            above = os.path.join(above, part)
+            if os.path.islink(above) or (os.path.lexists(above) and not os.path.isdir(above)):
+                raise Refused("in_the_way", f"{above} isn't a folder, but the backup has files in it. Move it away first. Nothing has changed.")
+        # The file behind a link belongs to something else, and the link is there for a reason.
+        is_there = os.path.lexists(target)
+        if is_there and not stat.S_ISREG(os.lstat(target).st_mode):
+            raise Refused("in_the_way", f"{target} is a link, a folder or something else than a file, and the backup has a file there. Move it away first. Nothing has changed.")
+        if is_same(target, entry, mode):
+            continue
+        targets[name] = target
+        room += entry["size"]
+        # The folders that the file before this one didn't have. Each may be new, beside the target and beside what is replaced.
+        folders = name.split("/")[:-1]
+        shared = next((at for at, pair in enumerate(zip(folders, before)) if pair[0] != pair[1]), min(len(folders), len(before)))
+        new_folders, before = len(folders) - shared, folders
+        place = standing(os.path.dirname(target))
+        is_away = device_of(place) != device_of(home)
+        needed.add(home, entry["size"])
+        for space in (needed, moving):
+            space.add(home, 0, 2 * new_folders)
+            if is_away:
+                space.add(place, entry["size"], new_folders)
+                if is_there:
+                    space.add(home, os.lstat(target).st_size)
+    needed.check()
+    # The second reading gives the same again, and both together would take too much memory.
+    del about
+
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    staging = tempfile.mkdtemp(prefix=".qubix-restore-", dir=home)
+    replaced = None
+    done = []
+    try:
+        # Each file has a number as its name until it moves.
+        staged = {}
+
+        def take(name, member, digest):
+            nonlocal room
+            if name not in targets:
+                return
+            room -= member.size
+            if room < 0:
+                raise damaged()
+            staged[name] = len(staged)
+            path = os.path.join(staging, str(staged[name]))
+            with open(path, "xb") as into:
+                shutil.copyfileobj(digest, into, 65536)
+            os.chmod(path, rights_of(member))
+            os.utime(path, (member.mtime, member.mtime))
+
+        try:
+            about, again = read_archive(archive, take)
+        except Refused:
+            again = None
+        # The first reading was fine. So somebody has written into the file since, and what was checked isn't what is there.
+        if again != seal:
+            raise Refused("changed", f"{file} was changed while it was read. Nothing was restored. Try again when nobody writes to it.")
+        # The new files are on the card before the old ones move away, also when the power goes.
+        os.sync()
+        # Reading took a while. Something may have filled the card, or somebody opened Qubix OS.
+        moving.check()
+        check_stopped()
+        for name, target in targets.items():
+            may_stop()
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            aside = None
+            if os.path.lexists(target):
+                if replaced is None:
+                    replaced = tempfile.mkdtemp(prefix=f"qubix-replaced-{stamp}-", dir=home)
+                aside = os.path.join(replaced, name)
+                os.makedirs(os.path.dirname(aside), exist_ok=True)
+            # Written down before anything moves, so that put_back always knows where the only copy can be.
+            done.append((target, name if aside else None))
+            if aside:
+                move(target, aside)
+            move(os.path.join(staging, str(staged[name])), target)
+    except BaseException as error:
+        # Half a backup would be neither the old state nor the new one.
+        left = put_back(done, replaced)
+        # The files from before are deleted only when none of them is in there any more.
+        if any(name for _, name in left):
+            raise Refused("not_undone", f"It stopped halfway, and {len(left)} files couldn't go back, such as {left[0][0]}. The files from before are in {replaced}, so keep that folder.", replaced) from error
+        if replaced:
+            shutil.rmtree(replaced, ignore_errors=True)
+        if left:
+            raise Refused("not_undone", f"It stopped halfway, and {len(left)} new files couldn't be deleted, such as {left[0][0]}. The files from before are all there.") from error
+        raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return file, about, replaced
+
+
+def restore(file):
+    check_stopped()
+    with open_backup(file) as archive:
+        return restore_from(archive, file)
+
+
+def verify(file):
+    with open_backup(file) as archive:
+        return file, read_archive(archive)[0], None
+
+
+def main():
+    action, file, media, as_json, version = sys.argv[1:]
+    # A closed terminal or a broken connection must not leave half a backup, so it ends like Ctrl+C.
+    for name in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+        signal.signal(name, ask_to_stop)
+    result = {"schema_version": 1, "action": action, "ok": False, "file": file or None, "qubix_version": None, "created_at": None,
+              "includes_media": None, "entries": 0, "bytes": 0, "skipped": [], "replaced_folder": None, "error": None}
+    try:
+        if action == "export":
+            file, about, replaced = export(file, media == "yes", version)
+        elif action == "restore":
+            file, about, replaced = restore(file)
+        else:
+            file, about, replaced = verify(file)
+        size = sum(entry["size"] for entry in about["entries"])
+        result.update(ok=True, file=file, qubix_version=about.get("qubix_version"), created_at=about.get("created_at"), includes_media=about.get("includes_media"),
+                      entries=len(about["entries"]), bytes=size, skipped=about.get("skipped", []), replaced_folder=replaced)
+    except Refused as error:
+        result.update(error={"code": error.code, "message": str(error)}, replaced_folder=error.replaced)
+    except KeyboardInterrupt:
+        result["error"] = {"code": "stopped", "message": "It was stopped, and nothing has changed."}
+    except OSError as error:
+        result["error"] = {"code": "failed", "message": f"{error.strerror or error}: {error.filename or file}. Nothing has changed."}
+    if as_json == "yes":
+        print(json.dumps(result))
+    elif result["error"]:
+        print(f"qubix-backup: {result['error']['message']}", file=sys.stderr)
+    else:
+        count = f"{result['entries']} files with {max(1, result['bytes'] // 1024)} KiB"
+        if action == "export":
+            print(f"Saved {count} in {file}.")
+            print("It has your passwords of channels and your notes in it, so keep it to yourself.")
+        elif action == "verify":
+            print(f"The backup is complete: {count}, from Qubix OS {result['qubix_version'] or '(Unknown)'}, made at {result['created_at']}.")
+        else:
+            print(f"Your files are as in the backup: {count}.")
+            if result["replaced_folder"]:
+                print(f"The files that were there before are in {result['replaced_folder']}. Delete that folder when all is well.")
+        if result["skipped"]:
+            print("These are no plain files, so they aren't in the backup: " + ", ".join(map(ascii, result["skipped"])))
+    sys.exit(0 if result["ok"] else 1)
+
+
+main()
+PYTHON

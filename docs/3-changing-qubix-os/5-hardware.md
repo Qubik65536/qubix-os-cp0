@@ -172,6 +172,10 @@ These facts were checked on one CardputerZero with the stock image, over ADB, on
 | Part | What the Device Has |
 | --- | --- |
 | System | It runs Debian 13 (trixie) with Linux 6.18 for the Raspberry Pi, on arm64. Linux has 352 MB of memory and 351 MB of swap. The root has 29 GB, on `/dev/mmcblk0p2`. |
+| Board | It is a Raspberry Pi Compute Module 0 Rev 1.0, with the chip BCM2710 and the device tree `bcm2710-rpi-cm0.dtb`. It has no EEPROM with a bootloader, as the Raspberry Pi 4 and 5 have (Dec 28, 2026). |
+| Start | The chip reads `bootcode.bin` from the card, and then come `start.elf`, `config.txt`, `cmdline.txt`, `kernel8.img` (10 MB), `initramfs8` (23 MB), the device tree and `overlays/`. `CardputerZero_splash_custom.bin` is there too (Dec 28, 2026). |
+| Card | `/dev/mmcblk0p1` is the boot partition, with 512 MB of FAT on `/boot/firmware`. `/dev/mmcblk0p2` is `/`, with ext4 (Dec 28, 2026). |
+| Memory for Files | `/tmp` is a `tmpfs` of 177 MB in the memory. About 140 MB of the memory are free when nothing is open, so a large download belongs on the card. The swap is `zram0` and `loop0` (Dec 28, 2026). |
 | Display | It is `/dev/fb_lcd`, a link to `/dev/fb0` (`panel-mipi-dbid`), with 320 x 170 pixels, 16 bits per pixel and 640 bytes per row. Its device file is 110,592 bytes, the frame rounded up to whole 4 KB pages. The group `video` may open it. The panel is on SPI and the driver doesn't wait for it, so fast motion can show a seam. |
 | Keyboard | It is `/dev/input/by-path/platform-3f804000.i2c-event` (`tca8418c`). The group `input` may open it. Writing input events into it, as root or in that group, reaches every program that reads it, as key presses do. `/dev/uinput` is for root only (checked Dec 22, 2026). |
 | Key Codes | Esc is 1, Tab 15, Shift 42, Ctrl 29, Sym 383 and Fn 389. The driver applies the Fn layer: Fn+F is 103 (up), Fn+L 104 and Fn+M 109 (Page Up and Down), Fn+Q, W and E 164, 165 and 163, Fn+A, S and D 113, 114 and 115 (mute, quieter, louder), Fn+U and I 224 and 225 (darker, brighter). Fn+Tab, Fn+Space and Fn+Esc arrive as 389 with 15, 57 and 1; Fn+Esc in the order Fn down, Esc down, Esc up, Fn up. Sym+1 is 383 with 26, the code of `[`. |
@@ -250,6 +254,7 @@ The [Hardware Tests](6-hardware-tests.md) have the steps for the apps. This list
 
 **Start, Screen and Keys**
 
+- Find out for an SD card image whether the firmware reads `autoboot.txt`, what `tryboot` does, and whether the watchdog restarts the board. [Updates and Images](3-system/21-updates-and-images.md#hardware-verification-required) has the questions.
 - Try the [First Start](3-system/11-first-start.md) from a fresh image and on an existing installation. Check the times of the keyboard light, Pinyin, Wi-Fi and Ethernet, the clock after a restart, SSH, and an interruption. Find out how an existing configuration can be seen
   without changing it.
 - Check the [Shortcuts](3-system/05-system-keys.md#shortcuts) with each order of letting go. The [decoder](../../kit/keyboard.zig) ignores Fn itself (code 389). Ctrl+Tab should change files, without a tab in the text and without locking.

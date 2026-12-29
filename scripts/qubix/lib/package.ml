@@ -5,12 +5,43 @@ let ( let* ) = Result.bind
 let name = "qubix-os"
 let architecture = "arm64"
 
-(* The value of .version = "…" in build.zig.zon. *)
-let version_of manifest =
-  let is_version line = String.starts_with ~prefix:".version =" (String.trim line) in
-  match Option.map (String.split_on_char '"') (List.find_opt is_version (String.split_on_char '\n' manifest)) with
-  | Some [ _; version; _ ] -> Ok version
-  | _ -> Error "build.zig.zon has no version."
+(* The version in the text of the file VERSION, from which every other place has it: see scripts/version.py. *)
+let version_of text =
+  let version = String.trim text in
+  let is_number part = part <> "" && String.for_all (function '0' .. '9' -> true | _ -> false) part in
+  match String.split_on_char '.' version with
+  | [ major; minor; patch ] when List.for_all is_number [ major; minor; patch ] -> Ok version
+  | _ -> Error "VERSION has to have three numbers with points between them, such as 0.1.0."
+
+(* The binary form of an armoured OpenPGP key, which apt reads from a .gpg file. The armour is base64 after an empty line, and the
+   line that starts with = is only its checksum. *)
+let dearmored text =
+  let value = function
+    | 'A' .. 'Z' as letter -> Some (Char.code letter - 65)
+    | 'a' .. 'z' as letter -> Some (Char.code letter - 71)
+    | '0' .. '9' as digit -> Some (Char.code digit + 4)
+    | '+' -> Some 62
+    | '/' -> Some 63
+    | _ -> None
+  in
+  let rec after_headers = function [] -> [] | "" :: rest -> rest | _ :: rest -> after_headers rest in
+  let is_data line = line <> "" && line.[0] <> '=' && line.[0] <> '-' in
+  let lines = List.map String.trim (String.split_on_char '\n' text) in
+  let bytes = Buffer.create (String.length text) in
+  let bits = ref 0 and count = ref 0 in
+  let add letter =
+    match value letter with
+    | None -> ()
+    | Some six ->
+        bits := ((!bits lsl 6) lor six) land 0xffff;
+        count := !count + 6;
+        if !count >= 8 then begin
+          count := !count - 8;
+          Buffer.add_char bytes (Char.chr ((!bits lsr !count) land 0xff))
+        end
+  in
+  List.iter (String.iter add) (List.filter is_data (after_headers lines));
+  Buffer.contents bytes
 
 (* The colour of the cube at a point, in parts of its edge from the corner nearest to us, or nothing beside it. *)
 let cube_at x y =
@@ -49,6 +80,8 @@ let files ~read ~programs =
   List.map (fun (name, contents) -> ("usr/lib/qubix/" ^ name, contents, 0o755)) programs
   @ [
       ("usr/bin/qubix", packaged "qubix", 0o755);
+      ("usr/bin/qubix-update", packaged "qubix-update", 0o755);
+      ("usr/bin/qubix-backup", packaged "qubix-backup", 0o755);
       ("usr/lib/qubix/rime-ice", packaged "rime-ice", 0o755);
       ("usr/lib/qubix/light-pin", packaged "light-pin", 0o755);
       unit_file "qubix.service";
@@ -61,6 +94,9 @@ let files ~read ~programs =
       ("usr/share/polkit-1/rules.d/60-qubix.rules", packaged "60-qubix.rules", 0o644);
       ("usr/share/APPLaunch/applications/qubix.desktop", packaged "qubix.desktop", 0o644);
       ("usr/share/APPLaunch/share/images/qubix.png", picture (), 0o644);
+      (* Where apt finds newer versions, and the key that signs them. *)
+      ("etc/apt/sources.list.d/qubix-os.sources", packaged "apt/qubix-os.sources", 0o644);
+      ("usr/share/keyrings/qubix-os-archive-keyring.gpg", dearmored (packaged "apt/qubix-os-archive-keyring.asc"), 0o644);
       ("usr/share/doc/qubix-os/copyright", Licences.text ~read [ "kit"; "rust"; "christmas-tree" ], 0o644);
     ]
 
@@ -85,8 +121,9 @@ let control ~version ~size =
       (* Rime and its words make Chinese input. Debian 12 has librime under its older name. *)
       (* gpiod 2 sets the pin of the display's light. *)
       (* pgrep and pkill of procps tell whether a test copy has the screen, and two launchers must never draw at once. *)
-      "Depends: libc6 (>= 2.36), systemd, passwd, util-linux, gpiod (>= 2), librime1t64 | librime1, rime-data-luna-pinyin, procps";
-      "Recommends: alsa-utils, bluez, curl, librime-plugin-lua, network-manager, openssh-client, pipewire-pulse, polkitd, python3, rpicam-apps, unzip";
+      (* qubix-update downloads with curl over HTTPS and checks our signature with gpgv. It and qubix-backup read and write JSON with Python. *)
+      "Depends: libc6 (>= 2.36), systemd, passwd, util-linux, gpiod (>= 2), librime1t64 | librime1, rime-data-luna-pinyin, procps, ca-certificates, curl, gpgv, python3";
+      "Recommends: alsa-utils, bluez, librime-plugin-lua, network-manager, openssh-client, pipewire-pulse, polkitd, rpicam-apps, unzip";
       "Suggests: codec2, rtl-sdr";
       "Section: misc";
       "Priority: optional";
@@ -109,7 +146,11 @@ let compressed command suffix data =
   result
 
 (* The files that dpkg reads besides control: the scripts it runs, and when it runs postinst again. *)
-let scripts = [ "postinst"; "prerm"; "postrm"; "triggers" ]
+let scripts = [ "preinst"; "postinst"; "prerm"; "postrm"; "triggers" ]
+
+(* Files of settings, which belong to whoever changes them. dpkg keeps a changed one when an update comes, and removes them only when the
+   package is purged. It keeps their checksums itself, so they aren't among those of the other files. *)
+let is_setting path = String.starts_with ~prefix:"etc/" path
 
 (* The whole package. [compress] gets the tar of the files. *)
 let assemble ~version ~scripts ~files ~compress =
@@ -120,10 +161,13 @@ let assemble ~version ~scripts ~files ~compress =
     @ List.map (fun (path, target) -> Archive.Link ("./" ^ path, target)) links
   in
   let size = List.fold_left (fun sum (_, data, _) -> sum + ((String.length data + 1023) / 1024)) 0 files in
-  let sums = String.concat "" (List.map (fun (path, data, _) -> Digest.to_hex (Digest.string data) ^ "  " ^ path ^ "\n") files) in
+  let settings, others = List.partition (fun (path, _, _) -> is_setting path) files in
+  let sums = String.concat "" (List.map (fun (path, data, _) -> Digest.to_hex (Digest.string data) ^ "  " ^ path ^ "\n") others) in
+  let conffiles = String.concat "" (List.map (fun (path, _, _) -> "/" ^ path ^ "\n") settings) in
   let about =
     Archive.File ("./control", control ~version ~size, 0o644)
     :: Archive.File ("./md5sums", sums, 0o644)
+    :: Archive.File ("./conffiles", conffiles, 0o644)
     :: List.map (fun (name, text) -> Archive.File ("./" ^ name, text, if name = "triggers" then 0o644 else 0o755)) scripts
   in
   let* data = compress (Archive.tar entries) in
@@ -149,11 +193,11 @@ let folder_warning ~folder programs =
         (Printf.sprintf "These programs have the path of this folder in them: %s.\nIf others shouldn't see it, take the rustflags out of cargo's settings, or build in another folder."
            (String.concat ", " names))
 
-(* Makes the package and returns its path. *)
+(* Makes the package, and beside it the file with its checksum that qubix-update asks for. Returns the path of the package. *)
 let make ~root =
   let at path = Filename.concat root path in
   let read path = Files.read (at path) in
-  let* version = version_of (read "build.zig.zon") in
+  let* version = version_of (read "VERSION") in
   let prefix = at "zig-out/package" in
   let programs_folder = Filename.concat prefix "bin" in
   if Sys.file_exists programs_folder then Files.remove programs_folder;
@@ -164,6 +208,7 @@ let make ~root =
   let* package = assemble ~version ~scripts ~files:(files ~read ~programs) ~compress:(compressed [ "xz"; "-T1"; "-8"; "-c" ] ".xz") in
   let path = Filename.concat prefix (Printf.sprintf "%s_%s_%s.deb" name version architecture) in
   Files.write path package;
+  Files.write (path ^ ".sha256") (Archive.sha256 package ^ "  " ^ Filename.basename path ^ "\n");
   Ok path
 
 let build ~root =

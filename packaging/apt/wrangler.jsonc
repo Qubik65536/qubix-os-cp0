@@ -1,0 +1,17 @@
+// The Cloudflare Worker that serves the APT repository. It has no code, only the files that scripts/build-apt-site.py
+// writes into dist. .github/workflows/apt-repo.yml deploys it.
+{
+  "$schema": "https://developers.cloudflare.com/schemas/wrangler-config.json",
+  "name": "qubix-os-apt",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // apt asks for exact paths. No page may be guessed, and a file that isn't there has to be a plain 404.
+  "assets": { "directory": "./dist", "html_handling": "none", "not_found_handling": "none" },
+  // The first is the one that devices use. The others are mirrors, and the same Worker answers for all three.
+  "routes": [
+    { "pattern": "apt.qubik65536.top", "custom_domain": true },
+    { "pattern": "apt.ixor.tech", "custom_domain": true },
+    { "pattern": "apt.qubik.top", "custom_domain": true }
+  ]
+}

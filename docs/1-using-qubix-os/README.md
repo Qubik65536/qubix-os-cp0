@@ -18,6 +18,7 @@ It is installed beside the home screen that the device came with, and you can go
 | Type on My Computer with This Keyboard | [Keyboard](6-apps/09-keyboard.md) |
 | Install More Apps | [Store](6-apps/07-store.md) |
 | Know What an App Does | [The Apps](6-apps/README.md) |
+| Get a Newer Version, or Save My Files | [Update, Back Up and Recover](8-update-back-up-and-recover.md) |
 | Go Back to the Stock Launcher | [Install Qubix OS](1-install.md#open-it) |
 | Solve a Problem | [Troubleshooting](7-troubleshooting.md) |
 | Know What a Word Means | [Glossary](../glossary.md) |

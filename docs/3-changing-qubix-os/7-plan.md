@@ -8,11 +8,13 @@ A step is done when its tests pass, the documents match, and it was tried in the
 
 ## Now
 
-**We prepare the first release.** Every app has a first version, and Qubix OS installs on the device as a
-[Debian package](../1-using-qubix-os/1-install.md) beside the stock launcher. Before the release:
+**0.1.0 is out** (Dec 28, 2026). **We prepare how devices get the next version,** the first of three waves in [Updates and Images](3-system/21-updates-and-images.md): an APT repository, `qubix-update`, `qubix-backup` and a test of the upgrade. They are built. Before
+the next release:
 
-1. We rehearse the release once more, and try its downloads. The third rehearsal was good, but much has changed since the review.
-2. We ask the owner for a yes to the version tag. The [install guide](../1-using-qubix-os/1-install.md) already links to the release, so those links only work after it.
+1. The automatic build has to pass, with the upgrade from 0.1.0. It hasn't run with these changes yet, and nobody has compiled them.
+2. We start the workflow **apt-repo** by hand, and see whether the three addresses answer.
+3. The owner tries [updates and backups](6-hardware-tests.md#22-updates-and-backups) on a device.
+4. We follow the [Release Checklist](9-release-checklist.md), and ask the owner for a yes to the version tag.
 
 These tests of the owner are open:
 
@@ -51,18 +53,19 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | [Camera](4-apps/12-camera.md) | The picture is newer than before. Someone has to say whether the delay is gone to the eye. |
 | [Tank Battle for Two](6-hardware-tests.md#20-tank-battle-for-two) | It needs a second device. Over the radio both need the same cap. |
 | [Firework at Midnight](6-hardware-tests.md#21-new-year-with-firework) | The countdown comes only on Dec 31. |
+| [Updates and Backups](6-hardware-tests.md#22-updates-and-backups) | They ran only with stand-ins for the system. The device needs a package of the next version. |
 
 Nobody has tried the emulator on Linux and Windows by hand, or apps in OCaml on the device, which have no build for it.
 
 ## Next
 
 1. **A [music card](4-apps/09-nfc.md) of NFC starts its album in Music.** Music may be open already, so the system has to hand it the album.
-2. **Qubix OS updates from its own Store.** The update restarts Qubix OS, so `apt` has to run outside its service, or it stops halfway.
+2. **Settings gets a page for updates of Qubix OS,** the second wave of [Updates and Images](3-system/21-updates-and-images.md). It calls `qubix-update --json`, shows the newest version, installs it and goes back.
 3. **You can add your own [themes](2-design-principles.md#themes).** This comes after the first release.
 
 ## Later
 
-**An SD card image** will have Qubix OS on it. It needs the time zone database, so that [OS Setup](3-system/12-os-setup.md) finds places
+**An SD card image** will have Qubix OS on it, the third wave of [Updates and Images](3-system/21-updates-and-images.md#track-2-the-image). First somebody has to do [the bench checklist](../../image/README.md#the-bench-checklist) with a spare card. It needs the time zone database, so that [OS Setup](3-system/12-os-setup.md) finds places
 offline. OS Setup only simulates its changes so far. We have to test the first start, a start with settings that exist already, a start without a network, and a restart in
 the middle.
 

@@ -28,9 +28,10 @@ the home screen that the device came with. Either one can start with the device.
 2. In the folder with the package on your computer, type:
 
    ```sh
-   adb push qubix-os_0.1.0_arm64.deb /tmp/
+   adb shell mkdir -p /var/cache/qubix-updates
+   adb push qubix-os_0.1.0_arm64.deb /var/cache/qubix-updates/
    adb shell apt-get update
-   adb shell apt-get install -y --reinstall /tmp/qubix-os_0.1.0_arm64.deb
+   adb shell apt-get install -y --reinstall /var/cache/qubix-updates/qubix-os_0.1.0_arm64.deb
    ```
 
 3. Wait for `Setting up qubix-os (0.1.0) ...` and the end of the command.
@@ -62,7 +63,7 @@ sudo apt install ./qubix-os_0.1.0_arm64.deb
 `&&` runs the next line only if the one before it worked. If `curl` shows an error, nothing is installed: type all lines again.
 
 **The device needs the internet for this.** `apt update` fetches the newest lists of packages. `apt`, the program that installs packages, also installs what Qubix OS needs: Rime, for Chinese input, and
-programs that some apps use, such as `python3` for Python. To leave out the programs for apps, add `--no-install-recommends` after `apt install`.
+programs that some apps use, such as `rpicam-apps` for Camera. To leave out the programs for apps, add `--no-install-recommends` after `apt install`.
 
 ### Build the Package Yourself
 
@@ -114,7 +115,8 @@ Next Boot  Qubix
 
 ## Update
 
-Install the newer package [in the same way](#install). Your apps, settings and files stay.
+Install the newer package [in the same way](#install). Your apps, settings and files stay. [Update, Back Up and Recover](8-update-back-up-and-recover.md) has shorter ways for
+the releases after 0.1.0, and says how to save your files and how to go back to the version before.
 
 - **Over Wi-Fi:** Add `--reinstall` after `apt install` if the version number is still the same, or `apt` keeps the old
   one. The commands for USB have it already.
@@ -144,7 +146,7 @@ You can also type `sudo apt remove qubix-os` in Qubix's own Terminal. Qubix OS t
 device.
 
 **Your files stay:** recordings, photos, notes and songs in [your home folder](2-first-steps.md#where-your-files-are), and
-also your settings and installed apps. To delete those too, look through the folders first, and then remove `~/.config/qubix`,
+also your settings and installed apps. `sudo apt purge qubix-os` keeps them too. To delete those too, look through the folders first, and then remove `~/.config/qubix`,
 `~/.local/share/qubix` and `~/.local/state/qubix`.
 
 ## What Changes on the Device
@@ -161,6 +163,14 @@ The package with all apps takes 4 MB to download and 66 MB of storage. The progr
 | A Service and a Script of the System, `qubix-leaving@.service` and `qubix-dark` | They count down the seconds while the device turns off, and make the screen dark when everything is saved. [How to turn off](3-home-screen.md#turn-off-or-restart) says when to use the power switch. The dark screen counts for the stock launcher and for commands too. |
 | One File in `/usr/lib/firmware/updates/brcm` | With it, Wi-Fi and Bluetooth take turns on their one antenna. Without it, music from a phone breaks off. It counts from the next restart on. When an update brings new settings for Wi-Fi, this file is made again from them. If you change it yourself, it stays as you left it, also when you only add a note at the top. |
 | A Rule in `/usr/share/polkit-1/rules.d/60-qubix.rules` | It lets [some things happen without a password](#what-programs-may-do-without-a-password). |
+
+The releases after 0.1.0 also add these:
+
+| What It Adds | What It Is For |
+| --- | --- |
+| `/usr/bin/qubix-update` and `/usr/bin/qubix-backup` | They [update Qubix OS](8-update-back-up-and-recover.md#update-with-qubix-update) and [save your files](8-update-back-up-and-recover.md#back-up-your-files). |
+| `/etc/apt/sources.list.d/qubix-os.sources`, and Its Key in `/usr/share/keyrings` | With them `apt` finds [new versions of Qubix OS](8-update-back-up-and-recover.md#update-with-apt), and trusts only those that we signed. |
+| `/var/cache/qubix-updates` | It has the packages of this version and the one before. They take about 10 MB. |
 
 **It doesn't change** the stock launcher's files, your saved networks, passwords or anything in `/boot`. After the
 installation the device looks as before, with one more tile. Bluetooth in the stock launcher should get steadier too, as

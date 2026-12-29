@@ -158,7 +158,7 @@ and copy it. Nothing needs to be prepared on the computer.
    | Way | What to Do |
    | --- | --- |
    | Wi-Fi, with SSH | Type `scp full_compiled.zip ada@192.0.2.7:` in the folder of the file. Windows 10 and later, macOS and Linux have `scp`. |
-   | USB, with ADB | Type `adb push full_compiled.zip /tmp/`. The file is then `/tmp/full_compiled.zip` on the device. |
+   | USB, with ADB | Type `adb push full_compiled.zip /var/tmp/`. The file is then `/var/tmp/full_compiled.zip` on the device. |
 
 3. Type this in Terminal on the device, with the place of the file:
 

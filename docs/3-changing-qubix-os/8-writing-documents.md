@@ -52,4 +52,4 @@ and Ideas. It leaves out how a decision came about.
 
 `dune test` in `scripts/qubix` looks for links that lead nowhere, apps of Qubix OS without a page, and samples that no longer match the source.
 
-**Back:** [Changing Qubix OS](README.md)
+**Next:** [Release Checklist](9-release-checklist.md) · **Back:** [Changing Qubix OS](README.md)

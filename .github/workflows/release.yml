@@ -1,6 +1,6 @@
 # Ready-made downloads: the emulator with Qubix OS for macOS, Linux and Windows, and the Debian package for the device.
 # A version tag such as v0.1.0 attaches them to a GitHub release. Run by hand, it only builds
-# them and keeps them with the run, to check the release before tagging.
+# them and keeps them with the run, to check the release before tagging. After a release, apt-repo.yml publishes the APT repository.
 name: release
 
 on:
@@ -135,9 +135,11 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           merge-multiple: true
+      - name: Check that every copy of the version agrees
+        run: python3 scripts/version.py
       - name: Compare the guides with the downloads
         run: |
-          version=$(sed -n 's/.*\.version = "\(.*\)".*/\1/p' build.zig.zon)
+          version=$(cat VERSION)
           guides="README.md docs/1-using-qubix-os docs/2-making-apps"
           names=$(grep -rhoE 'qubix-os_[0-9][0-9.]*_arm64\.deb|yaegi-linux-arm64\.tar\.gz' $guides | sort -u)
           for name in $names qubix-emulator-macos.zip qubix-emulator-linux.zip qubix-emulator-windows.zip; do
@@ -145,6 +147,13 @@ jobs:
           done
           links=$(grep -rhoE 'releases/download/v[0-9.]+/' $guides | sort -u)
           test "$links" = "releases/download/v$version/" || { echo "The guides link to $links and the version is $version."; exit 1; }
+      # qubix-update and the APT repository read these.
+      - name: Write the manifest and the checksum of the package
+        run: python3 scripts/generate-release-manifest.py --output manifest qubix-os_*_arm64.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-manifest
+          path: manifest
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -154,13 +163,22 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      # The package has its version from build.zig.zon, so a tag with another one is a mistake.
+      # The package has its version from VERSION, so a tag with another one is a mistake.
       - name: Compare the tag with the version
-        run: grep -qF ".version = \"${GITHUB_REF_NAME#v}\"" build.zig.zon
+        run: test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
       - uses: actions/download-artifact@v7
         with:
           merge-multiple: true
       - name: Attach the downloads to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --title "Qubix OS ${{ github.ref_name }}" --notes-file packaging/release-notes.md qubix-emulator-*.zip qubix-os_*.deb yaegi-linux-arm64.tar.gz
+        run: gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --title "Qubix OS ${{ github.ref_name }}" --notes-file packaging/release-notes.md qubix-emulator-*.zip qubix-os_*.deb qubix-os_*.deb.sha256 release-manifest.json yaegi-linux-arm64.tar.gz
+
+  # A release that this workflow publishes starts no other workflow, so it is called here.
+  apt:
+    needs: [publish]
+    uses: ./.github/workflows/apt-repo.yml
+    secrets:
+      APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

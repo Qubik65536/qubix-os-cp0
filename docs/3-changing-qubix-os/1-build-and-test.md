@@ -74,6 +74,8 @@ zig build test                              # the kit, the system and the built-
 zig build && cd emulator && cargo test      # the emulator, with the real system in it
 cd scripts/qubix && dune test               # the ./qubix command and these documents
 python3 scripts/test_licences.py            # the licences in the download of the emulator
+python3 scripts/version.py                  # whether every copy of the version agrees
+python3 scripts/test_updates.py             # updates, backups and the APT repository
 cd templates/zig && zig build test          # the catalogue in Zig; cpp, rust and ocaml are beside it
 cd templates/starter/rust && zig build test # one starter; the others are beside it
 ```
@@ -169,6 +171,9 @@ apps were tried, but not the emulator. A container has no display, so nobody saw
   must end it and bring Home back. Windows skips this.
 - **The test of the licences** checks for macOS, Linux and Windows that each library in the emulator has the text of its licence. It needs the network the first time, because cargo gets the libraries of all three.
 - **Tests of `./qubix`** make a new app in each language. For the device commands they put stand-ins for `adb` and `zig` first on the `PATH` and run the real device script on a temporary folder. They never reach a real device.
+- **Tests of updates**, [test_updates.py](../../scripts/test_updates.py), run `qubix-update`, `qubix-backup`, the scripts of the package and those of a release in a scratch folder, with stand-ins for the system.
+- **The test of the upgrade**, [test-upgrade.sh](../../scripts/test-upgrade.sh), runs only in the build workflow, as it installs and removes packages. In a container of Debian 13 on arm64 it upgrades the released 0.1.0 to the new package and
+  compares the files of a user before and after.
 - **Tests of the documents**, in the same `dune test`, look for links and anchors that lead nowhere, and for samples that don't match the code.
 - **Window tests** click keys and controls of the side panel in a headless window.
 - **The template comparison**, `./qubix compare`, runs every demo of two or more templates with the same events and checks that their frames are the same: the four catalogues in `templates/<language>`, and the four starters in
@@ -198,11 +203,7 @@ The [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest)
 
 The [release workflow](../../.github/workflows/release.yml) builds the emulator for three systems, the Debian package, and `yaegi` for the device.
 
-1. **Rehearse it.** Open **Actions**, choose **release**, and press **Run workflow**. It builds the downloads and keeps them with the run, and publishes nothing. Try them.
-2. **Look at the texts.** The page of the release shows [release-notes.md](../../packaging/release-notes.md), and each emulator download has [its own README](../../packaging/emulator-readme.txt).
-3. **Set the version** in `build.zig.zon`. The Debian package takes it from there, and the workflow stops when the tag says another one.
-4. **Change the version in the pages that name it:** the [main README](../../README.md), [Install Qubix OS](../1-using-qubix-os/1-install.md) and the [programming languages](../1-using-qubix-os/6-apps/22-programming-languages.md). The rehearsal and the release stop when a guide names a download that they didn't build.
-5. **Push the tag,** such as `v0.1.0`. The workflow then publishes the release.
+Its version is in [VERSION](../../VERSION), and the workflow stops when the tag, a manifest or a guide says another one. The [Release Checklist](9-release-checklist.md) has all steps.
 
 **Licences.** [parts.txt](../../packaging/licences/parts.txt) lists what is inside the programs of Qubix OS, such as fonts, words and libraries, and where the licence of each part is. Whoever gets
 a program also gets these texts:
