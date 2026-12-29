@@ -1,0 +1,863 @@
+#!/bin/bash
+# qubix-update: looks for a newer Qubix OS, installs it, and goes back to the version before.
+#
+# It keeps downloads on the card and never in /tmp, which is in the small memory of the device. With --json it prints one
+# object for the update page of Settings, which is planned. docs/3-changing-qubix-os/3-system/21-updates-and-images.md lists its fields.
+set -euo pipefail
+umask 022
+
+package=qubix-os
+repository=Qubik65536/qubix-os-cp0
+mirrors=(https://apt.qubik65536.top https://apt.ixor.tech https://apt.qubik.top)
+folder=/var/cache/qubix-updates
+log="$folder/last-install.log"
+# What the last installation answered, for whoever closed Terminal meanwhile.
+result="$folder/last-result.json"
+unit=qubix-update-apply.service
+# Which package is for what. It is always replaced whole, so there is nothing in between when the power goes.
+kept="$folder/kept"
+# dpkg writes this list anew whenever it unpacks the package.
+unpacked_list=/var/lib/dpkg/info/qubix-os.list
+keyring=/usr/share/keyrings/qubix-os-archive-keyring.gpg
+apt_source=/etc/apt/sources.list.d/qubix-os.sources
+# 256 MiB stay free beside everything that an update needs, as a full card breaks more than the update.
+least_free=268435456
+largest_package=209715200
+
+usage() {
+  cat <<'TEXT'
+Usage: qubix-update <command> [--json]
+
+  --check             Say whether there is a newer version. It changes nothing.
+  --install           Download the newest version, check it and install it.
+  --file <path.deb>   Install a package that is already on the device. Its checksum has to be beside it, as <path.deb>.sha256.
+  --rollback          Install the version from before the last update again.
+  --last-result       Say how the last installation ended, also when Terminal was closed meanwhile.
+  --restore-launcher  Give the screen and the next start back to Qubix OS, after an update of the stock launcher.
+
+  --json              Print the result as one JSON object.
+  --help              Show this text.
+
+--install, --file and --rollback need sudo.
+TEXT
+}
+
+# What the result says. finish prints it.
+action=
+is_json=no
+is_reported=no
+# The folder of this one run, with its own log and answer, so that two runs can't take each other's. The service gets it from whoever waits.
+run=${QUBIX_UPDATE_RUN:-}
+is_service=no
+# Whether nobody needs that folder any more.
+is_run_over=no
+# The file for the answer to whoever waits, and whether this run has the lock. Only then its answer is the last result.
+answer_file=
+is_owner=no
+installed=
+state=
+# Whether dpkg finds the files right: yes, no, or nothing when nobody has looked yet.
+health=
+available=no
+changed=no
+restart=no
+origin=
+code=
+# What the result says about the newest version: its number, address, size and checksum.
+newest=()
+# The version that a manifest or GitHub describes at the moment, which can also be the installed one.
+latest=
+minimum=
+size=
+unpacked=
+sum=
+url=
+path=
+# The packages in the file "kept", each by its checksum. "current" was installed last and worked, "previous" worked before that, and
+# "pending" is being installed. "mark" says what dpkg had unpacked before that began.
+current=
+previous=
+pending=
+mark=
+# The one that --rollback installs, and the one that keep has stored last.
+back=
+stored=
+# Whether apt is at work. When this program is stopped then, apt may still go on and read its package.
+is_installing=no
+# What dpkg had before that.
+began=
+# The folder for unfinished work.
+work=
+# The programs that show the log meanwhile, and wait for the service.
+follower=
+waiter=
+
+say() { echo "qubix-update: $1" >&2; }
+
+package_of() { echo "$folder/packages/$1.deb"; }
+
+# Whether a package is there and is still what was stored.
+is_whole() { [ -n "$1" ] && echo "$1  $(package_of "$1")" | sha256sum --check --status 2>/dev/null; }
+
+deb_field() { dpkg-deb -f "$1" "$2" 2>/dev/null || true; }
+version_in() { deb_field "$(package_of "$1")" Version; }
+
+# Writes the text $1 into the file $2, which has either all of it or what it had before.
+publish() { printf '%s\n' "$1" >"$2.new" && mv -f "$2.new" "$2"; }
+
+read_kept() {
+  local role which
+  current=
+  previous=
+  pending=
+  mark=
+  if [ ! -f "$kept" ]; then return; fi
+  while read -r role which _; do
+    case $role in
+    current) current=$which ;;
+    previous) previous=$which ;;
+    pending) pending=$which ;;
+    mark) mark=$which ;;
+    esac
+  done <"$kept"
+}
+
+# The versions in it are only for people who read it.
+write_kept() {
+  local lines=
+  if [ -n "$current" ]; then lines+="current $current $(version_in "$current")"$'\n'; fi
+  if [ -n "$previous" ]; then lines+="previous $previous $(version_in "$previous")"$'\n'; fi
+  if [ -n "$pending" ]; then lines+="pending $pending $(version_in "$pending")"$'\n'"mark $mark"$'\n'; fi
+  publish "${lines%$'\n'}" "$kept"
+  sync -f "$kept" 2>/dev/null || true
+}
+
+read_installed() {
+  local line
+  line=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package" 2>/dev/null) || line=
+  state=${line%% *}
+  installed=${line#* }
+  health=
+  if [ -z "$line" ] || [ "$state" = not-installed ] || [ "$state" = config-files ]; then installed=; fi
+}
+
+# Whether dpkg finds every file of the package as it was unpacked. Settings files, which it marks with a c, may differ, and somebody who
+# excludes documentation may lack that. A line of question marks is a file that can't be read. For a user that is no wonder, but root reads
+# every file of a card that works.
+files_are_right() {
+  local said unread='^[?]{9} '
+  said=$(dpkg --verify "$package" 2>/dev/null) || return 1
+  if [ "$(id -u)" = 0 ] && grep -qE "$unread" <<<"$said"; then return 1; fi
+  ! grep -qvE "$unread"'|^.{9} c |^.{9}   /usr/share/doc/|^$' <<<"$said"
+}
+
+# Whether dpkg has installed and configured it, and its files are right. That reads every file, so it is only done once.
+is_healthy() {
+  if [ "$state" != installed ]; then return 1; fi
+  if [ -z "$health" ]; then if files_are_right; then health=yes; else health=no; fi; fi
+  [ $health = yes ]
+}
+
+# Whether the installed files are those of a package. Two builds can have the same version, and also the same list of checksums when only a
+# script differs.
+is_installed() {
+  local deb part ours theirs
+  deb=$(package_of "$1")
+  if [ -z "$installed" ] || [ "$(version_in "$1")" != "$installed" ]; then return 1; fi
+  for part in md5sums preinst postinst prerm postrm triggers; do
+    ours=$(dpkg-deb -I "$deb" $part 2>/dev/null) || ours=
+    theirs=$(dpkg-query --control-show "$package" $part 2>/dev/null) || theirs=
+    if [ "$ours" != "$theirs" ]; then return 1; fi
+  done
+}
+
+# What dpkg unpacked last. It is another text after every unpacking, also of the same package.
+unpack_mark() { stat -c '%i:%Y:%s' "$unpacked_list" 2>/dev/null || echo none; }
+
+# A package works, so it is the current one now, and the one that worked before is for --rollback.
+become_current() {
+  if [ "$1" != "$current" ]; then
+    if is_whole "$current"; then previous=$current; elif [ "$previous" = "$1" ]; then previous=; fi
+    current=$1
+  fi
+  pending=
+  mark=
+}
+
+# Decides what the kept packages are for, from what is installed. Also after a run that was cut off. It only sets variables, so --check
+# says the same as what --install and --rollback do.
+settle() {
+  back=
+  if [ -n "$pending" ]; then
+    if [ "$pending" = "$current" ] || [ "$mark" = "$(unpack_mark)" ]; then
+      # Either way the current one stays the current one: dpkg never got to the other.
+      pending=
+      mark=
+    elif is_whole "$pending" && is_installed "$pending" && is_healthy; then
+      become_current "$pending"
+    fi
+    # Otherwise nobody knows whether it works, and it stays pending until another package is installed.
+  fi
+  # When something else is installed than what worked last, or that is damaged, one goes back to that.
+  if is_whole "$current" && ! { is_installed "$current" && is_healthy; }; then
+    back=$current
+  elif is_whole "$previous"; then
+    back=$previous
+  fi
+}
+
+# The result as one JSON object. Its argument is a sentence.
+result_json() {
+  local ok=true rollback complete=
+  if [ -n "$code" ]; then ok=false; fi
+  if [ -n "$installed" ]; then complete=$(is_healthy && echo yes || echo no); fi
+  rollback=
+  if [ -n "$back" ]; then rollback=$(version_in "$back"); fi
+  python3 -I -c '
+import json, sys
+names = ["action", "ok", "installed", "latest", "available", "changed", "restart", "origin", "url", "size", "sum", "rollback", "code", "message", "complete"]
+given = dict(zip(names, sys.argv[1:]))
+text = lambda name: given[name] or None
+artifact = {"url": given["url"], "size": int(given["size"]), "sha256": given["sum"]} if given["url"] else None
+error = {"code": given["code"], "message": given["message"]} if given["code"] else None
+print(json.dumps({
+    "schema_version": 1, "backend": "DebAptBackend", "action": text("action"), "ok": given["ok"] == "true",
+    "installed_version": text("installed"), "installation_complete": given["complete"] == "yes" if given["complete"] else None, "latest_version": text("latest"), "update_available": given["available"] == "yes",
+    "source": text("origin"), "artifact": artifact, "rollback_version": text("rollback"), "changed": given["changed"] == "yes",
+    "restart_required": given["restart"] == "yes", "message": given["message"], "error": error,
+}))' "$action" "$ok" "$installed" "${newest[0]:-}" "$available" "$changed" "$restart" "$origin" "${newest[1]:-}" "${newest[2]:-}" "${newest[3]:-}" "$rollback" "$code" "$1" "$complete"
+}
+
+# Prints the result, once. Its argument is a sentence.
+report() {
+  local said
+  is_reported=yes
+  settle
+  if [ $is_json = yes ] || [ $is_owner = yes ] || [ -n "$answer_file" ]; then said=$(result_json "$1"); fi
+  if [ $is_owner = yes ]; then publish "$said" "$result" || true; fi
+  if [ -n "$answer_file" ]; then publish "$said" "$answer_file" || true; fi
+  if [ $is_service = yes ]; then
+    # Whoever waits for the service prints its answer.
+    return
+  elif [ $is_json = yes ]; then
+    echo "$said"
+  elif [ -n "$code" ]; then
+    say "$1"
+  else
+    if [ "$action" = check ]; then
+      said=None
+      if [ -n "$back" ]; then said=$(version_in "$back"); fi
+      echo "Installed  ${installed:-None}"
+      echo "Newest     ${newest[0]}"
+      echo "Rollback   $said"
+    fi
+    echo "$1"
+  fi
+}
+
+# Ends with an error: its code for programs, and a sentence for people.
+fail() {
+  code=$1
+  report "$2"
+  exit "${3:-1}"
+}
+
+# Deletes what a run left behind, and packages that the file "kept" doesn't name. Only whoever has the lock may do this, after read_kept.
+clean_up() {
+  local file
+  for file in "$folder"/packages/*; do
+    case ${file##*/} in "$current.deb" | "$previous.deb" | "$pending.deb") ;; *) rm -rf "$file" ;; esac
+  done
+  rm -rf "$folder"/staging.* "$folder"/*.new
+  # Whoever waited for these was closed. A younger one may still be read.
+  find "$folder" -maxdepth 1 -name 'run.*' -mmin +1440 -exec rm -rf {} +
+}
+
+# Leaves only what is needed, also after a failure. A download that was never installed would take up to 200 MiB until the next update.
+tidy() {
+  read_kept || return
+  settle
+  write_kept || true
+  # What the card really has is what counts, also when it was too full to write this.
+  if read_kept; then clean_up; fi
+}
+
+# Whether dpkg has something else than before apt began. That can also be so after a failure. The programs that run are still the old ones.
+look_for_changes() {
+  read_installed
+  if [ "$began" = "$state $installed $(unpack_mark)" ]; then return; fi
+  changed=yes
+  if pgrep -x qubix-system >/dev/null 2>&1; then restart=yes; fi
+}
+
+finish() {
+  local status=$?
+  trap - EXIT
+  if [ -n "$follower$waiter" ]; then kill $follower $waiter 2>/dev/null || true; fi
+  if [ -n "$work" ]; then rm -rf "$work"; fi
+  # Only a signal ends this without an answer, and bash may still have the status of the last command then.
+  if [ $status = 0 ] && [ $is_reported = no ]; then status=143; fi
+  # Something failed that nobody expected. A program that waits for JSON has to get an answer all the same.
+  if [ $status != 0 ] && [ $is_reported = no ]; then
+    code=internal
+    if [ $is_installing = yes ]; then look_for_changes; fi
+    report "It stopped unexpectedly, with status $status." || true
+  fi
+  if [ $is_owner = yes ] && [ $is_installing = no ]; then tidy || true; fi
+  # bash also comes here when Terminal is closed, and then the service still writes into that folder.
+  if [ $is_run_over = yes ]; then rm -rf "$run"; fi
+  exit $status
+}
+
+need_root() {
+  if [ "$(id -u)" != 0 ]; then fail not_root "This changes the system. Type it with sudo in front."; fi
+}
+
+make_run() {
+  mkdir -p "$folder"
+  chmod 755 "$folder"
+  run=$(mktemp -d "$folder/run.XXXXXX")
+  : >"$run/log"
+}
+
+# One at a time. The lock goes when this program ends, however that happens.
+take_folder() {
+  exec 9>"$folder/.lock"
+  if ! flock -n 9; then fail busy "Another qubix-update is working. Wait until it has ended."; fi
+  is_owner=yes
+  rm -f "$result"
+  # The same file under its lasting name. The folder of this run is deleted at the end.
+  ln -f "$run/log" "$log"
+  read_installed
+  read_kept
+  settle
+  write_kept
+  clean_up
+  work=$(mktemp -d "$folder/staging.XXXXXX")
+}
+
+# Checks that this many bytes fit, and that 256 MiB stay free. The system and the packages can be on two file systems, so both need all.
+need_space() {
+  local place free needed=$(((least_free + $1 + 1023) / 1024))
+  for place in / "$folder"; do
+    free=$(df -Pk "$place" | awk 'NR == 2 { print $4 }')
+    case $free in '' | *[!0-9]*) fail low_space "It can't be read how much space is free on $place." ;; esac
+    if [ "$free" -lt $needed ]; then
+      fail low_space "Only $((free / 1024)) MiB are free on $place, and this needs $(((needed + 1023) / 1024)). Delete something first. Nothing has changed."
+    fi
+  done
+}
+
+# curl, only over HTTPS, also after a redirect. The arguments are the address, the most bytes and the most seconds.
+fetch() {
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 \
+    --connect-timeout 10 --max-filesize "$2" --max-time "$3" --user-agent qubix-update "${@:4}" "$1"
+}
+
+# Whether a text has a signature by the key of the package. The shell took the line feed at its end away.
+is_signed() { gpgv --keyring "$keyring" <(printf '%s\n' "$2") <(printf '%s\n' "$1") >/dev/null 2>&1; }
+
+# Reads a release manifest and prints one line for each value: version, oldest version that can update, size, bytes when it is unpacked,
+# checksum, address and path. It refuses whatever isn't exactly a package of Qubix OS, and answers 3 for a newer format.
+# From what GitHub says about a release it reads the same only for 0.1.0, which has no manifest. For any other it prints "manifest" and the
+# version, so that nobody goes around min_upgrade_from.
+read_release() {
+  python3 -I -c '
+import json, re, sys
+kind, repository = sys.argv[1:]
+number = r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}"
+
+def need(is_right, what):
+    if not is_right:
+        sys.exit("The answer has no valid " + what + ".")
+
+try:
+    given = json.load(sys.stdin)
+except ValueError:
+    sys.exit("The answer is no JSON.")
+need(isinstance(given, dict), "release")
+if kind == "manifest":
+    if isinstance(given.get("schema_version"), int) and given["schema_version"] > 1:
+        sys.exit(3)
+    need(given.get("schema_version") == 1, "schema_version")
+    need(given.get("target_board") == "m5stack-cardputerzero", "target_board")
+    version, minimum = given.get("version"), given.get("min_upgrade_from")
+    debs = [one for one in given.get("artifacts", []) if isinstance(one, dict) and one.get("kind") == "deb" and one.get("architecture") == "arm64"]
+    need(len(debs) == 1, "package")
+    size, unpacked, checksum, address = (debs[0].get(name) for name in ("size", "installed_size", "sha256", "url"))
+else:
+    version = str(given.get("tag_name", "")).removeprefix("v")
+    need(re.fullmatch(number, version), "version")
+    if version != "0.1.0":
+        print("manifest", version)
+        sys.exit()
+    minimum, unpacked = version, 64098 * 1024
+    debs = [one for one in given.get("assets", []) if isinstance(one, dict) and one.get("name") == f"qubix-os_{version}_arm64.deb"]
+    need(len(debs) == 1, "package")
+    size, checksum, address = debs[0].get("size"), str(debs[0].get("digest", "")).removeprefix("sha256:"), debs[0].get("browser_download_url")
+need(isinstance(version, str) and re.fullmatch(number, version), "version")
+need(isinstance(minimum, str) and re.fullmatch(number, minimum), "min_upgrade_from")
+need(type(size) is int and 0 < size <= 200 * 1024 * 1024, "size")
+need(type(unpacked) is int and 0 < unpacked <= 2 * 1024 ** 3, "installed_size")
+need(isinstance(checksum, str) and re.fullmatch("[0-9a-f]{64}", checksum), "checksum")
+name = f"qubix-os_{version}_arm64.deb"
+need(address == f"https://github.com/{repository}/releases/download/v{version}/{name}", "address")
+print(version, minimum, size, unpacked, checksum, address, "apt/pool/main/q/qubix-os/" + name, sep="\n")' "$1" "$repository"
+}
+
+# Puts the lines of read_release into the variables of that name.
+take_release() {
+  { read -r latest && read -r minimum && read -r size && read -r unpacked && read -r sum && read -r url && read -r path; } <<<"$1"
+}
+
+# Asks GitHub about the release "latest" or "tags/v…". Its answer comes over HTTPS from where the releases are made, so it needs no
+# signature. 3 means a newer format.
+ask_github() {
+  local said lines
+  said=$(fetch "https://api.github.com/repos/$repository/releases/$1" 4194304 30 2>/dev/null) || return 1
+  lines=$(read_release github <<<"$said") || return 1
+  if [ "${lines%% *}" = manifest ]; then
+    said=$(fetch "https://github.com/$repository/releases/download/v${lines#* }/release-manifest.json" 1048576 30 2>/dev/null) || return 1
+    local wanted=${lines#* }
+    lines=$(read_release manifest <<<"$said") || return $?
+    if [ "${lines%%$'\n'*}" != "$wanted" ]; then return 1; fi
+  fi
+  take_release "$lines"
+}
+
+need_newer_tool() { fail newer_format "The newest version needs a newer qubix-update. Install its package with apt."; }
+
+# Asks each mirror and then GitHub for the newest version. A mirror only passes on what we signed, as its server may belong to others.
+find_latest() {
+  local mirror said signature lines status
+  for mirror in "${mirrors[@]}"; do
+    said=$(fetch "$mirror/manifest/latest.json" 1048576 30 2>/dev/null) || continue
+    signature=$(fetch "$mirror/manifest/latest.json.asc" 65536 30 2>/dev/null) || signature=
+    if ! is_signed "$said" "$signature"; then
+      say "$mirror gave an answer without our signature."
+      continue
+    fi
+    status=0
+    lines=$(read_release manifest <<<"$said") || status=$?
+    if [ $status = 3 ]; then need_newer_tool; fi
+    if [ $status != 0 ]; then
+      say "$mirror gave no usable answer."
+      continue
+    fi
+    take_release "$lines"
+    newest=("$latest" "$url" "$size" "$sum")
+    origin=$mirror
+    return
+  done
+  status=0
+  ask_github latest || status=$?
+  if [ $status = 3 ]; then need_newer_tool; fi
+  if [ $status != 0 ]; then fail network "Neither the mirrors nor GitHub answered. Check the network, and try again."; fi
+  newest=("$latest" "$url" "$size" "$sum")
+  origin=https://github.com
+}
+
+is_newer() { [ -z "$installed" ] || dpkg --compare-versions "$latest" gt "$installed"; }
+# An old manifest of ours is signed too, so an older version is never installed only because a server names it.
+is_older() { [ -n "$installed" ] && dpkg --compare-versions "$latest" lt "$installed"; }
+
+# Ends with an error when the installed version is too old to go straight to the newest one.
+need_minimum() {
+  if [ -n "$installed" ] && dpkg --compare-versions "$installed" lt "$minimum"; then
+    fail too_old "Version $latest needs at least $minimum, and $installed is installed. Install $minimum first."
+  fi
+}
+
+# Downloads the package of take_release into a file and checks it. What doesn't fit is deleted.
+download() {
+  local from into=$1
+  for from in "$url" "${mirrors[@]/%//$path}"; do
+    if fetch "$from" "$size" 900 --output "$into" 2>/dev/null && echo "$sum  $into" | sha256sum --check --status; then return 0; fi
+    rm -f "$into"
+  done
+  return 1
+}
+
+# Whether a file is a package of Qubix OS for this device.
+is_ours() { [ "$(deb_field "$1" Package)" = "$package" ] && [ "$(deb_field "$1" Architecture)" = arm64 ]; }
+
+# The bytes that a package takes when it is unpacked, or nothing.
+unpacked_size() {
+  local size
+  size=$(deb_field "$1" Installed-Size)
+  case $size in '' | *[!0-9]* | ????????*) return ;; esac
+  echo $((size * 1024))
+}
+
+# Moves a package file to the kept ones, under its checksum. [stored] is that name.
+keep() {
+  stored=$(sha256sum <"$1" | cut -d ' ' -f 1)
+  mkdir -p "$folder/packages"
+  sync -f "$1" 2>/dev/null || true
+  mv "$1" "$(package_of "$stored")"
+}
+
+# Writes down which package comes next, before apt gets it.
+propose() {
+  pending=$1
+  mark=$(unpack_mark)
+  write_kept
+}
+
+# Whether the package of the installed version has to be fetched, so that --rollback can go back to it. Then the variables of the caller
+# describe it. A version that is only half installed is never kept, and what worked before stays.
+find_working() {
+  if [ -z "$installed" ] || { is_whole "$current" && is_installed "$current"; }; then return 1; fi
+  if ! is_healthy; then
+    say "The installed version $installed isn't whole, so it isn't kept for --rollback."
+    return 1
+  fi
+  if is_whole "$previous" && is_installed "$previous"; then
+    become_current "$previous"
+    write_kept
+    return 1
+  fi
+  if ! ask_github "tags/v$installed" || [ "$latest" != "$installed" ]; then
+    say "The package of the installed version $installed couldn't be found, so --rollback can't go back to it."
+    return 1
+  fi
+}
+
+# Keeps the package of the installed version. Its argument is how many bytes the rest of the update still needs.
+keep_working() {
+  local latest minimum size unpacked sum url path
+  if ! find_working; then return; fi
+  need_space $(($1 + size))
+  say "Downloading $installed too, for --rollback."
+  if download "$work/old.deb" && is_ours "$work/old.deb" && [ "$(deb_field "$work/old.deb" Version)" = "$installed" ]; then
+    keep "$work/old.deb"
+    # Somebody may have built the installed one, with the number of a release. That release never ran here, so it is nothing to go back to.
+    if is_installed "$stored"; then
+      become_current "$stored"
+      write_kept
+    else
+      say "The installed $installed isn't the released one, so its package isn't kept for --rollback."
+    fi
+  else
+    say "The package of the installed version $installed couldn't be downloaded, so --rollback can't go back to it."
+  fi
+}
+
+run_apt() {
+  # Going back is only for whoever asks for it. Otherwise apt refuses when a newer version came while this one was waiting for it.
+  local downgrades=
+  if [ "$action" != install ]; then downgrades=--allow-downgrades; fi
+  # An interrupted dpkg is finished first. If that fails, installing another version is what repairs it.
+  # This shell has the lock too, and waits for apt whatever happens to the program that started it. Otherwise the next one could delete the
+  # package that apt still reads. The programs in it don't get the lock, as something that a package starts could keep it for ever.
+  local script='trap : HUP INT TERM
+dpkg --force-confdef --force-confold --configure -a 9>&- || true
+apt-get install -y --reinstall $2 --no-remove -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$1" 9>&-'
+  DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 /bin/sh -c "$script" sh "$1" "$downgrades" </dev/null >>"$run/log" 2>&1
+}
+
+# Installs a kept package, by its checksum, and looks whether it is really there.
+apply() {
+  local deb wanted before="$state $installed" status=0
+  deb=$(package_of "$1")
+  wanted=$(version_in "$1")
+  unpacked=$(unpacked_size "$deb")
+  # The downloads are on the card by now, and something else may have filled it meanwhile.
+  need_space "${unpacked:-0}"
+  # Settings or apt may have installed another version during the download.
+  read_installed
+  if [ "$before" != "$state $installed" ]; then
+    fail changed "Another program changed Qubix OS meanwhile. The installed version is now ${installed:-none}, and this one changed nothing. Try again."
+  fi
+  propose "$1"
+  say "Installing $wanted. Don't turn the device off."
+  began="$state $installed $mark"
+  is_installing=yes
+  run_apt "$deb" || status=$?
+  is_installing=no
+  look_for_changes
+  if [ $status != 0 ] || ! is_installed "$1" || ! is_healthy; then
+    if [ $is_json = no ] && [ $is_service = no ]; then tail -n 15 "$run/log" >&2 || true; fi
+    if { [ $changed = no ] || [ "$installed" != "$wanted" ]; } && is_healthy; then fail apt_failed "apt couldn't install $wanted, and $installed is still there. The whole story is in $log."; fi
+    fail apt_failed "apt couldn't install $wanted. The whole story is in $log. Type sudo qubix-update --rollback for the version from before."
+  fi
+  become_current "$1"
+  write_kept
+  # A version from before the APT repository has no key for it, and apt update would fail with every try. preinst brings the file back.
+  if [ ! -e "$keyring" ] && [ -f "$apt_source" ]; then mv -f "$apt_source" "$apt_source.dpkg-removed"; fi
+}
+
+restart_hint() {
+  if [ $restart = yes ]; then echo " It starts with the device, or after systemctl --user restart qubix.service, which closes your apps."; fi
+}
+
+check() {
+  read_installed
+  read_kept
+  find_latest
+  if is_newer; then
+    need_minimum
+    available=yes
+    report "Version $latest is available. Type sudo qubix-update --install."
+  elif is_healthy; then
+    report "Qubix OS is up to date."
+  elif is_older; then
+    report "Version $installed is only half installed or damaged, and the servers have no newer one. Type sudo qubix-update --rollback, or install a package with --file."
+  else
+    report "Version $installed is only half installed or damaged. Type sudo qubix-update --install to install it again."
+  fi
+}
+
+install_latest() {
+  take_folder
+  find_latest
+  # A package that is only half installed, or has damaged files, is worth another try with the same version, but not with an older one.
+  if ! is_newer && is_healthy; then
+    report "Qubix OS is up to date."
+    return
+  fi
+  if is_older; then
+    fail incomplete "Version $installed is only half installed or damaged, and the servers have no newer one. Type sudo qubix-update --rollback, or install a package with --file. Nothing has changed."
+  fi
+  need_minimum
+  need_space $((size + unpacked))
+  keep_working $((size + unpacked))
+  say "Downloading $latest."
+  if ! download "$work/new.deb"; then fail download "Version $latest couldn't be downloaded, or its checksum was wrong. Nothing has changed."; fi
+  if ! is_ours "$work/new.deb" || [ "$(deb_field "$work/new.deb" Version)" != "$latest" ]; then
+    fail bad_package "The download isn't Qubix OS $latest for this device. Nothing has changed."
+  fi
+  keep "$work/new.deb"
+  apply "$stored"
+  report "Qubix OS $installed is installed.$(restart_hint)"
+}
+
+install_file() {
+  local file=$1 given= bytes needed
+  take_folder
+  if [ ! -f "$file" ]; then fail bad_package "There is no file $file."; fi
+  bytes=$(wc -c <"$file" | tr -d ' ')
+  if [ "$bytes" -gt $largest_package ]; then fail bad_package "$file is too large for a package of Qubix OS. Nothing has changed."; fi
+  if [ -f "$file.sha256" ]; then read -r given _ <"$file.sha256" || true; fi
+  if ! [[ $given =~ ^[0-9a-f]{64}$ ]]; then
+    fail no_checksum "$file.sha256 is missing or has no checksum, so nobody knows whether the package is complete. Copy both files here. Nothing has changed."
+  fi
+  needed=$(unpacked_size "$file")
+  if ! is_ours "$file" || [ -z "$needed" ]; then fail bad_package "$file isn't a package of Qubix OS for this device. Nothing has changed."; fi
+  need_space $((bytes + needed))
+  cp -- "$file" "$work/new.deb"
+  chmod 644 "$work/new.deb"
+  # The copy is what gets installed, so that is what has to be right.
+  if ! echo "$given  $work/new.deb" | sha256sum --check --status 2>/dev/null; then
+    fail download "$file doesn't have the checksum of $file.sha256. Copy it again. Nothing has changed."
+  fi
+  keep_working "$needed"
+  keep "$work/new.deb"
+  apply "$stored"
+  report "Qubix OS $installed is installed.$(restart_hint)"
+}
+
+roll_back() {
+  local note=
+  take_folder
+  if [ -z "$back" ]; then
+    if [ -n "$previous" ] || { [ -n "$current" ] && ! is_whole "$current"; }; then fail no_rollback "The package from before is damaged. Install one with --file."; fi
+    fail no_rollback "There is no package from before the last update. Install one with --file."
+  fi
+  # Another rollback goes forward again.
+  apply "$back"
+  if [ ! -e /usr/bin/qubix-update ]; then note=" This version has no qubix-update, so install the next one with apt."; fi
+  report "Qubix OS $installed is back.$note$(restart_hint)"
+}
+
+# Prints the answer $1 of an installation, and ends as that did.
+show_answer() {
+  local ended=0
+  is_reported=yes
+  if [ $is_json = yes ]; then
+    printf '%s\n' "$1"
+    grep -q '"ok": true' <<<"$1" || ended=1
+  else
+    python3 -I -c '
+import json, sys
+found = json.load(sys.stdin)
+print(found["message"] if found["ok"] else "qubix-update: " + found["message"], file=sys.stdout if found["ok"] else sys.stderr)
+sys.exit(0 if found["ok"] else 1)' <<<"$1" || ended=1
+  fi
+  return $ended
+}
+
+is_running() { systemctl is-active --quiet "$unit" 2>/dev/null; }
+
+last_result() {
+  local said
+  if is_running; then fail busy "An installation is running. $log has its story so far."; fi
+  # Read once, as another installation may begin at any moment.
+  said=$(cat "$result" 2>/dev/null) || said=
+  if [ -z "$said" ]; then fail no_result "There is no result. Nothing was installed with qubix-update yet, or the last time was cut off. qubix-update --check says which version is there."; fi
+  show_answer "$said"
+}
+
+# Does all the work in a service of its own, from the first download to the last file, so that it goes on when Terminal, or Qubix OS with
+# this program in it, is closed. This program only waits and shows what the service says.
+run_in_service() {
+  local problem said status=0
+  if is_running; then fail busy "Another qubix-update is working. Wait until it has ended."; fi
+  make_run
+  if [ $is_json = no ]; then trap 'is_reported=yes; say "If the installation has begun, it goes on. qubix-update --last-result says how it ended."; exit 130' INT; fi
+  # systemd would put its own values in place of a $ in the path of a package.
+  systemd-run --quiet --collect --wait --service-type=exec --expand-environment=no --unit="$unit" --setenv=QUBIX_UPDATE_RUN="$run" --setenv=LC_ALL=C.UTF-8 \
+    --property=StandardOutput=null --property=StandardError="append:$run/log" "$(realpath -- "$0")" "$@" >"$run/problem" 2>&1 </dev/null &
+  waiter=$!
+  while [ ! -e "$run/started" ] && kill -0 "$waiter" 2>/dev/null; do sleep 0.1; done
+  # Not before: until then closing Terminal could end it.
+  if [ $is_json = no ] && [ -e "$run/started" ]; then
+    say "You may close this now, and ask with qubix-update --last-result later. Don't turn the device off."
+    tail -n +1 -f "$run/log" >&2 &
+    follower=$!
+  fi
+  wait "$waiter" || status=$?
+  waiter=
+  if [ -n "$follower" ]; then
+    # The last lines take a moment.
+    sleep 1
+    kill "$follower" 2>/dev/null || true
+    follower=
+  fi
+  trap - INT
+  problem=$(cat "$run/problem")
+  said=$(cat "$run/result.json" 2>/dev/null) || said=
+  if [ -z "$said" ] && [ -e "$run/started" ] && is_running; then
+    fail busy "The installation goes on, but this program can't wait for it any more. Ask with qubix-update --last-result. $problem"
+  fi
+  is_run_over=yes
+  if [ -z "$said" ]; then
+    if [ $status != 0 ] && [ ! -e "$run/started" ] && { is_running || [[ $problem == *already* ]]; }; then
+      fail busy "Another qubix-update is working. Wait until it has ended."
+    fi
+    fail internal "The installation stopped without a result. $problem"
+  fi
+  show_answer "$said"
+}
+
+# The commands that install something. Their arguments are those for the service.
+transaction() {
+  local file=
+  need_root
+  if [ -n "$run" ]; then
+    is_service=yes
+    answer_file="$run/result.json"
+    : >"$run/started"
+  fi
+  if [ "$action" = file ]; then
+    # The service has another folder of its own.
+    file=$(realpath -- "$2" 2>/dev/null) || file=
+    if [ ! -f "$file" ]; then fail bad_package "There is no file $2."; fi
+    set -- "$1" "$file"
+  fi
+  if [ $is_service = no ]; then
+    if [ -d /run/systemd/system ]; then
+      run_in_service "$@"
+      return
+    fi
+    make_run
+    is_run_over=yes
+  fi
+  case $action in
+  install) install_latest ;;
+  file) install_file "$file" ;;
+  rollback) roll_back ;;
+  esac
+}
+
+# The launchers belong to a user's session. As root this goes on as the only user who has one.
+as_session_user() {
+  local place uid users=()
+  for place in /run/user/*; do
+    uid=${place##*/}
+    if [ "$uid" != '*' ] && [ "$uid" -ge 1000 ] && [ -S "$place/bus" ]; then users+=("$uid"); fi
+  done
+  if [ ${#users[@]} != 1 ]; then fail no_session "It isn't clear whose screen is meant. Type this as your own user, without sudo."; fi
+  uid=${users[0]}
+  exec runuser -u "$(id -nu "$uid")" -- env HOME="$(getent passwd "$uid" | cut -d: -f6)" XDG_RUNTIME_DIR="/run/user/$uid" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$0" "$@"
+}
+
+stock_runs() { systemctl --user is-active --quiet APPLaunch.service; }
+has_screen() { [ "$(qubix launcher status 2>/dev/null | awk '$1 == "Running" { print $2 }')" = Qubix ] && ! stock_runs; }
+starts_next() { [ "$(qubix launcher status 2>/dev/null | awk '$1 == "Next" { print $3 }')" = Qubix ]; }
+
+restore_launcher() {
+  local said round
+  if [ "$(id -u)" = 0 ]; then
+    if [ $is_json = yes ]; then as_session_user --restore-launcher --json; else as_session_user --restore-launcher; fi
+  fi
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  read_installed
+  read_kept
+  if [ ! -f /usr/lib/systemd/user/APPLaunch.service.d/50-qubix.conf ] || [ ! -f /usr/lib/systemd/user/qubix.service ]; then
+    fail launcher_failed "Files of Qubix OS are missing. Install its package again."
+  fi
+  # An update of the stock launcher may have brought a new service, and the rule that keeps it off the screen has to count for it.
+  systemctl --user daemon-reload || fail launcher_failed "The services of your session don't answer. Restart the device."
+  if has_screen && starts_next; then
+    report "Qubix OS already has the screen, and starts with the device."
+    return
+  fi
+  # qubix refuses while a test copy has the screen, and stops the stock launcher before Qubix OS starts.
+  said=$(qubix launcher set qubix --now 2>&1) || fail launcher_failed "${said##*qubix: }"
+  changed=yes
+  for round in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    if has_screen; then
+      report "Qubix OS has the screen again, and starts with the device."
+      return
+    fi
+    # Both services run: Qubix OS was there already, so its start stopped nobody.
+    if systemctl --user is-active --quiet qubix.service && stock_runs; then systemctl --user stop APPLaunch.service || true; fi
+    sleep 1
+  done
+  fail launcher_failed "Qubix OS didn't get the screen within 20 seconds. Restart the device."
+}
+
+main() {
+  local argument file=
+  for argument in "$@"; do if [ "$argument" = --json ]; then is_json=yes; fi; done
+  while [ $# -gt 0 ]; do
+    case $1 in
+    --json) ;;
+    --help | -h)
+      usage
+      is_reported=yes
+      exit 0
+      ;;
+    --check | --install | --rollback | --restore-launcher | --last-result | --file)
+      if [ -n "$action" ]; then fail usage "Only one command at a time. See qubix-update --help." 2; fi
+      action=${1#--}
+      if [ "$action" = file ]; then
+        if [ $# -lt 2 ] || [ "$2" = --json ]; then fail usage "--file needs the path of a package." 2; fi
+        file=$2
+        shift
+      fi
+      ;;
+    *) fail usage "There is no option $1. See qubix-update --help." 2 ;;
+    esac
+    shift
+  done
+  case $action in
+  check) check ;;
+  install | rollback) transaction "--$action" ;;
+  file) transaction --file "$file" ;;
+  last-result) last_result ;;
+  restore-launcher) restore_launcher ;;
+  *)
+    if [ $is_json = yes ]; then fail usage "A command is missing. See qubix-update --help." 2; fi
+    usage >&2
+    is_reported=yes
+    exit 2
+    ;;
+  esac
+}
+
+trap finish EXIT
+# In one line, so that bash has read all of it before an update replaces this file.
+main "$@"; exit

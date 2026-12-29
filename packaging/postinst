@@ -6,6 +6,13 @@ set -e
 case "$1" in abort-remove | abort-deconfigure) exit 0 ;; esac
 root=${DPKG_ROOT:-}
 
+# qubix-update keeps downloads and the version from before here, on the card. /tmp of the device is in its memory. Only purging the
+# package deletes the folder.
+if [ "$1" != triggered ]; then
+  mkdir -p "$root/var/cache/qubix-updates"
+  chmod 755 "$root/var/cache/qubix-updates"
+fi
+
 # The sessions here aren't those of a system in another folder.
 if [ "$1" != triggered ] && [ -z "$root" ]; then
   for folder in /run/user/*; do

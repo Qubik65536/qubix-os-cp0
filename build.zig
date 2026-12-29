@@ -269,8 +269,11 @@ const snapshot_screens = [_]struct { []const u8, []const u8 }{
 const languages = [_][]const u8{ "python", "ocaml", "rust", "go" };
 
 comptime {
-    // Settings shows the kit's version as that of Qubix OS.
-    if (!std.mem.eql(u8, @import("build.zig.zon").version, @import("kit").version)) @compileError("build.zig.zon and kit/build.zig.zon must have the same version");
+    // Settings shows the kit's version as that of Qubix OS. VERSION has it, and Zig reads versions only from its own manifests.
+    const version = std.mem.trimEnd(u8, @embedFile("VERSION"), "\r\n");
+    for ([_][]const u8{ @import("build.zig.zon").version, @import("kit").version }) |copy| {
+        if (!std.mem.eql(u8, copy, version)) @compileError("build.zig.zon and kit/build.zig.zon must have the version of VERSION. Run python3 scripts/version.py --sync.");
+    }
 }
 
 pub fn build(b: *std.Build) void {

@@ -661,8 +661,9 @@ let push ~root ~cwd app =
 (* Copies the package to the device and installs it there. apt skips a package whose version is
    installed already, also when its content is new, unless it is told to reinstall. *)
 let install_package ~serial path =
-  (* A folder of its own, so that two installations at once don't mix. apt reads the package as a user of its own. *)
-  let* folder = adb ~serial [ "shell"; "mktemp"; "-d"; "/tmp/qubix-package.XXXXXX" ] |> Result.map String.trim in
+  (* A folder of its own, so that two installations at once don't mix. apt reads the package as a user of its own. /var/tmp is on the
+     card, and /tmp of the device is in its small memory. *)
+  let* folder = adb ~serial [ "shell"; "mktemp"; "-d"; "/var/tmp/qubix-package.XXXXXX" ] |> Result.map String.trim in
   let* _ = adb ~serial [ "shell"; "chmod"; "755"; folder ] in
   let there = folder ^ "/" ^ Filename.basename path in
   let sent = adb ~serial [ "push"; path; there ] in

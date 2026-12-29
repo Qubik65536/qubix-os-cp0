@@ -34,6 +34,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [19. The Cap on the Lock Screen](#19-the-cap-on-the-lock-screen) | It is done. | You need a cap, better both, and five minutes. |
 | [20. Tank Battle for Two](#20-tank-battle-for-two) | It is open. A device and a computer have played over Wi-Fi. | You need a second device, and for the radio the same cap on both. |
 | [21. New Year with Firework](#21-new-year-with-firework) | It is open. | You need the device at midnight on Dec 31. |
+| [22. Updates and Backups](#22-updates-and-backups) | It is open. Both tools ran only with stand-ins for the system. | You need a package of the next version, ADB or SSH, a charger and half an hour. |
 
 ## Safety
 
@@ -831,5 +832,44 @@ somewhere, and not whether the processor has stopped. When only another light is
 | 1 | Open Firework at 23:55, and turn its sound on with M. | The show runs smoothly. Note whether the sound is too loud or too soft. | |
 | 2 | Wait for midnight. | It counts the last ten seconds, and a grand finale writes the new year into the sky. | |
 | 3 | Go Home on Jan 6, and on Jan 21. | On Jan 6 the last page has Catalogue and Firework. On Jan 21 it has only Catalogue, and Home works as before. | |
+
+## 22. Updates and Backups
+
+**You need** 0.1.0 on the device, a package of the next version from `./qubix package` or from a rehearsal of the release, ADB or SSH, and the charger. **What can go wrong:** The screen stays empty, or the update stops halfway. Then
+follow [Recover](../1-using-qubix-os/8-update-back-up-and-recover.md#recover) over ADB. Copy your files to a computer first.
+
+The package and its `.sha256` file are in `/var/cache/qubix-updates` on the device. `./qubix package` makes both in `zig-out/package`. Steps 1 to 10 need no repository. Step 11 needs the first release after 0.1.0. Steps 12 and 13 need the second one,
+as the version that you start from has to have `qubix-update` already, and 0.1.0 doesn't.
+
+**Step 3 needs two different packages,** and `apt` in step 1 kept none. Download [0.1.0](../1-using-qubix-os/8-update-back-up-and-recover.md#go-back-to-010-by-hand) into the same folder without installing it. 0.1.0 has no `qubix-update`, so a copy of the tool does the work:
+
+```sh
+cd /var/cache/qubix-updates
+echo "7bb05b27902f220c0c00e8ccc1ceb313c60054fd9583ae8d40a4ecf116385465  qubix-os_0.1.0_arm64.deb" | sudo tee qubix-os_0.1.0_arm64.deb.sha256
+sha256sum -c qubix-os_0.1.0_arm64.deb.sha256
+cp /usr/bin/qubix-update ~/qubix-update
+new=$(ls qubix-os_*_arm64.deb | grep -v _0.1.0_)
+sudo ~/qubix-update --file qubix-os_0.1.0_arm64.deb
+sudo ~/qubix-update --file "$new"
+cat kept
+```
+
+`sha256sum -c` has to say `OK`, as this is the checksum of the published package. The last line has to show the new version after `current`, 0.1.0 after `previous`, and two different checksums.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Install the new package over 0.1.0 with `sudo apt install --reinstall ./<package>` in Qubix's own Terminal, while Qubix OS runs. | Qubix OS goes on. After a restart the order of Home, the theme, the scores and your notes are as before. | |
+| 2 | Run `sudo qubix-update --file <package>` in Qubix's own Terminal, and wait until it says that you may close this. Press Fn+Tab, choose Terminal in the App Switcher, and press Backspace to close it. | A minute later `qubix-update --last-result` says that it is installed, and `dpkg --verify qubix-os` prints nothing. | |
+| 3 | After the lines above, run `sudo qubix-update --file <package>` once more, and type `cat kept` again. Run `time qubix-update --check`. Run `sudo qubix-update --rollback`, and look at `kept` again. Then run `sudo ~/qubix-update --rollback`. | Installing the same package changes neither line. `--check` names 0.1.0 after Rollback. Note its seconds. After the first rollback the two have changed places, and `dpkg-query -W qubix-os` says 0.1.0. After the second one everything is as before, with the new version. | |
+| 4 | Run `qubix-backup --export` and `qubix-backup --verify <file>` as your user. | It names a file in your home folder and says that it is complete. Note its size and the seconds. | |
+| 5 | Do it with `--include-media`, with photos and songs on the device. | It works, and Qubix OS still reacts meanwhile. Note the seconds and `free -m`. | |
+| 6 | Run `qubix-backup --restore <file>` in Qubix's own Terminal. | It refuses, as Qubix OS runs. | |
+| 7 | Change the theme. Run `qubix launcher open stock` over SSH, restore the backup, and run `qubix launcher open qubix`. | The theme from before is back. The replaced file is in `~/qubix-replaced-…`. | |
+| 8 | Run `qubix-update --restore-launcher` over SSH, once in the stock launcher and once in Qubix OS. | The first time Qubix OS gets the screen, and starts next time too. The second time it says that nothing had to be done. | |
+| 9 | Run `sudo qubix-update --file <package>`, and turn the power off in the middle of the installation. Start again, and follow [Recover](../1-using-qubix-os/8-update-back-up-and-recover.md#recover). | The device starts, with either launcher. Qubix OS works after the repair. | |
+| 10 | Remove the package, run `sudo apt update`, and install it again. | `apt update` doesn't complain about a missing key. Your files are there. | |
+| 11 | Run `qubix-update --check --json`. Then add the line `127.0.0.1 apt.qubik65536.top` to `/etc/hosts`, and run it again. Take the line out afterwards. | `source` is `https://apt.qubik65536.top` the first time, and `https://apt.ixor.tech` the second time. Only `qubix-update` changes the mirror by itself: `sudo apt update` fails with that line, until you [write another mirror](../1-using-qubix-os/8-update-back-up-and-recover.md#update-with-apt) into its file. | |
+| 12 | With the first release after 0.1.0 installed, run `sudo qubix-update --install`, close Terminal as in step 2 during the download, and wait. Then run `sudo qubix-update --rollback`. | Both work, and your files are the same. | |
+| 13 | With the same older release installed, open Settings, Device, Updates. | Note whether `qubix-os` is in the list, and whether Update All installs it and Settings survives it. | |
 
 **Next:** [Plan](7-plan.md) · **Back:** [Changing Qubix OS](README.md)

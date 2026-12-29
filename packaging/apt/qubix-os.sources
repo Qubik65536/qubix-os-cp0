@@ -1,0 +1,8 @@
+# Where apt finds newer versions of Qubix OS. This file is yours to change: an update of Qubix OS keeps your changes.
+# To stop looking there, add the line "Enabled: no". The mirrors https://apt.ixor.tech/apt and https://apt.qubik.top/apt have the same.
+Types: deb
+URIs: https://apt.qubik65536.top/apt
+Suites: stable
+Components: main
+Architectures: arm64
+Signed-By: /usr/share/keyrings/qubix-os-archive-keyring.gpg

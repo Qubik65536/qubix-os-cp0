@@ -123,6 +123,22 @@ jobs:
           name: qubix-emulator-${{ matrix.name }}
           path: download
 
+  # What updates Qubix OS on the device, and what publishes a release. It needs nothing that is built.
+  scripts:
+    name: scripts of updates and releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that every copy of the version agrees
+        run: python3 scripts/version.py
+      - name: Look for mistakes in the shell scripts
+        run: |
+          for file in packaging/qubix-update packaging/qubix-backup scripts/*.sh; do bash -n "$file"; done
+          shellcheck --severity=error packaging/{qubix-update,qubix-backup,preinst,postinst,prerm,postrm} scripts/*.sh
+      - name: Test them with stand-ins for the system
+        run: python3 scripts/test_updates.py
+
   # The Debian package for the device. Debian 13 has OCaml 5, which Ubuntu 24.04 doesn't.
   package:
     name: package for the device
@@ -146,8 +162,60 @@ jobs:
         working-directory: scripts/qubix
         run: dune test
       - name: Build the package
-        run: ./qubix package
+        run: |
+          ./qubix package
+          cd zig-out/package
+          sha256sum --check qubix-os_*_arm64.deb.sha256
       - uses: actions/upload-artifact@v7
         with:
           name: qubix-os-device
-          path: zig-out/package/*.deb
+          path: |
+            zig-out/package/*.deb
+            zig-out/package/*.deb.sha256
+
+  # The new package has to update every older one without losing a file of the user. A version that many have joins the list.
+  upgrade:
+    name: upgrade from ${{ matrix.older }}
+    needs: [package]
+    strategy:
+      fail-fast: false
+      matrix:
+        older: ["0.1.0"]
+    # The package is for arm64, and dpkg installs no other.
+    runs-on: ubuntu-24.04-arm
+    container: debian:13
+    timeout-minutes: 30
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: qubix-os-device
+          path: new
+      - name: Get the older package
+        id: older
+        env:
+          REPOSITORY: ${{ github.repository }}
+          OLDER: ${{ matrix.older }}
+        run: |
+          mkdir older
+          status=$(curl --silent --show-error --location --retry 3 --output "older/qubix-os_${OLDER}_arm64.deb" --write-out '%{http_code}' \
+            "https://github.com/$REPOSITORY/releases/download/v$OLDER/qubix-os_${OLDER}_arm64.deb")
+          # Only a fork may lack the release. Anything else would let this test pass without testing.
+          if [ "$status" = 200 ]; then
+            echo "there=yes" >>"$GITHUB_OUTPUT"
+          elif [ "$status" = 404 ] && [ "$REPOSITORY" != Qubik65536/qubix-os-cp0 ]; then
+            echo "::notice title=The upgrade wasn't tested::This fork has no release v$OLDER."
+            echo "there=no" >>"$GITHUB_OUTPUT"
+          else
+            echo "The release v$OLDER answers $status."
+            exit 1
+          fi
+      - name: Upgrade, save, restore, go back and remove
+        if: steps.older.outputs.there == 'yes'
+        env:
+          OLDER: ${{ matrix.older }}
+        run: scripts/test-upgrade.sh "older/qubix-os_${OLDER}_arm64.deb" new/qubix-os_*_arm64.deb

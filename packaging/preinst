@@ -1,0 +1,10 @@
+#!/bin/sh
+# Before installing or updating: the file of the APT repository comes back that postrm put aside. It has to be there before dpkg
+# compares it with the new one, or dpkg takes it for deleted by you and asks. No launcher is started or stopped.
+set -e
+source="${DPKG_ROOT:-}/etc/apt/sources.list.d/qubix-os.sources"
+case "$1" in
+install | upgrade)
+  if [ -f "$source.dpkg-removed" ] && [ ! -e "$source" ]; then mv "$source.dpkg-removed" "$source"; fi
+  ;;
+esac

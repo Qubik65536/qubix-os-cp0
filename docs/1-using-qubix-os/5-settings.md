@@ -117,7 +117,7 @@ Some users need their password for this, such as a second one that you added. Se
 4. Choose **Update** in the question. **Not Now** is selected at first.
 
 Don't turn the device off until they have ended. You may leave Settings meanwhile. A newer Qubix OS comes as a package:
-see [Update](1-install.md#update).
+see [Update, Back Up and Recover](8-update-back-up-and-recover.md).
 
 - **`The lists are old. R tries again.`** Some lists of packages couldn't be fetched, so newer updates can be missing. Check the network, then press
   **R**. You can still install what is listed.

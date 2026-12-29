@@ -11,5 +11,5 @@
         .road_fighter = .{ .path = "apps/road-fighter" },
         .tank_battle = .{ .path = "apps/tank-battle" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "kit", "system", "apps", "catalogue", "templates/zig", "LICENSE" },
+    .paths = .{ "VERSION", "build.zig", "build.zig.zon", "kit", "system", "apps", "catalogue", "templates/zig", "LICENSE" },
 }

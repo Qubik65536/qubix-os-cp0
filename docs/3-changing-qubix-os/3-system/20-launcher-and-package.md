@@ -91,6 +91,9 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 | [`dark-when-off`](../../../packaging/dark-when-off) | As `/usr/lib/systemd/system-shutdown/qubix-dark` it makes the display black and turns its light off once the card is closed. For a restart it keeps the light on. It is the last step before the device is off. |
 | `60-qubix.rules` | It lets a user in the groups `netdev` and `sudo` do [a few things without a password](#what-the-rule-allows). |
 | `postinst`, `postrm` | They write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`, and the second has a checksum of the rest. The file is ours only if both lines are in their places and the checksum is right. An older version wrote no checksum, and its file counts as ours too. Any other file with our name in it was changed by someone and stays: with a note above or between the two lines, or with a damaged checksum. Both scripts have the same function for this, `whose`. After a removal that was refused, `postinst` does nothing. |
+| [`qubix-update`](../../../packaging/qubix-update), [`qubix-backup`](../../../packaging/qubix-backup) | They [update Qubix OS](21-updates-and-images.md#qubix-update) and [save the user's files](21-updates-and-images.md#qubix-backup). |
+| [`qubix-os.sources`](../../../packaging/apt/qubix-os.sources) and the Key | They tell `apt` where [our repository](21-updates-and-images.md#the-site) is. |
+| `preinst`, `postinst`, `postrm` | They also look after the file of the repository and the folder for updates. [The Scripts of the Package](21-updates-and-images.md#the-scripts-of-the-package) says when. |
 | `triggers` | It asks dpkg to run `postinst` again after a package changed something in `/usr/lib/firmware`. This is a *file trigger*. Only the copy of the settings is written again then. |
 | `prerm` | It makes the stock launcher the default again, for every user who is logged in, and stops Qubix OS. While a test copy of any user runs, or its script, it refuses before it changes anything, and dpkg keeps the package. It looks for the processes, not for a file, so nothing that a crash left can block a removal. When [nobody can tell](#when-nobody-can-tell-what-runs), it goes on, but stops no launcher. Before an update it does nothing. |
 
@@ -162,7 +165,9 @@ Rust stay. There are two cases in which the paths stay too, both from a file of 
 
 `./qubix package` looks for the path of the checkout in each program, and names those that have it. The package is made all the same.
 
-`./qubix package --install` copies the package to `/tmp` on the device and runs `apt-get install --reinstall` there, as root over
+`./qubix package` also writes the checksum of the package into a file beside it, `….deb.sha256`, which `qubix-update --file` asks for.
+
+`./qubix package --install` copies the package to a new folder in `/var/tmp` on the device and runs `apt-get install --reinstall` there, as root over
 [ADB](../../glossary.md). Without `--reinstall`, `apt` calls a package of the same version "already the newest" and keeps the old programs.
 
 ### The Test Copy
@@ -245,4 +250,4 @@ that it doesn't know, takes the padding off the rows and gives the pictures to `
   outside and from inside. The scripts of the package also ran there with dpkg, without systemd: removing, updating and deconfiguring it beside a program with the path
   of a test copy.
 
-**Next:** [The Design of the Apps](../4-apps/README.md) · **Back:** [Changing Qubix OS](../README.md)
+**Next:** [Updates and Images](21-updates-and-images.md) · **Back:** [Changing Qubix OS](../README.md)
