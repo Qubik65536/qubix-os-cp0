@@ -21,6 +21,8 @@ This page says what Qubix OS looks like, how it behaves, and why. The rules hold
 A theme is one small file that gives every **colour role** a colour. Code asks for "main" or "highlight", never for "blue". So a new theme is a new text file, like
 [default.theme](../../kit/assets/themes/default.theme), with no change to the code. **Never use a literal colour in an app.**
 
+In Settings a theme has the name of its main colour, `#56728B` or `#FF7E30`. That is exact, and it is the first line of its file. In the documents, in `settings.conf` and in the emulator the two are Default and Orange, after their files.
+
 | Role | Used For | Default | Orange |
 | --- | --- | --- | --- |
 | Main | Lines, Corners and Key Badges | `#56728B` | `#FF7E30` |

@@ -176,11 +176,12 @@ pub const Setting = enum {
     }
 };
 
-/// The name of a built-in theme as Settings shows it.
+/// The name of a built-in theme as Settings shows it: its main colour, as its file in assets/themes writes it. A test compares them.
+/// In settings.conf a theme keeps the name of that file.
 pub fn themeLabel(theme: BuiltInTheme) []const u8 {
     return switch (theme) {
-        .default => "Default",
-        .orange => "Orange",
+        .default => "#56728B",
+        .orange => "#FF7E30",
     };
 }
 
@@ -632,6 +633,14 @@ test "favourites are written and read, and a bad line keeps the default" {
     try std.testing.expectEqualStrings("files", Values.parse("favourites - - - abcdefghijklmnopqrstuvwxyzabcdefghijkl").favourites[3].name().?);
 }
 
+test "a theme is named after its main colour" {
+    for (std.enums.values(BuiltInTheme)) |theme| {
+        const main = theme.load().main;
+        var buffer: [7]u8 = undefined;
+        try std.testing.expectEqualStrings(try std.fmt.bufPrint(&buffer, "#{X:0>2}{X:0>2}{X:0>2}", .{ main.r, main.g, main.b }), themeLabel(theme));
+    }
+}
+
 test "each setting has a name for Settings, a group and a value" {
     const values: Values = .{};
     var buffer: [16]u8 = undefined;
@@ -641,7 +650,7 @@ test "each setting has a name for Settings, a group and a value" {
     try std.testing.expectEqualStrings("Display", Setting.screen_timeout.group());
     try std.testing.expectEqualStrings("2 min", values.describeSetting(.screen_timeout, &buffer));
     try std.testing.expectEqualStrings("70%", values.describeSetting(.brightness, &buffer));
-    try std.testing.expectEqualStrings("Default", values.describeSetting(.theme, &buffer));
+    try std.testing.expectEqualStrings("#56728B", values.describeSetting(.theme, &buffer));
     try std.testing.expectEqualStrings("6 on Home", values.describeSetting(.quick_controls, &buffer));
     for (std.enums.values(Setting)) |setting| {
         try std.testing.expectEqual(setting, Setting.parse(setting.name()).?);

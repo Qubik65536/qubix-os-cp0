@@ -152,7 +152,7 @@ numbers of two rows, **1** to **8**, to swap them. Rows 7 and 8 are spares. The 
 | --- | --- | --- |
 | **Display** | Brightness | It goes from 10% to 100%, and shows how bright the screen is now. When the device starts straight into Qubix OS, it is the one that Qubix OS saved last, or 100% if nothing is saved yet. |
 | | Screen Timeout | The screen turns off after 30 seconds, 1, 2 or 5 minutes, or never. It is 2 minutes at first. |
-| | Theme | It sets the colours: Default or Orange. |
+| | Theme | It sets the colours. Each theme is named after its main colour: `#56728B` is slate blue, and `#FF7E30` is orange. |
 | **Sound** | Volume, Mute | The volume is 50% at first. |
 | **Wireless** | Wi-Fi, Bluetooth | They turn the two radios on and off. Bluetooth is off at first. |
 | | Airplane Mode | See [Airplane Mode](#airplane-mode). |

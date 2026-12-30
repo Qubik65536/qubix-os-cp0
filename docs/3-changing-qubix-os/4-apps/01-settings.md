@@ -39,13 +39,14 @@ Settings changes everything that belongs to the device. [Source](../../../apps/s
 
 ## Decisions
 
-These are all from Dec 22, 2026.
+These are from Dec 22, 2026, unless another date is there.
 
 | Choice | Why |
 | --- | --- |
 | Ten groups stand in one list that scrolls, each with a summary. | You go only one level deep, and the list answers most questions without opening a group. |
 | Up to five choices show as a segmented control, and a level shows as a slider. Each page has a line that says what it is for. | What Z, C and Enter do shows before you press them. |
 | The group of the radios is called **Wireless**, and **Wired** is its opposite. | Networks and Bluetooth Devices belong there too. |
+| A theme is named after its main colour, `#56728B` or `#FF7E30`. In `settings.conf` it keeps the name of its file, `default` or `orange`. (Dec 29, 2026) | The name says exactly what you get, and a saved choice of an older version still counts. |
 | **Tab** opens the menu of a network or a device. | It is the key for the menu of a tile on Home. |
 | Networks and devices look for new ones by themselves. | There is no extra key to learn. |
 | The password of a network shows as stars, and Ctrl+P shows it. | Someone may look over your shoulder. It works like [every other password](../3-system/08-password-prompt.md). |

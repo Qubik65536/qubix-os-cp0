@@ -2,6 +2,11 @@
 
 This page says what changed for people who use Qubix OS. The newest version is at the top.
 
+## Not Released Yet
+
+- **Names of Colours:** Christmas Tree and Firework name their colours in the same way, after the two that you see most, such as Slate-Orange. What you chose before stays. [Colours](docs/1-using-qubix-os/6-apps/25-games.md#colours) has the list.
+- **Themes in Settings:** The two themes are named after their main colours, `#56728B` and `#FF7E30`.
+
 ## 0.1.1
 
 This release is from Dec 29, 2026. If you have 0.1.0, [update by hand](docs/1-using-qubix-os/8-update-back-up-and-recover.md#update-from-010) this once.
