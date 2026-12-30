@@ -16,7 +16,7 @@ This crate has what the games in Rust share. It is no app: Firework, Snake, Tank
 | [testing.rs](src/testing.rs) | It has the test that every game with these pages has to pass. |
 | [sound.rs](src/sound.rs) | It makes short sounds and hands them to the player of the system. |
 | [store.rs](src/store.rs) | It keeps choices and best scores in a small file. |
-| [replace.rs](src/replace.rs) | It writes a file in one step, and keeps a private one private. Christmas Tree uses this file too. |
+| [replace.rs](src/replace.rs) | It reads a small file, and writes it in one step. A private one stays private. Christmas Tree uses this file too. |
 | [season.rs](src/season.rs) | It knows the day for a greeting, from the device or from `QUBIX_SEASONAL_DATE`. Christmas Tree uses this file too. |
 | [random.rs](src/random.rs) | It makes random numbers that are the same everywhere for the same seed. |
 | [place.rs](src/place.rs) | It knows where files go, and whether the hardware may be used. |
@@ -27,14 +27,14 @@ This crate has what the games in Rust share. It is no app: Firework, Snake, Tank
 **One workspace.** `Cargo.toml` here names all nine. So Cargo compiles the shared code once, and everything it builds is in the folder `target` here.
 
 **The pages.** Starwave, Brickfall, Apex, Gridlock and Overclock implement `Game` and are run by `Shell`. So the same keys start, pause, restart and leave each of them. The shell calls `Game::step` each 16 ms of time that has passed, and draws each 33 ms.
-After a long gap it goes on without making up for the time. At each pause, each end and each change of the app it forgets all keys that were down, and `Game::let_go` forgets what they asked for and hasn't happened yet. A message such as `Ready` takes the place of the key hints for a moment, so it covers nothing of the game.
+After a long gap it goes on without making up for the time. At each pause, each end and each change of the app it forgets all keys that were down, and `Game::let_go` forgets what they asked for and hasn't happened yet. A message such as `Ready` takes the place of the key hints for a moment, so it covers nothing of the game. `Game::message` puts one of the game there, after those of the shell. `put_score` shortens a score that has no room, such as `4.294B`, and never rounds it up.
 `Game::ENDS` has every sentence for the end of a game, and the shared test checks that each fits the card. The older games have pages of their own, with the same keys.
 
 **Sound.** The [kit](../../docs/glossary.md#making-apps) gives sound only to apps in Zig, so this crate starts a player itself: `pacat` or else `aplay` on Linux, and `play` on macOS.
-What the player has can't be changed any more, so it gets the sound in pieces of 10 ms and is never more than about 20 ms ahead. A new sound is in the next piece. When six sounds play already, it takes the place of the one that is nearest to its end.
+What the player has can't be changed any more, so it gets the sound in pieces of 10 ms and is never more than about 20 ms ahead. A new sound is in the next piece. When six sounds play already, it takes the place of the one that is nearest to its end. A game never waits for the thread that makes the sounds: at most seven requests wait for it, only one of them to wake the player, and more are left out.
 The player starts with the first sound or key, as a game calls `Sound::wake` with each key, and ends after 20 s of silence. `QUBIX_AUDIO_OUT=none` turns it off. A game calls `Sound::stop` before it quits. That ends the player at once, also one that hangs, and then the thread that writes to it. When the device ends the game, the kit [drops it](../../docs/2-making-apps/12-cpp-rust-and-ocaml.md#rust), and the same happens.
 
-**Files.** A game keeps a file such as `~/.config/qubix/snake.conf`, with a key and a value on each line. It is written under a temporary name and then renamed. A file that is there but can't be read is never replaced: `Store::save` returns false, and the game says `Not Saved`. A game tries a failed save again with the next score, and before it quits.
+**Files.** A game keeps a file such as `~/.config/qubix/snake.conf`, with a key and a value on each line. It is written under a temporary name and then renamed. A file that is there but can't be read, or that has more than 64 KiB, is never replaced: `Store::save` returns false, and the game says `Not Saved`. A game tries a failed save again with the next score, and before it quits.
 
 ## Test
 

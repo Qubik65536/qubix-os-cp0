@@ -225,10 +225,16 @@ impl App {
         self.say(Notice::Changed(what, value), NOTICE_SECONDS);
     }
 
-    /// A rocket from the boat. It ends a pause and closes the card, as nobody would see it otherwise.
+    /// A rocket from the boat. It ends a pause and closes the card, as nobody would see it otherwise. A key that is only
+    /// still held does neither, as whoever stopped the show or opened the card meanwhile wants that.
     fn launch(&mut self, pattern: Option<Pattern>, is_repeat: bool) {
-        if is_repeat && self.time - self.last_launch < HELD_GAP {
+        let is_stopped = self.is_paused || self.card.is_some();
+        if is_repeat && (is_stopped || self.time - self.last_launch < HELD_GAP) {
             return;
+        }
+        if self.is_paused && matches!(self.notice, Notice::Changed("Pause", _)) {
+            // It says that the pause is on.
+            self.notice_until = self.time;
         }
         self.is_paused = false;
         self.card = None;
@@ -582,6 +588,45 @@ mod tests {
         // A held P would run through all palettes.
         press(&mut app, Key { repeat: true, ..Key::typed('p') });
         assert_eq!(app.settings.palette, 0);
+    }
+
+    #[test]
+    fn only_a_new_press_ends_a_pause_or_closes_the_card() {
+        for launch in [Key::named(key::SPACE), Key::named(key::ENTER), Key::typed('4')] {
+            for stop in [Key::typed('s'), Key::named(key::HELP)] {
+                let mut app = app();
+                press(&mut app, launch);
+                run(&mut app, 0.5);
+                press(&mut app, stop);
+                let rockets = app.show.rockets.len();
+                for _ in 0..9 {
+                    press(&mut app, Key { repeat: true, ..launch });
+                }
+                assert!(app.is_paused || app.card.is_some());
+                assert_eq!(app.show.rockets.len(), rockets);
+                press(&mut app, launch);
+                assert!(!app.is_paused && app.card.is_none());
+                assert_eq!(app.show.rockets.len(), rockets + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_rocket_that_ends_a_pause_takes_its_notice_away() {
+        let mut app = app();
+        press(&mut app, Key::typed('s'));
+        assert_eq!(app.visible_notice().map(|(notice, _)| notice), Some(&Notice::Changed("Pause", on_off(true))));
+        press(&mut app, Key::named(key::SPACE));
+        assert!(app.visible_notice().is_none());
+        // Another notice stays for its time, and a pause that a key ended says so.
+        press(&mut app, Key::typed('s'));
+        press(&mut app, Key::typed('p'));
+        press(&mut app, Key::named(key::SPACE));
+        assert!(matches!(app.visible_notice(), Some((Notice::Changed("Colour", _), _))));
+        press(&mut app, Key::typed('s'));
+        press(&mut app, Key::typed('s'));
+        press(&mut app, Key::named(key::SPACE));
+        assert_eq!(app.visible_notice().map(|(notice, _)| notice), Some(&Notice::Changed("Pause", on_off(false))));
     }
 
     #[test]

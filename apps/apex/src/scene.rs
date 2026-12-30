@@ -2,7 +2,7 @@
 //! road has a pattern: dashes are water, and dots are gravel.
 
 use arcade::ui::{frame, gauge, hatch, text_in_middle, text_over, turned, BODY};
-use arcade::{mix, put, Picture};
+use arcade::{mix, put, put_score, Picture};
 use qubix::{text_width, Canvas, Color, Rect, Theme};
 
 use crate::car::KERB;
@@ -16,6 +16,8 @@ const CAR_Y: i32 = BODY.y + 106;
 const CAR: (f32, f32) = (14.0, 8.0);
 /// The time gauge is full at this time.
 const FULL_TIME: f32 = 30.0;
+/// The most characters of a number of points in a panel.
+const POINTS_ROOM: usize = 7;
 
 /// The view: the place in the world that is at the car's height in the middle of the screen.
 #[derive(Clone, Copy)]
@@ -186,6 +188,23 @@ fn draw_sign(picture: &mut Picture, bend: i32, theme: &Theme) {
     }
 }
 
+/// Two rows in one frame, as there can be both at once. The boost that runs is solid, in the upper one. The one that the chain
+/// only promises is striped, in the lower one, as a hard hit still takes it.
+fn draw_boost(picture: &mut Picture, (x, y): (i32, i32), running: f32, pending: f32, theme: &Theme) {
+    const ROW: i32 = 3;
+    let frame = Rect::new(x, y, PANEL - 9, 2 * ROW + 5);
+    gauge(picture, frame, 0.0, theme.icon, theme);
+    let room = (frame.w - 4) as f32;
+    let row = |index: i32, boost: f32| {
+        let width = ((boost / MOST_BOOST).clamp(0.0, 1.0) * room).ceil() as i32;
+        Rect::new(x + 2, y + 2 + index * (ROW + 1), width, ROW)
+    };
+    let (upper, lower) = (row(0, running), row(1, pending));
+    picture.fill(upper.x, upper.y, upper.w, upper.h, theme.highlight);
+    picture.fill(lower.x, lower.y, lower.w, lower.h, theme.icon);
+    hatch(picture, lower, 3, theme.background);
+}
+
 fn draw_panels(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     for (x, line) in [(0, PANEL - 1), (320 - PANEL, 320 - PANEL)] {
         picture.fill(x, BODY.y, PANEL, BODY.h, theme.tile);
@@ -202,14 +221,7 @@ fn draw_panels(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     }
     let chain = Rect::new(320 - PANEL + 5, BODY.y + 49, PANEL - 9, 8);
     gauge(picture, chain, rules.chain_left / CHAIN_TIME, theme.highlight, theme);
-    // The boost that runs is solid. The one that the chain only promises is striped, as a hard hit still takes it.
-    let boost = Rect::new(chain.x, BODY.y + 79, chain.w, chain.h);
-    gauge(picture, boost, rules.boost.max(rules.pending_boost()) / MOST_BOOST, theme.icon, theme);
-    hatch(picture, Rect::new(boost.x + 2, boost.y + 2, boost.w - 4, boost.h - 4), 3, theme.background);
-    if rules.boost > 0.0 {
-        let width = (rules.boost / MOST_BOOST * (boost.w - 4) as f32).ceil() as i32;
-        picture.fill(boost.x + 2, boost.y + 2, width, boost.h - 4, theme.highlight);
-    }
+    draw_boost(picture, (chain.x, BODY.y + 79), rules.boost, rules.pending_boost(), theme);
 }
 
 pub fn draw(picture: &mut Picture, rules: &Rules, camera: f32, theme: &Theme) {
@@ -252,15 +264,15 @@ pub fn write(canvas: &mut Canvas, rules: &Rules, best: u32, message: Option<&str
     text_in_middle(canvas, west, top + 111, surface.name(), lit(surface != Surface::Tarmac, theme.name));
     text_in_middle(canvas, east, top + 6, "Drift", theme.text);
     let is_drifting = rules.drift > 0.0;
-    let drift = put(text, format_args!("{:.0}", rules.drift.min(9_999_999.0)));
+    let drift = put_score(text, rules.drift.round() as u32, POINTS_ROOM);
     text_in_middle(canvas, east, top + 19, drift, lit(is_drifting, theme.disabled));
     let chain = put(text, format_args!("x{}", rules.multiplier()));
     text_in_middle(canvas, east, top + 33, chain, lit(is_drifting, theme.disabled));
     let has_boost = rules.boost > 0.0;
     text_in_middle(canvas, east, top + 65, "Boost", if has_boost { theme.highlight } else { theme.text });
     text_in_middle(canvas, east, top + 97, "Best", theme.text);
-    let best = best.max(rules.score).min(9_999_999);
-    text_in_middle(canvas, east, top + 111, put(text, format_args!("{best}")), theme.name);
+    let best = put_score(text, best.max(rules.score), POINTS_ROOM);
+    text_in_middle(canvas, east, top + 111, best, theme.name);
     // On both sides of the sign for the bends.
     let than = if rules.ghost.is_some() { "Ghost" } else { "Target" };
     text_over(canvas, PANEL + 4, top + 6, than, theme.text, theme.background);
@@ -318,6 +330,23 @@ mod tests {
         assert_eq!(stage(&rules, &mut text), "1/5");
         rules.stage = GOAL + 1;
         assert_eq!(stage(&rules, &mut text), "6");
+    }
+
+    #[test]
+    fn the_boost_that_runs_and_the_one_to_come_never_hide_each_other() {
+        for theme in &themes() {
+            for (running, pending) in [(1.784, 1.0), (1.0, 2.0), (3.0, 3.0), (0.0, 1.0), (2.0, 0.0)] {
+                let mut picture = Picture::new();
+                draw_boost(&mut picture, (0, 0), running, pending, theme);
+                let count = |color: Color| {
+                    (0..320 * 20).filter(|at| picture.get(at % 320, at / 320) == Some(color)).count() as f32
+                };
+                let (solid, striped) = (count(theme.highlight), count(theme.icon));
+                // Each pixel of the width has three in its row, and the stripes leave two of them.
+                let width = |boost: f32| (boost / MOST_BOOST * (PANEL - 13) as f32).ceil();
+                assert_eq!((solid, striped), (3.0 * width(running), 2.0 * width(pending)), "{running} {pending}");
+            }
+        }
     }
 
     #[test]

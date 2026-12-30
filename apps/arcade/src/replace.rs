@@ -2,15 +2,26 @@
 //! Christmas Tree uses this file too.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-/// Reads an ordinary file. A named pipe in its place would hold the game up until another program writes to it.
+/// The largest file of a game that is read. The largest one that a game writes, that of Apex with all its ghosts, has about a
+/// quarter of it.
+const MOST_BYTES: usize = 64 * 1024;
+
+/// Reads an ordinary file. A named pipe in its place would hold the game up until another program writes to it, and one that
+/// is too large for a game would take the memory of the device.
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
     if !fs::metadata(path)?.is_file() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "this isn't an ordinary file"));
     }
-    fs::read(path)
+    let mut bytes = Vec::new();
+    // The size may be wrong or grow meanwhile, so what is read counts.
+    File::open(path)?.take(MOST_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > MOST_BYTES {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "this file is too large"));
+    }
+    Ok(bytes)
 }
 
 /// Lets a new file have at most the rights of the one that it takes the place of, from its first byte on. A file that can't
@@ -59,7 +70,7 @@ pub fn replace(path: &Path, text: &str) -> io::Result<()> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{read, replace};
+    use super::{read, replace, MOST_BYTES};
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
 
@@ -79,6 +90,16 @@ mod tests {
         }
         assert_eq!(read(&folder.join("none")).unwrap_err().kind(), std::io::ErrorKind::NotFound);
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_is_too_large_is_not_read() {
+        let path = std::env::temp_dir().join(format!("qubix-large-{}.conf", std::process::id()));
+        fs::write(&path, vec![b'#'; MOST_BYTES]).unwrap();
+        assert_eq!(read(&path).unwrap().len(), MOST_BYTES);
+        fs::write(&path, vec![b'#'; MOST_BYTES + 1]).unwrap();
+        assert_eq!(read(&path).unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

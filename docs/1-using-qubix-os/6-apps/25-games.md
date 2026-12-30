@@ -219,6 +219,7 @@ A tree of lights turns in the snow, beside the words Merry Christmas and the yea
 | **Space** | Stop turning, or go on. |
 | **F X** | Make the cloud of lights looser or tighter. |
 | **S** · **L** | Change the snow, or turn the fairy lights on or off. |
+| **Fn+H** | Show all keys. The tree stands still meanwhile. |
 
 ### Colours
 
@@ -251,7 +252,7 @@ boat was. Home shows it from Dec 20 to Jan 20.
 | **A** | Turn the automatic show off or on. With it off, only you launch. |
 | **P** | Change the [colours](#colours). At first they are Slate-Orange, the colours of Qubix OS. |
 | **M** | Turn the sound on or off. It is off at first. |
-| **S** | Pause, or go on. A rocket also ends a pause. |
+| **S** | Pause, or go on. A rocket also ends a pause, if you press its key anew. |
 | **Fn+H** | Show all keys, and then the patterns. |
 | **Esc** | Close the list of keys, or leave. |
 

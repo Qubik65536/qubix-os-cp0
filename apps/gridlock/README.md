@@ -35,6 +35,8 @@ Tow and Siren aren't used up when there is nothing for them to do. Each of the t
 
 **The shifts** are 45 s long. Each brings more vehicles, and more trucks and buses. Ambulances come in twos from the fourth shift on, and in threes from the ninth.
 
+**The signs.** A lane is 150 pixels long, and from north and south only 46 of them are in the picture. So a cross for an ambulance and a mark for a vehicle that broke down stand beside the bar of the lane, for as long as one is before the crossing (`Rules::needs_help`).
+
 ## Files and Settings
 
 `~/.config/qubix/gridlock.conf` keeps `shift`, `sound`, and the best score for each first shift: `best-1`, `best-4` and `best-8`.

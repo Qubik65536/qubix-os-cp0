@@ -49,6 +49,11 @@ const PHASE_RISE: i32 = 2;
 /// The box around the name of Rush, Tow or Siren.
 const HELP_BOX: (i32, i32) = (44, 13);
 
+/// The signs beside the bar of a lane: the cross of an ambulance, and the mark of a vehicle that broke down. They look like
+/// those on the road.
+const CROSS: Sprite = Sprite::new(&["#######", "###+###", "###+###", "#+++++#", "###+###", "###+###", "#######"]);
+const MARK: Sprite = Sprite::new(&["+++++++", "+..#..+", "+..#..+", "+..#..+", "+.....+", "+..#..+", "+++++++"]);
+
 /// A drop of rain.
 const DROP: Sprite = Sprite::new(&["..#..", "..#..", ".###.", "#####", "#####", ".###."]);
 
@@ -82,12 +87,13 @@ impl Help {
     }
 }
 
-/// The keys of the four phases, with their places in the corner. Up and down are for the road that goes up and down.
+/// The keys of the four phases, with their places in the corner, which are those on the keyboard: F above X, and Z, X and C in
+/// a row. Up and down are for the road that goes up and down.
 const PHASES: [(&str, Phase, i32, i32); 4] = [
-    ("F", Phase::NsThrough, WEST, NORTH),
-    ("X", Phase::NsLeft, WEST + 38, NORTH),
-    ("C", Phase::EwThrough, WEST, NORTH + 15),
-    ("Z", Phase::EwLeft, WEST + 38, NORTH + 15),
+    ("F", Phase::NsThrough, WEST + 38, NORTH),
+    ("Z", Phase::EwLeft, WEST, NORTH + 15),
+    ("X", Phase::NsLeft, WEST + 38, NORTH + 15),
+    ("C", Phase::EwThrough, WEST + 76, NORTH + 15),
 ];
 
 fn screen((x, y): (f32, f32)) -> (i32, i32) {
@@ -221,6 +227,17 @@ fn draw_queues(picture: &mut Picture, rules: &Rules, is_blinking: bool, theme: &
         if !is_full || is_blinking {
             fill_on(picture, way.from, (left, end), ((11.0 * fill).round(), 4.0), color);
         }
+        // On the inner side of the bar, for as long as somebody there needs help, as much of the lane can be out of sight.
+        let (has_ambulance, has_stalled) = rules.needs_help(way);
+        let signs = [has_ambulance.then_some(&CROSS), has_stalled.then_some(&MARK)];
+        for (index, sprite) in signs.into_iter().flatten().enumerate() {
+            let (x, y) = screen(way.from.turn((left + 5.5, end - 5.0 - 8.0 * index as f32)));
+            picture.fill(x - 4, y - 4, 9, 9, theme.background);
+            picture.sprite(sprite, x - 3, y - 3, 0, |mark| match mark {
+                b'+' => Some(theme.highlight),
+                _ => Some(theme.name),
+            });
+        }
     }
 }
 
@@ -267,7 +284,7 @@ fn draw_corners(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     gauge(picture, Rect::new(WEST + 66, SOUTH + 2, 64, 8), rules.time / SHIFT, theme.icon, theme);
     if rules.is_wet() {
         for drop in 0..3 {
-            picture.sprite(&DROP, WEST + 86 + drop * 9, NORTH + 18, 0, |_| Some(theme.icon));
+            picture.sprite(&DROP, WEST + 86 + drop * 9, NORTH + 2, 0, |_| Some(theme.icon));
         }
     }
     // How much charge there is, and how long Tow and Siren still need.
@@ -367,13 +384,14 @@ pub fn draw_sample(picture: &mut Picture, area: Rect, theme: &Theme) {
 
 #[cfg(test)]
 mod tests {
-    use super::{draw_help, draw_light, draw_phase, screen, Help, PHASES, PHASE_BOX};
+    use super::{draw_help, draw_light, draw_phase, draw_queues, screen, Help, PHASES, PHASE_BOX};
     use crate::road::{Way, BOX};
-    use crate::rules::{Rules, RUSH_LEAST};
+    use crate::rules::{Kind, Rules, Vehicle, RUSH_LEAST};
     use crate::signal::Light;
     use arcade::testing::themes;
     use arcade::ui::BODY;
     use arcade::Picture;
+    use qubix::Theme;
 
     #[test]
     fn the_three_lights_have_shapes_of_their_own() {
@@ -429,6 +447,42 @@ mod tests {
                 assert_eq!(dark.count(), wanted, "{key}");
             }
         }
+    }
+
+    #[test]
+    fn a_lane_shows_who_needs_help_also_out_of_sight() {
+        // The bars with one vehicle, whose front has only just come onto the way. From north and south that isn't in the picture.
+        let shown = |theme: &Theme, way: Way, kind: Kind, stalled: f32| {
+            let mut rules = Rules::new(1, 1);
+            rules.vehicles.clear();
+            let mut vehicle = Vehicle::default();
+            (vehicle.way, vehicle.kind, vehicle.along, vehicle.stalled) = (way, kind, 20.0, stalled);
+            rules.vehicles.push(vehicle);
+            let mut picture = Picture::new();
+            draw_queues(&mut picture, &rules, true, theme);
+            let places = (0..320 * 170).filter(|at| {
+                let color = picture.get(at % 320, at / 320);
+                color == Some(theme.name) || color == Some(theme.highlight)
+            });
+            (rules.needs_help(way), places.map(|at| (at % 320, at / 320)).collect::<Vec<(i32, i32)>>())
+        };
+        for theme in &themes() {
+            for way in Way::ALL {
+                assert_eq!(shown(theme, way, Kind::Car, 0.0), ((false, false), vec![]));
+                let (help, cross) = shown(theme, way, Kind::Ambulance, 0.0);
+                assert_eq!((help, cross.len()), ((true, false), 49), "{way:?}");
+                let (help, mark) = shown(theme, way, Kind::Car, 9.0);
+                assert_eq!((help, mark.len()), ((false, true), 28), "{way:?}");
+                // Both are in the picture, between the bars of the system, and both at once don't cover each other.
+                assert!(cross.iter().chain(&mark).all(|(_, y)| (BODY.y..BODY.y + BODY.h).contains(y)));
+                let (help, both) = shown(theme, way, Kind::Ambulance, 9.0);
+                assert_eq!((help, both.len()), ((true, true), 49 + 28), "{way:?}");
+            }
+        }
+        // Nobody needs help any more after the line.
+        let mut rules = Rules::new(1, 1);
+        rules.vehicles.iter_mut().for_each(|vehicle| (vehicle.kind, vehicle.along) = (Kind::Ambulance, 160.0));
+        assert!(Way::ALL.iter().all(|way| rules.needs_help(*way) == (false, false)));
     }
 
     #[test]

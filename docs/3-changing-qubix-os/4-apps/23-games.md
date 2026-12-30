@@ -163,7 +163,8 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | After the end, Space does nothing, and Enter and R wait for a moment. The hint for Enter comes when it works. | A thumb that still fires must not skip the score, and a hint must not promise what a key doesn't do. |
 | A key that was held counts no more after a pause, the list of keys or a change of the app. | Otherwise the car would go on steering by itself. What a key asked for and hasn't happened yet is forgotten too, such as a drop that waits for the next piece. |
 | After a pause the game waits for a moment, and says `Ready`. | You need the time to find the keys again. |
-| `Ready`, `Sound On` and `Not Saved` take the place of the key hints for a moment. | Nothing covers the game, where something may need you just then. |
+| `Ready`, `Sound On` and `Not Saved` take the place of the key hints for a moment. `Ready` goes first, and turning the sound on or off in the list of keys or in the menu takes an older message about it away. | Nothing covers the game, where something may need you just then. A message about the sound that is no longer true is worse than none. |
+| A best score that has no room is shortened, such as `4.294B`. It is never rounded up, and the card has all digits. | A score that stops at 999,999 would be wrong, and one that runs into its name can't be read. |
 | A tap between two steps still counts. | The rules run every 16 ms, and a quick tap can be shorter. |
 | The rules know nothing of keys, pictures and sounds. They have a fixed step and their own random numbers. | The tests play whole games in a moment, and the same keys give the same game. |
 | Everything on the field has a fixed number of places. | A long game takes no more memory than a short one. |
@@ -174,7 +175,7 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 
 [Source](../../../apps/starwave). A formation of ships comes down, and you stop it with one ship. [Its README](../../../apps/starwave/README.md) explains the waves, the dives and the points.
 
-![Starwave has a formation with gaps, a saucer above it, three shields with holes, and your ship, which fires.](../../pictures/starwave.png)
+![Starwave has a formation with gaps, a saucer above it, three shields, two of which are damaged, and your ship, which fires two shots at once.](../../pictures/starwave.png)
 
 | Choice | Why |
 | --- | --- |
@@ -183,6 +184,8 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | K slows the ship without firing, and so do X and S. | X and S lie under the thumb that steers, so it can't hold them meanwhile. |
 | Only the middle of your ship can be hit, and your shots reach a bit further than they look. | Whatever looks like a near miss is one. |
 | A ship that dives has an arrow over it. | You see the danger without the colour. |
+| What you got and the number of a wave stand in the bar of the key hints. | Over the field they could hide a shot that comes at you. |
+| The hint for slow steering names K, and the list of keys has Enter too. | Enter also fires, and a hint has no room to say both. |
 
 ### Brickfall
 
@@ -202,7 +205,7 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 
 [Source](../../../apps/apex). You drive a rally up an endless road and slide through its bends. [Its README](../../../apps/apex/README.md) explains the tires, the clock, the boost and the ghost.
 
-![In Apex an orange car slides on gravel behind the outline of the ghost. A sign with two arrows announces a bend to the left, the car is 0.4 seconds behind, and a striped bar promises a boost.](../../pictures/apex.png)
+![In Apex an orange car slides on gravel behind the outline of the ghost. A sign with two arrows announces a bend to the left, and the car is 0.2 seconds behind. Below Boost a solid bar runs, and a striped one under it promises more.](../../pictures/apex.png)
 
 | Choice | Why |
 | --- | --- |
@@ -213,7 +216,7 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | A tap of the handbrake counts for at least 130 ms. | A short tap would otherwise do nothing that you can feel. |
 | The walls take speed, and don't end the race. A touch costs little, and scraping along costs much. | The clock is the enemy. One mistake shouldn't cost the whole run, but the walls shouldn't steer for you either: without steering nobody finishes the first stage. |
 | Finishing Stage 5 wins the rally, and the road goes on. | You have a goal that a new player can reach, and a good one still has something to do. An end there would have made the best scores of before impossible to beat. |
-| Corners in a row bring a boost, and a hard hit takes it. | A slide costs speed, so points alone made it the wrong choice against the clock. The striped bar shows what you risk. |
+| Corners in a row bring a boost, and a hard hit takes it. | A slide costs speed, so points alone made it the wrong choice against the clock. The striped bar shows what you risk. It has a row of its own below the solid one of the boost that runs, as you can have both. |
 | Only a slide to the side of a corner counts, and each corner once. | Sliding about on a straight road would otherwise bring a boost for nothing. |
 | The seconds to the ghost or to the target are always at the top, on both sides of the sign. | You see at once whether a corner was good. The panels at the sides are full, and there it covers little of the road. |
 | The message at the end of a stage has the time first, and the comparison on a second line. | Otherwise one would hide the other. The points of a drift stay out of it for that time, as the panel shows them anyway. |
@@ -223,15 +226,16 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 
 [Source](../../../apps/gridlock). You have the traffic lights of a crossing. [Its README](../../../apps/gridlock/README.md) explains the lights, the vehicles and the strikes.
 
-![In Gridlock east and west have green, a car with a mark has broken down, an ambulance waits in the south, and Tow and Siren have a frame.](../../pictures/gridlock.png)
+![In Gridlock the lights change to the left turn of north and south. A car with a mark has broken down in the east. In the north an ambulance is still out of sight, and its cross stands beside the bar of its lane. Rush, Tow and Siren have a frame.](../../pictures/gridlock.png)
 
 | Choice | Why |
 | --- | --- |
-| North is up. F, the upper key, is north and south, and C, a key at the side, is east and west. | The key lies where the road is. X and Z, the keys across from them, have the turns to the left of the same road. |
+| North is up. F, the upper key, is north and south, and C, a key at the side, is east and west. | The key lies where the road is. X and Z, the keys across from them, have the turns to the left of the same road. The box in the corner has all four in the places of the keyboard. |
 | Space goes to the other direction, straight on. | Most changes are this one, so one thumb can play the first shifts. |
 | No key skips amber and red. | The lights are safe, so vehicles never hit each other, and the queues are the game. |
 | Rush, Tow and Siren have a frame when they can be used. Rush and Siren are filled while they go on. | The boxes of the lights on the same screen say it in the same way, and nobody needs the colour. |
 | Tow and Siren aren't used up when they have nothing to do. | A slip costs nothing. |
+| A cross or a mark stands beside the bar of a lane for as long as an ambulance or a vehicle that broke down is in it. | Two thirds of the way from north and south are outside the picture. Nobody should get a strike for an ambulance that they couldn't see. |
 | Each lane has a bar at the edge, and a strike comes only after 5 s. The time starts anew when the lane had room. | You see it coming, and can still do something. |
 | A vehicle decides once, when the light turns amber, whether it stops. | It keeps to it, so you can tell who still drives through. |
 
@@ -250,7 +254,8 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | A core with a hung task takes no other one, and a message names the key. | Otherwise sending a task there would do the work of a reap. |
 | A task that goes back to its own core works faster, and not only without a penalty. | The cache is then something to aim for. The core, a sound and the timeline show it. |
 | A task that comes back before another one has worked gets no warm cache for it. | Two quick keys would otherwise make every task faster, and double its combo. |
-| The two tasks of every third wave are announced 5 s before, and their places in the table blink. | There is time to clear the zombies, so a full table is your choice. |
+| The two tasks of every third wave are announced 5 s before, by a message and by two arrows beside the table. | There is time to clear the zombies, so a full table is your choice. The arrows need no free place, as they matter most when there is none. |
+| When the heat rises, the frame of its bar blinks too. | In the orange theme the two colours of the bar are close to each other. |
 | Nothing replaces the message of a new wave. Another one waits, and one about the SLA goes first. | It says what is new, and that is the moment when most things happen. |
 | A mistake halves the combo, and doesn't end it. | One slip shouldn't take away what a minute has built. A full combo still loses two steps of the multiplier. |
 | Three deadlines met in a row cool the cores. | The fast clock meets deadlines and heats the cores, so good play pays for the next burst of speed. |
@@ -280,11 +285,13 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | --- | --- |
 | Its colours are its own, not the theme's. Only **Theme** and the text over the scene follow the theme. | The scene is artwork, like a photo. |
 | A palette has the names of the two colours that you see most, such as Slate-Orange for `#56728B` and `#FF7E30`. A tree of one colour has the white of the snow for its second one. | The same colours were called Dusk here and Qubix in Firework, and Dusk was something else there. Now one name means the same in both, and says what you will see. |
+| Holding a key goes on only for Z, C, F and X. | A held Enter would run through all colours and write the file each time, and a held Space would pause and go on in turn. |
+| Nothing moves behind the list of keys. | Nobody sees the tree there, and the processor can sleep. |
 | Its random numbers begin with the same one each time. | The tree looks the same whenever you open it. |
 | Home shows it only where its program was built, and from Dec 10 to Jan 5. | A build without Rust leaves it out. Out of season it would take a place on Home for nothing. |
 | The year is the current one, but until Jan 5 it is the one before. | On Jan 2 the tree still stands for the last Christmas. Without a date there is no year, as a wrong one is worse than none. |
 
-What you choose is kept for the next time, except a pause. When it can't be saved, the notice about the change says `Not Saved`.
+What you choose is kept for the next time, except a pause. When it can't be saved, the notice about the change says `Not Saved`, and so does the title of the list of keys for as long as that is so.
 
 ### Firework
 
@@ -316,16 +323,16 @@ it is.
 | The countdown shows only when the clock agrees with the status about the minute. | A wrong countdown is worse than none. |
 | The grand finale comes at midnight even with the automatic show off. If the app was paused or behind another one, it comes later. | It happens once a year, and nobody should miss it because of a setting. |
 | The sound is off at first, and soft. | The show starts by itself, so nobody has asked for a sound yet. |
-| A launch ends a pause and closes the list of keys. | Otherwise the rocket would rise unseen. |
+| A launch ends a pause and closes the list of keys, but only with a new press. | Otherwise the rocket would rise unseen. A key that is still held must not undo the pause that you have just made. |
 | A pause, the list of keys and another app in front stop all ticks. An empty sky has ten frames a second instead of thirty. | The processor can sleep. |
 
 What you choose is kept for the next time, except a pause and the place of the boat. When it can't be saved, the notice about the
-change says `Not Saved`.
+change says `Not Saved`, and so does the title of the list of keys for as long as that is so.
 
 ## Tested
 
 - **Headless,** without a screen, all of them are tested: whole games by simple players, thousands of random keys, saved files, and in Road Fighter a way through all traffic. The Catalogue's tests are in [its template](../3-system/17-app-templates.md).
-- **The arcade games** ran on the device without its screen and without sound, with a fixed row of keys for 20 seconds each (Dec 29, 2026). They used nothing in a pause, and their memory stayed at about 3.5 MB. Snake used 27% in the same run, as more keys were pressed than in the table below. The tests of their rules passed there on the same day. Nobody has played them there or heard their sounds yet. All five have got new rules since then. The tests of these passed on the device too, and each program ran there for some seconds with a few keys. The numbers are from before:
+- **The arcade games** ran on the device without its screen and without sound, with a fixed row of keys for 20 seconds each (Dec 29, 2026). They used nothing in a pause, and their memory stayed at about 3.5 MB. Snake used 27% in the same run, as more keys were pressed than in the table below. The tests of their rules passed there on the same day. Nobody has played them there or heard their sounds yet. All five have got new rules since then. The tests of these passed on the device too, and each program ran there for some seconds with a few keys. After the changes to what the arcade games, Christmas Tree and Firework show and to how they read files, their tests and short runs passed there once more. With the list of keys open, Christmas Tree used no time of the processor for 3 seconds. The numbers of the arcade games are from before:
 
 | App | One Core | App | One Core |
 | --- | --- | --- | --- |

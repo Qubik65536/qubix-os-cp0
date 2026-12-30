@@ -232,6 +232,14 @@ impl Rules {
         (taken / STOP).min(1.0)
     }
 
+    /// Whether an ambulance waits or comes in a lane before the crossing, and whether a vehicle has broken down there. Much of
+    /// the way from north and south is outside the picture, so nobody can see it there.
+    pub fn needs_help(&self, way: Way) -> (bool, bool) {
+        let has =
+            |is_so: fn(&Vehicle) -> bool| self.vehicles.iter().any(|vehicle| vehicle.way == way && is_so(vehicle));
+        (has(Vehicle::is_calling), has(|vehicle| vehicle.is_waiting() && vehicle.stalled > 0.0))
+    }
+
     /// Whether a vehicle of a kind has room at the start of a lane.
     fn has_room(&self, way: Way, kind: Kind) -> bool {
         let needed = kind.length() + self.gap();

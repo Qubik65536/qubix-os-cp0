@@ -1,7 +1,7 @@
 //! Draws the well, the pieces and what is beside them. A piece is known by the pattern on its cells, not only by its colour.
 
 use arcade::ui::{badge, frame, text_in_middle, BODY};
-use arcade::{mix, put, Picture, Sprite};
+use arcade::{mix, put, put_score, Picture, Sprite};
 use qubix::{Canvas, Color, Rect, Theme};
 
 use crate::piece::{Kind, Piece, COLUMNS, HIDDEN, ROWS};
@@ -19,6 +19,8 @@ const WEST: i32 = 8;
 const WEST_END: i32 = 114;
 const EAST: i32 = 206;
 const EAST_END: i32 = 312;
+/// The most characters of the best score, beside its name.
+const BEST_ROOM: usize = 8;
 const KEPT: Rect = Rect::new(76, 23, 38, 24);
 const NEXT: Rect = Rect::new(274, 23, 38, 24);
 
@@ -169,7 +171,7 @@ pub fn write(canvas: &mut Canvas, rules: &Rules, best: u32, message: Option<&str
     badge(canvas, WEST + 44, 135, "L", theme);
     canvas.text(EAST, 29, "Next", theme.text);
     canvas.text(EAST, 134, "Best", theme.text);
-    canvas.text_right(EAST_END, 134, put(text, format_args!("{}", best.max(rules.score))), theme.name);
+    canvas.text_right(EAST_END, 134, put_score(text, best.max(rules.score), BEST_ROOM), theme.name);
 }
 
 /// A few pieces that fit together, for the menu.

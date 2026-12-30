@@ -13,13 +13,13 @@ Christmas Tree shows a turning tree of glowing particles, with lights, snow and 
 | [palette.rs](src/palette.rs) | It has the colours. |
 | [settings.rs](src/settings.rs) | It keeps your choices in a file. |
 | [season.rs](../arcade/src/season.rs) | It knows the day. It is a file of Arcade, which Firework uses too. |
-| [replace.rs](../arcade/src/replace.rs) | It writes the file of your choices in one step. It is a file of Arcade too, and no other one comes from there. |
+| [replace.rs](../arcade/src/replace.rs) | It reads the file of your choices, and writes it in one step. It is a file of Arcade too, and no other one comes from there. |
 | [random.rs](src/random.rs) | It makes random numbers. |
 | [build.zig](build.zig) | It builds the Rust code with Cargo, and links it with the kit into one program. |
 
 ## How It Works
 
-The app asks for a [tick](../../docs/2-making-apps/07-how-an-app-works.md#time) every 16 ms, about 60 a second. Each tick moves everything by the time that has passed, and at most by 50 ms, so nothing jumps after a delay.
+The app asks for a [tick](../../docs/2-making-apps/07-how-an-app-works.md#time) every 16 ms, about 60 a second. Each tick moves everything by the time that has passed, and at most by 50 ms, so nothing jumps after a delay. With the keys card open it asks for none.
 
 A frame is drawn in this order: the sky, the tree with its lights, the snow, a shade behind the messages, and then the text. The scene is a picture of 320 x 170 pixels, and the kit draws it as an image.
 
@@ -100,7 +100,7 @@ lights on
 - **`cloud`** is how loose the tree is, from 0.25 to 2.5.
 - **`snow`** is `off`, `light` (110 flakes) or `heavy` (260 flakes).
 
-A pause is not saved. A line that the app does not understand is skipped, and a number out of range becomes the nearest one allowed. If the file cannot be read or written, your choice is lost at the end, and the notice about it says `Not Saved`. A file that cannot be read stays as it is.
+A pause is not saved. A line that the app does not understand is skipped, and a number out of range becomes the nearest one allowed. If the file cannot be read or written, your choice is lost at the end, and the notice about it and the title of the keys card say `Not Saved`. A file that cannot be read, or that has more than 64 KiB, stays as it is.
 
 ## Run and Test
 

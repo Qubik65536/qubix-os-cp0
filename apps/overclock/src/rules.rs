@@ -248,6 +248,12 @@ impl Rules {
         1 + self.combo.min(FULL_COMBO) / COMBO
     }
 
+    /// Goes to a moment of the wave, for a test of the picture.
+    #[cfg(test)]
+    pub fn set_time(&mut self, time: f32) {
+        self.time = time;
+    }
+
     /// Something that is there half of the time, for what the player has to see now.
     pub fn is_blinking(&self) -> bool {
         self.time % 0.5 < 0.25

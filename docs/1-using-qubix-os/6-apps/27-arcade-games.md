@@ -29,13 +29,13 @@ In the menu, **F** and **X** choose a row, **Z** and **C** change it, and **Ente
 
 After the end, **Enter** and **R** do nothing for about a second, so that a thumb that still plays doesn't skip your score. Wait for `Again`.
 
-The bar at the top shows your points beside the name of the game. In Brickfall, Gridlock and Overclock the row **Start** says where you begin, and each value has its own best score. A score counts even if you leave the game early.
+The bar at the top shows your points beside the name of the game. A best score that is too long for its place is shortened, such as `12.34M` for 12,345,678. The card of a pause and of the end has all digits. In Brickfall, Gridlock and Overclock the row **Start** says where you begin, and each value has its own best score. A score counts even if you leave the game early.
 
 ## Starwave
 
 A formation of ships comes down. Hit all of them before one reaches the ground.
 
-![Starwave has a formation with gaps, a saucer above it, three shields with holes, and your ship, which fires.](../../pictures/starwave.png)
+![Starwave has a formation with gaps, a saucer above it, three shields, two of which are damaged, and your ship, which fires two shots at once.](../../pictures/starwave.png)
 
 | Key | What It Does |
 | --- | --- |
@@ -54,6 +54,7 @@ A formation of ships comes down. Hit all of them before one reaches the ground.
 | An Arrow over a Ship | It dives at you. It gives three times the points. |
 | A Line below a Ship | It has armour, and takes two hits. The top row has it from Wave 3 on, and the second row from Wave 8 on. |
 | Three Shields | They stop all shots, also yours. Each hit takes a piece, and a new wave brings whole ones. |
+| A Message at the Bottom | It says what you got, such as `Quick Shots`, or which wave begins. For that moment it takes the place of the keys. |
 
 **Your first minute:**
 
@@ -129,7 +130,7 @@ Each kind of piece has its own pattern, so you don't need the colours to tell th
 
 Drive a rally up the road, and slide through its bends. Reach each checkpoint before the time is up. **Finish Stage 5, and you have won the rally.** The road goes on after that, for more points.
 
-![In Apex an orange car slides on gravel behind the outline of the ghost. A sign with two arrows announces a bend to the left, the car is 0.4 seconds behind, and a striped bar promises a boost.](../../pictures/apex.png)
+![In Apex an orange car slides on gravel behind the outline of the ghost. A sign with two arrows announces a bend to the left, and the car is 0.2 seconds behind. Below Boost a solid bar runs, and a striped one under it promises more.](../../pictures/apex.png)
 
 | Key | What It Does |
 | --- | --- |
@@ -148,7 +149,7 @@ Drive a rally up the road, and slide through its bends. Reach each checkpoint be
 | Road | `Wet` roads have dashes, and `Gravel` has dots. The car slides more on both. |
 | The Sign at the Top | It shows the nearest bend, also when a sharper one follows. One arrow is a gentle bend, and three are a sharp one. |
 | Drift | These are the points of your slides that don't count yet, and what multiplies them. The bar is the time in which the next slide has to begin. |
-| Boost | A striped bar is the boost that you will get if you don't hit a wall hard. A solid one is the boost that you have now. |
+| Boost | The solid bar at the top is the boost that you have now. The striped one below it is the boost that you will get if you don't hit a wall hard. You can have both at once. |
 | The Outline of a Car | It is the ghost: your own fastest run of this stage. It comes once you have finished the stage, the next time that you drive it. The first six stages of each rally can have one. |
 
 **Your first minute:**
@@ -176,7 +177,7 @@ Drive a rally up the road, and slide through its bends. Reach each checkpoint be
 
 You have the lights of a crossing. Let everybody through before a queue gets too long. The third strike ends the game.
 
-![In Gridlock east and west have green, a car with a mark has broken down, an ambulance waits in the south, and Tow and Siren have a frame.](../../pictures/gridlock.png)
+![In Gridlock the lights change to the left turn of north and south. A car with a mark has broken down in the east. In the north an ambulance is still out of sight, and its cross stands beside the bar of its lane. Rush, Tow and Siren have a frame.](../../pictures/gridlock.png)
 
 | Key | What It Does |
 | --- | --- |
@@ -193,8 +194,9 @@ You have the lights of a crossing. Let everybody through before a queue gets too
 
 | On the Screen | What It Says |
 | --- | --- |
-| The Box at the Top Left | It has each key with its arrows. The one with green is filled, and the one that comes next has a frame. North is up. |
+| The Box at the Top Left | It has each key with its arrows, in the places that the keys have on the keyboard. The one with green is filled, and the one that comes next has a frame. North is up. |
 | A Bar at the Edge of Each Lane | It shows how full the lane is. A full one blinks, and after 5 seconds you get a strike. |
+| A Cross or a Mark beside That Bar | An ambulance is in this lane, or a car that has broken down. In the north and south they can still be out of sight. |
 | Safety | Each cross is a strike. |
 | Flow | So many vehicles get through in a minute. |
 | Chain | It counts the vehicles that get through with at most 2.5 seconds between them. Each eight of them multiply the points by one more, up to x5. A longer gap or a strike ends the chain. |
@@ -206,7 +208,7 @@ You have the lights of a crossing. Let everybody through before a queue gets too
 1. Look which bar at the edge is the longest. Each road has two lanes on each side, one for straight on and one for the turn to the left, and any of them can be the longest from the start.
 2. Give that lane green. In the north and south that is **F** for straight on and **X** for the left turn. In the east and west it is **C** for straight on and **Z** for the left turn.
 3. Wait until the group is through, and look for the longest bar again. **Space** is the quick way to the other road, but only for straight on.
-4. When a car with a mark stands still, press **L**. When an ambulance has to stop, press **Enter**.
+4. When a mark stands in a lane, press **L**. When an ambulance has to stop, press **Enter**.
 5. When two bars are nearly full and `Rush` has a frame, press **K**, and stay with one lane until its queue is gone. Press **K** again to keep the rest of the charge.
 
 - **Rush** begins only from 30% on, and uses 20% in a second. Each vehicle that gets through gives 2.5% back.
@@ -245,8 +247,8 @@ You are the scheduler of a computer with two cores: you decide which task runs w
 | C0 or C1 beside a Task | It ran there last, and its data is still in that cache. |
 | A Stripe That Blinks beside a Task | It needs a core now, or it costs some of the SLA. |
 | `x2` and the Line below It | `x2` is the multiplier: what your points are multiplied by, up to x5. The line is the combo on its way to the next one, and is full after six steps. |
-| Heat | At the end of the bar the clock drops to half until the cores have cooled down. It blinks before that. |
-| PID | This is the table of tasks, with room for 12. A cross is a zombie, a hole is a task that runs, and a full square is one that waits. Two places blink before a load spike. |
+| Heat | At the end of the bar the clock drops to half until the cores have cooled down. The bar and its frame blink before that. |
+| PID | This is the table of tasks, with room for 12. A cross is a zombie, a hole is a task that runs, and a full square is one that waits. Two arrows beside it blink before a load spike. |
 | The Timeline at the Bottom | It shows what both cores have done. A light line above the work means a warm cache. |
 
 **Your first minute:**
@@ -260,7 +262,7 @@ You are the scheduler of a computer with two cores: you decide which task runs w
 
 - **A warm cache** makes a task half as fast again, and it counts more for the combo. On the other core it takes longer instead, as its data isn't there. If you take a task back before another one has worked on its core, the switch was for nothing: the cache is as it was before.
 - **The combo** has steps, and six of them raise the multiplier by one. A task that is done is one step, and two with a warm cache. An IO task that only goes to its device isn't done yet: it is one step with a warm cache, and none without. Whatever costs some of the SLA halves the steps.
-- **A load spike** comes with Wave 3 and every third wave after it: two tasks at once. A message and two blinking places in the table announce it 5 seconds before. Each task that finds no place costs some of the SLA and half of the combo.
+- **A load spike** comes with Wave 3 and every third wave after it: two tasks at once. A message and two arrows beside the table announce it 5 seconds before. Each task that finds no place costs some of the SLA and half of the combo.
 - **A clean burst** cools the cores down, and gives back some of the SLA and points.
 - **The fast clock** makes each task that is done at that moment worth half as much again. It also heats the cores.
 - **A task for a busy core** takes the place of the one that runs. This is a context switch: it takes a moment, and the other task goes back into the queue. Do it for a deadline, and not without a reason.

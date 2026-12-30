@@ -21,6 +21,6 @@ pub use held::{Direction, Held};
 pub use pad::{Button, Pad, Repeat};
 pub use picture::{mix, scaled, Picture, Sprite, HEIGHT, WIDTH};
 pub use random::Random;
-pub use shell::{put, Choice, Game, Shell, STEP, STEP_MS};
+pub use shell::{put, put_score, Choice, Game, Shell, STEP, STEP_MS};
 pub use sound::{Note, Sound, Wave};
 pub use store::Store;

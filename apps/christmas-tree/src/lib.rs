@@ -241,6 +241,14 @@ impl App {
             return false;
         }
         let pressed = key.character().map(|character| character.to_ascii_lowercase());
+        // The spin and the cloud go on while their key is held. All others act once for each press.
+        let is_held_on = matches!(
+            (pressed, key.named),
+            (Some('z' | 'c' | 'f' | 'x'), _) | (None, key::LEFT | key::RIGHT | key::UP | key::DOWN)
+        );
+        if key.repeat && !is_held_on {
+            return false;
+        }
         match (pressed, key.named) {
             (None, key::ESC) if self.card => self.card = false,
             (None, key::ESC) => return true,
@@ -346,9 +354,18 @@ impl App {
         ]
     }
 
+    /// The title of the keys card. No notice shows over the card, so this says that a change isn't in the file.
+    fn card_title(&self) -> &'static str {
+        if self.is_lost {
+            "Not Saved"
+        } else {
+            "Christmas Tree"
+        }
+    }
+
     /// The keys card, over the darkened scene, with the system's title and hint bars.
     fn draw_card(&self, canvas: &mut Canvas, theme: &Theme) {
-        canvas.title_bar("Christmas Tree");
+        canvas.title_bar(self.card_title());
         for (row, (key, action, value)) in self.card_rows().iter().enumerate() {
             let y = CARD_TOP + row as i32 * CARD_ROW;
             let text_y = y + 2;
@@ -418,9 +435,9 @@ impl Render for App {
         App::render(self, canvas, context);
     }
 
-    /// About 60 frames a second: the tree always moves.
+    /// About 60 frames a second, as the tree always moves. Behind the card it stands still, and a key draws it anew.
     fn tick_interval(&self) -> Option<u32> {
-        Some(16)
+        (!self.card).then_some(16)
     }
 
     fn tick(&mut self, elapsed_ms: u32) -> Action {
@@ -487,12 +504,42 @@ mod tests {
     }
 
     #[test]
+    fn a_held_key_goes_on_only_for_the_spin_and_the_cloud() {
+        let held = |key: Key| Key { repeat: true, ..key };
+        let file = std::env::temp_dir().join(format!("christmas-tree-held-{}.conf", std::process::id()));
+        let mut app = App::new(Settings::default(), Some(file.clone()));
+        let before = app.settings;
+        for key in [key::ENTER, key::SPACE, key::HELP, key::ESC].map(Key::named) {
+            assert!(!press(&mut app, held(key)));
+        }
+        for letter in "137slhq".chars() {
+            press(&mut app, held(Key::typed(letter)));
+        }
+        assert!(app.settings == before && !app.paused && !app.card && !file.exists());
+        for key in [Key::typed('c'), Key::named(key::RIGHT), Key::typed('f'), Key::named(key::UP)] {
+            press(&mut app, held(key));
+        }
+        let _ = std::fs::remove_file(&file);
+        assert_eq!((app.settings.spin, app.settings.cloud), (before.spin + 0.6, before.cloud + 0.5));
+    }
+
+    #[test]
+    fn nothing_ticks_behind_the_card() {
+        let mut app = app();
+        assert_eq!(qubix::Render::tick_interval(&app), Some(16));
+        press(&mut app, Key::named(key::HELP));
+        assert_eq!(qubix::Render::tick_interval(&app), None);
+        press(&mut app, Key::named(key::ESC));
+        assert_eq!(qubix::Render::tick_interval(&app), Some(16));
+    }
+
+    #[test]
     fn fn_h_opens_the_keys_card_and_esc_closes_it_before_quitting() {
         let mut app = app();
         assert!(!press(&mut app, Key::named(key::HELP)));
         assert!(app.card);
         press(&mut app, Key::typed('s')); // keys still work, and the card shows the value
-        assert_eq!(app.card_rows()[4].2, "Heavy");
+        assert_eq!((app.card_rows()[4].2.as_str(), app.card_title()), ("Heavy", "Christmas Tree"));
         assert!(!press(&mut app, Key::named(key::ESC)));
         assert!(!app.card);
         assert!(press(&mut app, Key::named(key::ESC)));
@@ -562,6 +609,7 @@ mod tests {
         assert!(app.notice.width() < WIDTH as i32 - 2 * TEXT_MARGIN);
         press(&mut app, Key::named(key::SPACE)); // a pause is never saved, and says nothing of it
         assert_eq!(app.notice, Notice::Changed("Pause", "On".to_string()));
+        assert_eq!(app.card_title(), "Not Saved"); // for as long as it is so
         assert_eq!(std::fs::read_to_string(&blocked).unwrap(), "mine");
         let _ = std::fs::remove_file(&blocked);
     }

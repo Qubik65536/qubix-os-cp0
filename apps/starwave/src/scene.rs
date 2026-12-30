@@ -1,9 +1,9 @@
 //! Draws the battle and the panel beside it. The ship of the player has the highlight of the theme, as in the other games,
 //! and one that dives has a mark over it.
 
-use arcade::ui::{gauge, text_in_middle, text_over, BODY};
-use arcade::{mix, put, Picture, Random, Sprite};
-use qubix::{text_width, Canvas, Color, Rect, Theme};
+use arcade::ui::{gauge, text_in_middle, BODY};
+use arcade::{mix, put, put_score, Picture, Random, Sprite};
+use qubix::{Canvas, Color, Rect, Theme};
 
 use crate::art::{ENEMIES, GIFTS, PLAYER, SAUCER};
 use crate::rules::{corner, Burst, Rules, BURST_MS, COLUMNS, POWER_MS, ROWS, SAUCER_Y, SHIP_Y, WIDTH};
@@ -12,6 +12,8 @@ use crate::shield;
 const TOP: i32 = BODY.y;
 const PANEL: Rect = Rect::new(WIDTH as i32 + 2, TOP + 2, 50, BODY.h - 4);
 const PANEL_MIDDLE: i32 = PANEL.x + 1 + PANEL.w / 2;
+/// The most characters of the best score in the panel.
+const BEST_ROOM: usize = 6;
 
 /// The colours of a ship: its body, its light parts and its dark ones.
 fn paint(body: Color, theme: &Theme) -> impl Fn(u8) -> Option<Color> {
@@ -139,16 +141,12 @@ pub fn draw(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     draw_panel(picture, rules, theme);
 }
 
-pub fn write(canvas: &mut Canvas, rules: &Rules, best: u32, message: Option<&str>, theme: &Theme, text: &mut String) {
+pub fn write(canvas: &mut Canvas, rules: &Rules, best: u32, theme: &Theme, text: &mut String) {
     text_in_middle(canvas, PANEL_MIDDLE, PANEL.y + 5, "Wave", theme.text);
     text_in_middle(canvas, PANEL_MIDDLE, PANEL.y + 19, put(text, format_args!("{}", rules.wave)), theme.highlight);
     text_in_middle(canvas, PANEL_MIDDLE, PANEL.y + 99, "Best", theme.text);
-    let best = best.max(rules.score).min(999_999);
-    text_in_middle(canvas, PANEL_MIDDLE, PANEL.y + 113, put(text, format_args!("{best}")), theme.name);
-    if let Some(message) = message {
-        let x = (WIDTH as i32 - text_width(message)) / 2;
-        text_over(canvas, x, TOP + 74, message, theme.highlight, theme.background);
-    }
+    let best = put_score(text, best.max(rules.score), BEST_ROOM);
+    text_in_middle(canvas, PANEL_MIDDLE, PANEL.y + 113, best, theme.name);
 }
 
 /// A few enemies over the ship, for the menu.

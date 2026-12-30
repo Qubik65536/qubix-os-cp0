@@ -43,6 +43,8 @@ const SAMPLE: Rect = Rect::new(206, 25, 106, 55);
 const SENTENCE_LEFT: i32 = 8;
 const SENTENCE_TOP: i32 = 137;
 const CARD_ROW: i32 = 18;
+/// The most characters of the best score in the menu, beside its name.
+const BEST_ROOM: usize = 8;
 /// The same for every key, so that the texts line up.
 const BADGE_WIDTH: i32 = 38;
 const RESULT_WIDTH: i32 = 204;
@@ -118,6 +120,10 @@ pub trait Game {
 
     /// The shapes of the scene.
     fn draw(&self, picture: &mut Picture, theme: &Theme);
+    /// What the game has to say for a moment, where the hints of the keys are, or an empty text.
+    fn message(&self) -> &str {
+        ""
+    }
     /// The texts over the scene. `best` is the best score before this game.
     fn write(&self, canvas: &mut Canvas, theme: &Theme, best: u32, text: &mut String);
     /// The picture in the menu.
@@ -130,6 +136,26 @@ pub fn put<'a>(text: &'a mut String, what: fmt::Arguments) -> &'a str {
     // Writing to a string never fails.
     let _ = text.write_fmt(what);
     text
+}
+
+/// Writes a score with at most so many characters, and at least five: whole if it fits, and else as 4.294B, 12.34M or 1.234K. It
+/// rounds down, so that it never shows more than there is. The card of the end always has the whole score.
+pub fn put_score(text: &mut String, score: u32, room: usize) -> &str {
+    let digits = |number: u32| number.checked_ilog10().unwrap_or(0) as usize + 1;
+    if digits(score) <= room {
+        return put(text, format_args!("{score}"));
+    }
+    let units = [(1_000_000_000, 'B'), (1_000_000, 'M'), (1_000, 'K')];
+    let (size, unit) = units.into_iter().find(|(size, _)| score >= *size).unwrap_or((1, ' '));
+    let whole = score / size;
+    // The point and the letter take two places.
+    match room.saturating_sub(digits(whole) + 2).min(3) {
+        0 => put(text, format_args!("{whole}{unit}")),
+        places => {
+            let part = u64::from(score % size) * 10u64.pow(places as u32) / u64::from(size);
+            put(text, format_args!("{whole}.{part:0places$}{unit}"))
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,8 +282,10 @@ impl<G: Game> Shell<G> {
         self.sound.is_on = !self.sound.is_on;
         self.store.set_switch("sound", self.sound.is_on);
         self.save();
-        // The menu and the keys show it anyway.
-        if self.page != Page::Menu && !self.is_card_open {
+        // The menu and the keys show it anyway. A message from before would be wrong now.
+        if self.page == Page::Menu || self.is_card_open {
+            self.notice_ms = 0;
+        } else {
             self.say(self.sound_name());
         }
     }
@@ -395,7 +423,7 @@ impl<G: Game> Shell<G> {
         canvas.text(SAMPLE.x, 86, "Best", theme.text);
         let (value, color) = match best {
             0 => ("None", theme.disabled),
-            _ => (put(&mut self.text, format_args!("{best}")), theme.highlight),
+            _ => (put_score(&mut self.text, best, BEST_ROOM), theme.highlight),
         };
         canvas.text_right(SAMPLE.x + SAMPLE.w, 86, value, color);
         for (line, aim) in G::AIM.iter().enumerate() {
@@ -450,12 +478,17 @@ impl<G: Game> Shell<G> {
         }
     }
 
-    /// The message in the bar below, or an empty text.
-    fn notice(&self) -> &'static str {
-        match (self.notice_ms > 0, self.is_running() && self.ready > 0) {
-            (true, _) => self.notice,
-            (false, true) => "Ready",
-            (false, false) => "",
+    /// The message in the bar below, or an empty text. Ready goes first, as it says why the game stands still. What else
+    /// there is to say stays longer. In a pause and at the end the hints say how to go on, so the game is quiet there.
+    fn notice(&self) -> &str {
+        if self.is_running() && self.ready > 0 {
+            "Ready"
+        } else if self.notice_ms > 0 {
+            self.notice
+        } else if self.is_running() {
+            self.game.message()
+        } else {
+            ""
         }
     }
 
@@ -563,6 +596,7 @@ mod tests {
     use super::*;
     use crate::pad::Button;
     use crate::testing;
+    use qubix::text_width;
 
     /// A game that counts its steps, and ends when Enter goes down.
     #[derive(Default)]
@@ -573,6 +607,7 @@ mod tests {
         /// Set by a key, and forgotten with the keys.
         is_asked: bool,
         level: i32,
+        message: &'static str,
     }
 
     impl Game for Counter {
@@ -629,6 +664,9 @@ mod tests {
             text.push_str("Steps");
         }
         fn draw(&self, _: &mut Picture, _: &Theme) {}
+        fn message(&self) -> &str {
+            self.message
+        }
         fn write(&self, _: &mut Canvas, _: &Theme, _: u32, _: &mut String) {}
         fn draw_sample(&self, _: &mut Picture, _: Rect, _: &Theme) {}
     }
@@ -714,6 +752,82 @@ mod tests {
         run(&mut shell, NOTICE_MS);
         assert_eq!(shell.notice(), "");
         assert_eq!(shell.hints().len(), 1);
+    }
+
+    #[test]
+    fn a_message_about_the_sound_is_never_an_old_one_and_never_hides_ready() {
+        let help = Key::named(key::HELP);
+        let mut shell = started();
+        for key in [Key::typed('p'), Key::typed('m')] {
+            testing::tap(&mut shell, key);
+        }
+        assert_eq!(shell.notice(), "Sound Off");
+        // The keys show the sound themselves, so nothing is left to say after them.
+        for key in [help, Key::typed('m'), Key::named(key::ESC)] {
+            testing::tap(&mut shell, key);
+        }
+        assert!(shell.sound.is_on && shell.notice().is_empty());
+        testing::tap(&mut shell, Key::typed('p'));
+        assert_eq!(shell.notice(), "Ready");
+        // The same through the menu.
+        for key in [Key::typed('p'), Key::typed('m'), Key::named(key::ESC), Key::typed('m'), Key::named(key::ENTER)] {
+            testing::tap(&mut shell, key);
+        }
+        run(&mut shell, READY_MS);
+        assert!(shell.sound.is_on && shell.page == Page::Play && shell.notice().is_empty());
+        // A message that is still right waits for Ready.
+        for key in [Key::typed('p'), Key::typed('m'), Key::typed('p')] {
+            testing::tap(&mut shell, key);
+        }
+        assert_eq!(shell.notice(), "Ready");
+        run(&mut shell, READY_MS);
+        assert_eq!(shell.notice(), "Sound Off");
+    }
+
+    #[test]
+    fn what_the_game_says_is_there_only_while_it_runs() {
+        let mut shell = started();
+        shell.game.message = "Hello";
+        assert_eq!(shell.notice(), "Hello");
+        testing::tap(&mut shell, Key::typed('m'));
+        assert_eq!(shell.notice(), "Sound Off");
+        run(&mut shell, NOTICE_MS);
+        testing::tap(&mut shell, Key::typed('p'));
+        assert_eq!(shell.notice(), "");
+        testing::tap(&mut shell, Key::typed('p'));
+        assert_eq!(shell.notice(), "Ready");
+        run(&mut shell, READY_MS);
+        assert_eq!(shell.notice(), "Hello");
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        run(&mut shell, 40);
+        assert_eq!((shell.page, shell.notice()), (Page::Over, ""));
+    }
+
+    #[test]
+    fn a_score_gets_shorter_only_when_it_has_no_room() {
+        let mut text = String::new();
+        for (score, room, wanted) in [
+            (0, 6, "0"),
+            (999_999, 6, "999999"),
+            (1_000_000, 6, "1.000M"),
+            (1_239_999, 6, "1.239M"),
+            (12_345_678, 6, "12.34M"),
+            (999_999_999, 6, "999.9M"),
+            (u32::MAX, 6, "4.294B"),
+            (9_999_999, 7, "9999999"),
+            (10_056_789, 7, "10.056M"),
+            (123_456_789, 7, "123.45M"),
+            (99_999_999, 8, "99999999"),
+            (123_006_789, 8, "123.006M"),
+            (u32::MAX, 8, "4.294B"),
+            (123_456, 5, "123K"),
+        ] {
+            assert_eq!(put_score(&mut text, score, room), wanted);
+            assert!(text.len() <= room);
+        }
+        // Beside its name there is a gap, and the card has room for the whole one.
+        assert!(text_width("Best") + 8 + BEST_ROOM as i32 * text_width("0") <= SAMPLE.w);
+        assert!(text_width("New Best") + 8 + text_width(&u32::MAX.to_string()) <= RESULT_WIDTH - 28);
     }
 
     #[test]

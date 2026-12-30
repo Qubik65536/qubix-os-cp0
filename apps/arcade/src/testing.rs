@@ -86,6 +86,7 @@ fn check_title<G: Game>(shell: &Shell<G>) {
     let mut text = String::new();
     shell.game.write_title(&mut text);
     assert!(!text.is_empty() && text.len() <= 22, "{text}");
+    assert!(text_width(shell.game.message()) <= WIDTH - 16, "{}", shell.game.message());
     text.clear();
     shell.game.write_result(&mut text);
     assert!(!text.is_empty() && text.len() <= 24, "{text}");

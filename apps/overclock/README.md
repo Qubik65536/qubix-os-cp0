@@ -69,11 +69,11 @@ The policy only orders the queue. You send every task yourself. A game begins wi
 
 **A hung task** comes from the third wave on, from one of eleven CPU tasks. It blocks its core, which takes no other task until a reap ends the hung one. That reap leaves the zombies where they are.
 
-**The clock** at 2x does twice the work, and the machine gets 11° warmer each second. At 80° the bar blinks and a message warns once. At 100° it is held at 0.5x until it has cooled down to 55°. At 0.5x it cools by 16° a second, and at 1x by 5°.
+**The clock** at 2x does twice the work, and the machine gets 11° warmer each second. At 80° the bar and its frame blink, and a message warns once. At 100° it is held at 0.5x until it has cooled down to 55°. At 0.5x it cools by 16° a second, and at 1x by 5°.
 
 **The timeline** shows the last 29 s of both cores. Work with a warm cache has a light line above it. It is a ring of a fixed size.
 
-**The waves** are 30 s long. Each brings tasks more quickly, with less time until their deadlines. In the first wave a task comes about every 2.6 s, and in late ones up to every 0.6 s. Every third wave begins with a load spike of two tasks at once. A message comes 5 s before, and names the PIDs if the table has too little room at that moment. The two places blink until then. The first wave has three tasks at its start instead of four, 3 s more until each deadline, no zombies and no hung tasks.
+**The waves** are 30 s long. Each brings tasks more quickly, with less time until their deadlines. In the first wave a task comes about every 2.6 s, and in late ones up to every 0.6 s. Every third wave begins with a load spike of two tasks at once. A message comes 5 s before, and names the PIDs if the table has too little room at that moment. Two arrows between the table and its number blink until then, also when the table is full. The first wave has three tasks at its start instead of four, 3 s more until each deadline, no zombies and no hung tasks.
 
 **The messages** of a new wave and of a load spike stay for their 1.4 s. Another one waits until then, and one about the SLA goes first.
 

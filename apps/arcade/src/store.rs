@@ -154,6 +154,17 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_is_too_large_stays_as_it_is() {
+        let path = std::env::temp_dir().join(format!("qubix-arcade-large-{}.conf", std::process::id()));
+        let text = format!("best 12345\n{}", "# A line of a file that no game wrote.\n".repeat(4000));
+        fs::write(&path, &text).unwrap();
+        let mut store = Store::at(Some(path.clone()), "The game.");
+        assert!(store.set_best("best", 7) && !store.save());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn a_file_that_cannot_be_written_says_so() {
         let store = Store::at(Some("/dev/null/game.conf".into()), "The game.");
         assert!(!store.save());

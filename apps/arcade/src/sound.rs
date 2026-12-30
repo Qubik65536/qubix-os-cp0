@@ -8,7 +8,8 @@
 
 use std::io::{self, PipeReader, PipeWriter, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -37,6 +38,9 @@ const LONGEST_STOP: Duration = Duration::from_millis(200);
 const LOUDEST: f32 = 0.22;
 /// One more sound than these takes the place of the one that is nearest to its end.
 const MAX_VOICES: usize = 6;
+/// So many requests wait at most for the thread, which takes them every few milliseconds: all sounds that can play at once,
+/// and one to wake the player. When it is stuck, more of them are left out, as they would come too late.
+const MAX_REQUESTS: usize = MAX_VOICES + 1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wave {
@@ -237,6 +241,42 @@ impl Feed {
     }
 }
 
+/// It exists while a request to wake the player waits, so that there is only one of them at a time.
+struct Waking(Arc<AtomicBool>);
+
+impl Waking {
+    /// None if one waits already.
+    fn begin(is_waking: &Arc<AtomicBool>) -> Option<Waking> {
+        (!is_waking.swap(true, Ordering::Relaxed)).then(|| Waking(is_waking.clone()))
+    }
+}
+
+impl Drop for Waking {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
+
+/// What a game asks of the thread that makes the sounds.
+enum Request {
+    Play(Vec<Note>),
+    /// Get the player ready.
+    Wake(Waking),
+}
+
+impl Request {
+    /// The notes to play. None of them only wakes the player.
+    fn notes(self) -> Vec<Note> {
+        match self {
+            Request::Play(notes) => notes,
+            Request::Wake(waking) => {
+                drop(waking);
+                Vec::new()
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct Running {
     /// The game has ended, so no player starts any more.
@@ -325,7 +365,7 @@ enum End {
 
 /// Hands the sounds to a player as it plays them. A sound that comes meanwhile is in the next chunk.
 fn give_all(
-    sounds: &Receiver<Vec<Note>>,
+    requests: &Receiver<Request>,
     voices: &mut Vec<Voice>,
     feed: &mut Feed,
     has_ended: impl Fn() -> bool,
@@ -334,9 +374,9 @@ fn give_all(
     let (mut quiet, mut looks) = (0, 0);
     loop {
         loop {
-            match sounds.try_recv() {
-                Ok(notes) => {
-                    add(voices, notes);
+            match requests.try_recv() {
+                Ok(request) => {
+                    add(voices, request.notes());
                     quiet = 0;
                 }
                 Err(TryRecvError::Empty) => break,
@@ -364,22 +404,22 @@ fn give_all(
 }
 
 /// Plays what the game sends, until the game ends.
-fn play_all(sounds: Receiver<Vec<Note>>, players: Vec<Vec<String>>, player: Player) {
+fn play_all(requests: Receiver<Request>, players: Vec<Vec<String>>, player: Player) {
     let mut voices: Vec<Voice> = Vec::new();
     loop {
         if voices.is_empty() {
-            match sounds.recv() {
-                Ok(notes) => add(&mut voices, notes),
+            match requests.recv() {
+                Ok(request) => add(&mut voices, request.notes()),
                 Err(_) => return,
             }
         }
         let start = Instant::now();
         let Some(mut feed) = player.start(&players) else {
             // There is no player, and there won't be one: swallow what comes.
-            while sounds.recv().is_ok() {}
+            while requests.recv().is_ok() {}
             return;
         };
-        match give_all(&sounds, &mut voices, &mut feed, || player.has_ended()) {
+        match give_all(&requests, &mut voices, &mut feed, || player.has_ended()) {
             End::Over => return player.finish(feed),
             // Only silence is left in it.
             End::Quiet => player.kill(),
@@ -389,7 +429,7 @@ fn play_all(sounds: Receiver<Vec<Note>>, players: Vec<Vec<String>>, player: Play
                 // it would come too late.
                 while let Some(rest) = RETRY.checked_sub(start.elapsed()) {
                     voices.clear();
-                    if sounds.recv_timeout(rest) == Err(RecvTimeoutError::Disconnected) {
+                    if matches!(requests.recv_timeout(rest), Err(RecvTimeoutError::Disconnected)) {
                         return;
                     }
                 }
@@ -401,7 +441,8 @@ fn play_all(sounds: Receiver<Vec<Note>>, players: Vec<Vec<String>>, player: Play
 /// The sounds of a game. Turned off, it plays nothing.
 pub struct Sound {
     pub is_on: bool,
-    sender: Option<Sender<Vec<Note>>>,
+    sender: Option<SyncSender<Request>>,
+    is_waking: Arc<AtomicBool>,
     player: Player,
     thread: Option<JoinHandle<()>>,
 }
@@ -413,31 +454,38 @@ impl Sound {
     }
 
     fn through(players: Vec<Vec<String>>, is_on: bool) -> Sound {
-        let player = Player::default();
+        let mut sound = Sound::silent();
+        sound.is_on = is_on;
         if players.is_empty() {
-            return Sound { is_on, sender: None, player, thread: None };
+            return sound;
         }
-        let (sender, receiver) = channel();
-        let own = player.clone();
-        let thread = thread::Builder::new().name("sound".into()).spawn(move || play_all(receiver, players, own)).ok();
-        Sound { is_on, sender: thread.is_some().then_some(sender), player, thread }
+        let (sender, receiver) = sync_channel(MAX_REQUESTS);
+        let own = sound.player.clone();
+        sound.thread = thread::Builder::new().name("sound".into()).spawn(move || play_all(receiver, players, own)).ok();
+        sound.sender = sound.thread.is_some().then_some(sender);
+        sound
     }
 
     /// No sound at all, for a test.
     pub fn silent() -> Sound {
-        Sound { is_on: true, sender: None, player: Player::default(), thread: None }
+        Sound { is_on: true, sender: None, is_waking: Arc::default(), player: Player::default(), thread: None }
     }
 
     /// Starts a sound beside those that play already.
     pub fn play(&self, notes: &[Note]) {
         if let (true, Some(sender)) = (self.is_on, &self.sender) {
-            let _ = sender.send(notes.to_vec());
+            // It never waits, so a thread that is stuck holds no game up.
+            let _ = sender.try_send(Request::Play(notes.to_vec()));
         }
     }
 
     /// Gets the player ready, or keeps it ready, for a sound that may come soon. A game calls this with each key.
     pub fn wake(&self) {
-        self.play(&[]);
+        if let (true, Some(sender)) = (self.is_on, &self.sender) {
+            if let Some(waking) = Waking::begin(&self.is_waking) {
+                let _ = sender.try_send(Request::Wake(waking));
+            }
+        }
     }
 
     /// Ends the player at once, and then the thread that writes to it. A game calls this before it quits. When something
@@ -464,10 +512,10 @@ impl Drop for Sound {
 
 #[cfg(test)]
 mod tests {
-    use super::{add, give_all, mix, play_all, players, End, Feed, Note, Player, Sound, Voice, Wave};
-    use super::{CHUNK, LEFT, LOUDEST, MAX_VOICES, RATE};
+    use super::{add, give_all, mix, play_all, players, End, Feed, Note, Player, Request, Sound, Voice, Wave};
+    use super::{CHUNK, LEFT, LOUDEST, MAX_REQUESTS, MAX_VOICES, RATE};
     use std::io::Read;
-    use std::sync::mpsc::channel;
+    use std::sync::mpsc::{channel, sync_channel};
     use std::time::{Duration, Instant};
 
     const BEEP: Note = Note::new(Wave::Square, 440.0, 880.0, 40, 1.0);
@@ -527,16 +575,16 @@ mod tests {
         // Silence goes on for as long as the player takes it, and there is never much of it.
         for _ in 0..3 {
             assert!(hear(&mut player, RATE as usize / 2).iter().all(|sample| *sample == 0));
-            sender.send(vec![Note { ms: 1000, ..BEEP }]).unwrap();
+            sender.send(Request::Play(vec![Note { ms: 1000, ..BEEP }])).unwrap();
             let heard = hear(&mut player, RATE as usize);
             let onset = heard.iter().position(|sample| *sample != 0).unwrap();
             assert!(onset <= most, "{onset} samples of silence");
             hear(&mut player, 2 * most);
         }
         // The same beside a sound that plays: a much louder one is heard at once.
-        sender.send(vec![Note { ms: 4000, level: 0.05, ..BEEP }]).unwrap();
+        sender.send(Request::Play(vec![Note { ms: 4000, level: 0.05, ..BEEP }])).unwrap();
         hear(&mut player, RATE as usize / 2);
-        sender.send(vec![Note { ms: 1000, ..BEEP }]).unwrap();
+        sender.send(Request::Play(vec![Note { ms: 1000, ..BEEP }])).unwrap();
         let heard = hear(&mut player, RATE as usize / 2);
         let limit = (LOUDEST * 32767.0 * 0.06) as u16;
         let onset = heard.iter().position(|sample| sample.unsigned_abs() > limit).unwrap();
@@ -559,6 +607,33 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_that_is_stuck_gets_only_a_few_requests_and_holds_nothing_up() {
+        // Nobody takes the requests out of it.
+        let (sender, receiver) = sync_channel(MAX_REQUESTS);
+        let mut sound = Sound::silent();
+        sound.sender = Some(sender);
+        let start = Instant::now();
+        (0..1000).for_each(|_| sound.wake());
+        assert_eq!(receiver.try_iter().count(), 1);
+        for round in 0..2 {
+            for _ in 0..1000 {
+                sound.wake();
+                sound.play(&[BEEP]);
+            }
+            let requests: Vec<Request> = receiver.try_iter().collect();
+            let wakes = requests.iter().filter(|request| matches!(request, Request::Wake(_))).count();
+            assert_eq!((wakes, requests.len()), (1, MAX_REQUESTS), "{round}");
+        }
+        // One that found no room is forgotten, and doesn't stand in the way of the next one.
+        (0..1000).for_each(|_| sound.play(&[BEEP]));
+        sound.wake();
+        assert_eq!(receiver.try_iter().count(), MAX_REQUESTS);
+        sound.wake();
+        assert_eq!(receiver.try_iter().count(), 1);
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
     fn the_environment_chooses_the_player() {
         let names = |wanted, system| -> Vec<String> {
             players(wanted, system).into_iter().map(|words| words[0].clone()).collect()
@@ -576,7 +651,7 @@ mod tests {
             let (sender, receiver) = channel();
             let thread = std::thread::spawn(move || play_all(receiver, vec![words], Player::default()));
             for _ in 0..3 {
-                sender.send(vec![BEEP]).unwrap();
+                sender.send(Request::Play(vec![BEEP])).unwrap();
                 std::thread::sleep(Duration::from_millis(30));
             }
             let start = Instant::now();

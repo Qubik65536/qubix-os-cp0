@@ -2,7 +2,7 @@
 //! Each kind of task has its own pattern as well as its own colour.
 
 use arcade::ui::{badge, badge_width, frame, gauge, hatch, text_in_middle, text_over, BODY};
-use arcade::{mix, put, Picture};
+use arcade::{mix, put, Picture, Sprite};
 use qubix::{Canvas, Color, Rect, Theme};
 
 use crate::rules::{Clock, Core, Mark, Rules, BURST, COLUMNS, COMBO, CORES, FULL_COMBO, HOTTEST, SLOTS, SPIKE, WARM};
@@ -17,6 +17,9 @@ const ROWS_Y: i32 = QUEUE.y + 15;
 /// The gauges below the cores.
 const GAUGES_Y: i32 = 72;
 const TABLE_Y: i32 = 101;
+/// The arrows for the tasks of a load spike, between the places of the table and the number of them.
+const ARROWS_X: i32 = 260;
+const ARROW: Sprite = Sprite::new(&["....#", "...##", "..#o#", ".#oo#", "#ooo#", ".#oo#", "..#o#", "...##", "....#"]);
 const TIMELINE: Rect = Rect::new(23, 116, 2 * COLUMNS as i32, 14);
 const TIMELINE_APART: i32 = 18;
 
@@ -144,9 +147,7 @@ fn draw_table(picture: &mut Picture, rules: &Rules, theme: &Theme) {
         let (x, y) = (126 + slot as i32 * 11, TABLE_Y);
         let is_zombie = slot < rules.zombies.len();
         if slot >= used {
-            // The places that the next tasks will take blink before they come.
-            let is_wanted = rules.is_spike_ahead() && slot < used + SPIKE && rules.is_blinking();
-            frame(picture, Rect::new(x, y, 9, 9), if is_wanted { theme.name } else { theme.wallpaper });
+            frame(picture, Rect::new(x, y, 9, 9), theme.wallpaper);
         } else if is_zombie {
             frame(picture, Rect::new(x, y, 9, 9), theme.highlight);
             for step in 2..7 {
@@ -155,6 +156,15 @@ fn draw_table(picture: &mut Picture, rules: &Rules, theme: &Theme) {
             }
         } else {
             draw_slot(picture, (x, y), slot < rules.zombies.len() + running, theme);
+        }
+    }
+    if rules.is_spike_ahead() {
+        // An arrow for each task that will come. They need no free place, as they matter most when there is none. Only their
+        // inside blinks, so they are always there.
+        for index in 0..SPIKE as i32 {
+            picture.sprite(&ARROW, ARROWS_X + 7 * index, TABLE_Y, 0, |mark| {
+                (mark == b'#' || rules.is_blinking()).then_some(theme.highlight)
+            });
         }
     }
 }
@@ -208,6 +218,10 @@ pub fn draw(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     }
     let is_hot = rules.is_throttled || (rules.heat > WARM && rules.is_blinking());
     gauge(picture, heat, rules.heat / HOTTEST, if is_hot { theme.highlight } else { theme.icon }, theme);
+    if is_hot && !rules.is_throttled {
+        // The two colours are close to each other in some themes, so the frame blinks too.
+        frame(picture, heat, theme.name);
+    }
     if rules.is_throttled {
         hatch(picture, Rect::new(heat.x + 1, heat.y + 1, heat.w - 2, heat.h - 2), 4, theme.background);
     }
@@ -334,8 +348,9 @@ pub fn draw_sample(picture: &mut Picture, area: Rect, theme: &Theme) {
 
 #[cfg(test)]
 mod tests {
-    use super::{draw_chosen, draw_slot, fill_as, first_row, ROWS};
-    use crate::rules::Rules;
+    use super::{draw, draw_chosen, draw_slot, draw_table, fill_as, first_row};
+    use super::{ARROW, ARROWS_X, GAUGES_Y, PANELS, ROWS, TABLE_Y};
+    use crate::rules::{Rules, SLOTS, WARM, WAVE};
     use crate::task::{Class, Task};
     use arcade::testing::themes;
     use arcade::Picture;
@@ -374,6 +389,52 @@ mod tests {
             let (edge, middle) = (picture.get(0, 0), picture.get(9, 5));
             assert!(edge != middle && middle == Some(theme.selected_tile));
             assert!([theme.icon, theme.name, theme.highlight].iter().all(|bar| Some(*bar) != middle));
+        }
+    }
+
+    #[test]
+    fn both_arrows_of_a_load_spike_are_there_all_the_time_also_with_a_full_table() {
+        for theme in &themes() {
+            for tasks in [1, SLOTS] {
+                let mut rules = Rules::new(1, 2);
+                rules.queue.clear();
+                (0..tasks as u32).for_each(|pid| _ = rules.queue.push(Task { pid, ..Task::default() }));
+                let lit = |rules: &Rules| {
+                    let mut picture = Picture::new();
+                    draw_table(&mut picture, rules, theme);
+                    let width = ARROW.width();
+                    [ARROWS_X, ARROWS_X + 7].map(|left| {
+                        let places = (0..width * ARROW.height()).map(|at| (left + at % width, TABLE_Y + at / width));
+                        places.filter(|(x, y)| picture.get(*x, *y) == Some(theme.highlight)).count()
+                    })
+                };
+                assert_eq!(lit(&rules), [0, 0]);
+                rules.set_time(WAVE - 4.9);
+                let mut seen = Vec::new();
+                for step in 0..48 {
+                    rules.set_time(WAVE - 4.9 + step as f32 * 0.1);
+                    let arrows = lit(&rules);
+                    assert!(arrows[0] == arrows[1] && arrows[0] >= 16, "{arrows:?}");
+                    seen.push(arrows[0]);
+                }
+                assert!(seen.iter().any(|count| *count != seen[0]), "nothing blinks");
+            }
+        }
+    }
+
+    #[test]
+    fn heat_that_rises_changes_more_than_its_colour() {
+        for theme in &themes() {
+            let edge = |heat: f32, time: f32| {
+                let mut rules = Rules::new(1, 1);
+                rules.heat = heat;
+                rules.set_time(time);
+                let mut picture = Picture::new();
+                draw(&mut picture, &rules, theme);
+                picture.get(PANELS[1].x + 36, GAUGES_Y + 14)
+            };
+            assert_eq!([edge(WARM - 1.0, 0.1), edge(WARM + 1.0, 0.3)], [Some(theme.wallpaper); 2]);
+            assert_eq!(edge(WARM + 1.0, 0.1), Some(theme.name));
         }
     }
 

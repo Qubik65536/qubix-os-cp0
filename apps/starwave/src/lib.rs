@@ -132,7 +132,8 @@ impl Game for Starwave {
 
     fn hints(&self) -> &'static [Hint<'static>] {
         const STEER: Hint = Hint { key: "Z/C", action: "Steer" };
-        const SLOW: Hint = Hint { key: "Ent", action: "Slow" };
+        // Enter fires too, so the key that only slows the ship stands here. The list of the keys has both.
+        const SLOW: Hint = Hint { key: "K", action: "Slow" };
         const PAUSE: Hint = Hint { key: "P", action: "Pause" };
         match self.is_auto {
             false => &[STEER, Hint { key: "Spc", action: "Fire" }, SLOW, PAUSE],
@@ -186,9 +187,16 @@ impl Game for Starwave {
         scene::draw(picture, &self.rules, theme);
     }
 
+    fn message(&self) -> &str {
+        if self.message_ms > 0 {
+            &self.message
+        } else {
+            ""
+        }
+    }
+
     fn write(&self, canvas: &mut Canvas, theme: &Theme, best: u32, text: &mut String) {
-        let message = (self.message_ms > 0).then_some(self.message.as_str());
-        scene::write(canvas, &self.rules, best, message, theme, text);
+        scene::write(canvas, &self.rules, best, theme, text);
     }
 
     fn draw_sample(&self, picture: &mut Picture, area: Rect, theme: &Theme) {
