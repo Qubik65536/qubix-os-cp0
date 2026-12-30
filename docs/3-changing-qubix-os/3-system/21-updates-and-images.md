@@ -30,7 +30,7 @@ The work comes in three waves:
 | Every published version stays in the repository. | One can go back with `apt install qubix-os=<version>`. |
 | A trial version (*prerelease*) stays out. | The channel `stable` goes to every device. |
 | Downloads are in `/var/cache/qubix-updates`, never in `/tmp`. | `/tmp` is a `tmpfs` of 177 MiB in the memory of the device. |
-| 256 MiB stay free, beside the downloads and what the new version takes when it is unpacked. | Unpacking needs the old and the new version side by side, and a full card breaks more than the update. |
+| 256 MiB stay free, beside the downloads and what the new version and the packages that it needs take when they are unpacked. | Unpacking needs the old and the new version side by side, and a full card breaks more than the update. |
 | The file of the repository is a *conffile*, a settings file that dpkg looks after. | An update keeps what an administrator changed. |
 | Removing the package puts that file aside. | The key goes with the package. Without it every `apt update` would fail. |
 | The whole update runs in a service of its own, and its result stays in a file. | Typed in Qubix's own Terminal, it would end with Terminal, halfway through a download or before it has tidied up. |
@@ -70,7 +70,7 @@ The work comes in three waves:
 | `/apt/pool/main/q/qubix-os/…` | It leads to the package on GitHub. |
 
 The site is signed with a key that is a secret of the repository. The script then checks the signature with the public key of the package, so a wrong key stops the release and not the devices.
-After the deployment [check-apt-site.py](../../../scripts/check-apt-site.py) compares all three domains with what was built, and follows the redirect to the end. A fork without the secrets skips all of this with a notice. In this repository a missing secret is an error.
+After the deployment [check-apt-site.py](../../../scripts/check-apt-site.py) compares all three domains with what was built, and follows the redirect to the end. When an answer is wrong or breaks off, it asks again. A fork without the secrets skips all of this with a notice. In this repository a missing secret is an error.
 
 The site takes `release-manifest.json` from the newest release as it is. If that is missing, or if its `min_upgrade_from` is no version up to its own, the deployment fails. Only for 0.1.0, which has none, the script writes it itself.
 
@@ -115,13 +115,13 @@ Whoever controls a mirror could still show an old manifest of ours, and so hide 
 | `previous` | It is the one that worked before. |
 | `working` | It is the installed one from before `pending`, when `apt` had put it over `current`. The line is only there until an update has ended well. |
 | `pending` | It is the one that is being installed, for an update and for a rollback. |
-| `mark` | It says which list of files dpkg had for the package before that began. |
+| `mark` | It says which list of files dpkg had for the package before that began. When the same package is tried again, the first `mark` stays. |
 
-1. It takes a lock, which stays until `apt` has ended, and [settles](#after-a-run-that-was-cut-off) what a run left behind that was cut off.
-2. It asks for the newest version, and checks that there is room for everything.
+1. It takes a lock, which stays until `apt` has ended, and [settles](#after-a-run-that-was-cut-off) what a run left behind that was cut off. An unfinished download goes first, as it may have filled the card.
+2. It asks for the newest version, looks again at what is installed, and checks that there is room for everything.
 3. If Qubix OS was installed in another way, it fetches the package of the installed version from GitHub as `current`, so that `--rollback` has something to go back to. Somebody may have built the installed one with the number of a release. Then the two differ, and the one from GitHub isn't kept, as it never ran on this device. If `kept` already has a `current`, the package waits as `working`, so that `previous` isn't lost when the update fails.
 4. It downloads the new package, and looks at the free space and at the installed version again. If another program has installed one meanwhile, also another build with the same version, it stops with `changed`. Otherwise it compares the stored package with its checksum once more, and writes it down as `pending`.
-   Then `apt` says what else the package needs and installs that. **`dpkg` unpacks exactly the stored file,** while `qubix-update` holds the lock that `apt` and `dpkg` share. It waits two minutes for that lock.
+   Then `apt` says what else the package needs and installs that, if there is room for all of it. When that fails, also only in a program that `apt` starts afterwards, nothing more is installed. **`dpkg` unpacks exactly the stored file,** while `qubix-update` holds the lock that `apt` and `dpkg` share. It waits two minutes for that lock, and then looks at the free space once more.
 5. **Only when dpkg has configured exactly this package and finds its files right,** that one becomes `current`, and the one before becomes `previous`. After a failure both stay as they were, and `--rollback` installs `working` if there is one. When the package is `current` already, both stay too. At the end every package is deleted that `kept` doesn't name, also after a failure.
 
 **`--rollback` installs `current`** when anything else is installed than that, when only half of it is, or when its files are damaged. Otherwise it installs `previous`, and then the two change places. When `current` is missing and `previous` is what is installed, there is nothing to go back to.
@@ -129,7 +129,7 @@ There is one exception. `apt` may put another build with the same number in the 
 
 #### After a Run That Was Cut Off
 
-The power may go at any moment. `kept` is always replaced whole, so it never says half of something. If it is damaged all the same, such as with a `pending` without its `mark`, the tool stops with `damaged_record` and leaves every package. When it has a `pending` package, one function decides from what is installed:
+The power may go at any moment. `kept` is always replaced whole, so it never says half of something. If it is damaged all the same, the tool stops with `damaged_record` and leaves every package. That is so when it is empty, has a line that the tool doesn't write, has one twice, or has a `pending` without its `mark`. When it has a `pending` package, one function decides from what is installed:
 
 | What Is There | What Happens |
 | --- | --- |
@@ -142,6 +142,7 @@ The power may go at any moment. `kept` is always replaced whole, so it never say
 - **`dpkg` needs its own lists.** Without its list of files or of checksums, `dpkg --verify` compares nothing and finds no fault. So a version whose lists are missing or empty counts as damaged.
 - **Two builds can have the same version.** So a package counts as installed only when its list `md5sums` and its scripts are those that dpkg has. If two builds differ in none of these, `mark` still says whether dpkg unpacked the second one.
 - **A file that can't be read** counts as damaged for root. `--check` without `sudo` passes over it, as a user may not read every file.
+- **Only its own files are deleted:** These are the folders `staging.…` and `run.…` that only root may open, `kept.new`, `last-result.json.new`, and what is in `packages`. Anything else in the folder stays, such as a package that you put there for `--file`.
 - **It takes a moment:** `--check` lets dpkg read all files of the package. On the device the whole command took 4 to 5 seconds, with the questions over the network (Dec 30, 2026).
 
 **A version that is only half installed, or has damaged files,** is repaired by `--install` with the same version or a newer one. When the servers only have an older one, it stops with `incomplete`. `--check` says so too, and changes nothing.
@@ -169,10 +170,10 @@ With `--json` the answer is one object on the standard output, and notes for peo
 | --- | --- |
 | `usage` | The arguments are wrong. The status is 2, and for every other error 1. |
 | `not_root`, `no_session` | It has to run as root, or as the user whose screen is meant. |
-| `busy`, `low_space` | Another one is working, `apt` changes things again and again during `--check`, or less than 256 MiB would stay free. Nothing has changed. |
+| `busy`, `low_space` | Another one is working, `apt` changes things again and again while it looks, or less than 256 MiB would stay free. Qubix OS hasn't changed, but `apt` may have installed what the new version needs. |
 | `not_saved` | The card didn't confirm what was written. Nothing has changed. |
 | `damaged_record` | The file `kept` is damaged. Nothing has changed, and all packages stay. |
-| `network`, `download`, `no_checksum`, `bad_package` | Nobody answered, the checksum was wrong or missing, or it is no package for this device. Nothing has changed. |
+| `network`, `download`, `no_checksum`, `bad_package` | Nobody answered, the checksum was wrong or missing, or it is no package for this device or doesn't say how much space it takes. Nothing has changed. |
 | `newer_format`, `too_old` | The manifest needs a newer tool, or the installed version is older than `min_upgrade_from`. `--check` says both too. |
 | `incomplete` | The installed version is only half installed or damaged, and the servers only have an older one. Nothing has changed. |
 | `changed` | Another program installed another version or build during the download. This one changed nothing. |

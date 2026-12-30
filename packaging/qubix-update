@@ -27,6 +27,8 @@ apt_source=/etc/apt/sources.list.d/qubix-os.sources
 # 256 MiB stay free beside everything that an update needs, as a full card breaks more than the update.
 least_free=268435456
 largest_package=209715200
+# What run_apt ends with when there isn't enough room. dpkg and apt never end with it.
+no_room=28
 
 usage() {
   cat <<'TEXT'
@@ -120,34 +122,37 @@ publish() {
   return 1
 }
 
-# Fails when a line is damaged, or when only one of "pending" and "mark" is there. Then nobody knows what the packages are for.
-read_kept() {
-  local role which is_right=yes
+forget_kept() {
   current=
   previous=
   working=
   pending=
   mark=
-  if [ ! -f "$kept" ]; then return 0; fi
+}
+
+# Fails when a line isn't one that write_kept writes, when a use is there twice, or when only one of "pending" and "mark" is there. Then
+# nobody knows what the packages are for, and what this skipped would be deleted. write_kept writes at least a line feed, so a file without
+# any contents is damaged too.
+read_kept() {
+  local role which status=0
+  forget_kept
+  if [ ! -e "$kept" ]; then return 0; fi
+  # A power cut can leave a file of the right length with nothing but zeros, which bash passes over.
+  if [ ! -s "$kept" ] || [ "$(tr -cd '\000' <"$kept" | wc -c)" -gt 0 ]; then return 1; fi
+  LC_ALL=C grep -qvE '^$|^(current|previous|working|pending) [0-9a-f]{64}( [^ ]*)?$|^mark (none|[0-9]+:[0-9]+:[0-9]+)$' "$kept" 2>/dev/null || status=$?
+  # 1 means that there is no other line, and a higher number that the file can't be read.
+  if [ $status != 1 ]; then return 1; fi
   # The last line counts without a line feed at its end too.
   while read -r role which _ || [ -n "$role" ]; do
-    case $role in
-    current | previous | working | pending) if ! [[ $which =~ ^[0-9a-f]{64}$ ]]; then is_right=no; fi ;;
-    esac
-    case $role in
-    current) current=$which ;;
-    previous) previous=$which ;;
-    working) working=$which ;;
-    pending) pending=$which ;;
-    mark) mark=$which ;;
-    esac
+    if [ -z "$role" ]; then continue; fi
+    if [ -n "${!role}" ]; then
+      forget_kept
+      return 1
+    fi
+    printf -v "$role" %s "$which"
   done <"$kept"
-  if [ $is_right = yes ] && [ "${pending:+there}" = "${mark:+there}" ]; then return 0; fi
-  current=
-  previous=
-  working=
-  pending=
-  mark=
+  if [ "${pending:+there}" = "${mark:+there}" ]; then return 0; fi
+  forget_kept
   return 1
 }
 
@@ -353,15 +358,21 @@ need_kept() {
 # Stops before anything is installed when the card doesn't confirm what was written.
 not_saved() { fail not_saved "The card didn't confirm what was written to $folder. It may be full or have a fault. Nothing has changed."; }
 
-# Deletes what a run left behind, and packages that the file "kept" doesn't name. Only whoever has the lock may do this, after read_kept.
+# Deletes what a run that was cut off left behind. Only whoever has the lock may do this. These are the folders of mktemp, which only root may
+# open, and the two files of publish. Whatever else is there belongs to somebody else, such as a package for --file.
+reclaim() {
+  find "$folder" -maxdepth 1 -type d -perm 700 -name 'staging.??????' -exec rm -rf {} +
+  rm -f "$kept.new" "$result.new"
+  # Whoever waited for these was closed. A younger one may still be read.
+  find "$folder" -maxdepth 1 -type d -perm 700 -name 'run.??????' -mmin +1440 -exec rm -rf {} +
+}
+
+# Deletes packages that the file "kept" doesn't name. Only whoever has the lock may do this, after write_kept.
 clean_up() {
   local file
   for file in "$folder"/packages/*; do
     case ${file##*/} in "$current.deb" | "$previous.deb" | "$working.deb" | "$pending.deb") ;; *) rm -rf "$file" ;; esac
   done
-  rm -rf "$folder"/staging.* "$folder"/*.new
-  # Whoever waited for these was closed. A younger one may still be read.
-  find "$folder" -maxdepth 1 -name 'run.*' -mmin +1440 -exec rm -rf {} +
 }
 
 # Leaves only what is needed, also after a failure. A download that was never installed would take up to 200 MiB until the next update.
@@ -404,11 +415,18 @@ need_root() {
   if [ "$(id -u)" != 0 ]; then fail not_root "This changes the system. Type it with sudo in front."; fi
 }
 
+try_run() { run=$(mktemp -d "$folder/run.XXXXXX" 2>/dev/null) && { : >"$run/log"; } 2>/dev/null; }
+
 make_run() {
   mkdir -p "$folder"
   chmod 755 "$folder"
-  run=$(mktemp -d "$folder/run.XXXXXX")
-  : >"$run/log"
+  # However this program ends, it deletes the folder, until a service may have begun.
+  is_run_over=yes
+  if try_run; then return; fi
+  rm -rf "$run"
+  # A download that was cut off may have filled the card. Whoever gets the lock deletes it, but nobody gets that far without this folder.
+  (flock -n 9 && reclaim) 9>"$folder/.lock" 2>/dev/null || true
+  try_run || not_saved
 }
 
 # One at a time. The lock goes when this program ends, however that happens.
@@ -416,6 +434,8 @@ take_folder() {
   exec 9>"$folder/.lock"
   if ! flock -n 9; then fail busy "Another qubix-update is working. Wait until it has ended."; fi
   is_owner=yes
+  # Before anything is written, as a download that was cut off may have filled the card.
+  reclaim
   rm -f "$result"
   # The same file under its lasting name. The folder of this run is deleted at the end.
   ln -f "$run/log" "$log"
@@ -431,7 +451,7 @@ take_folder() {
 need_space() {
   local place free needed=$(((least_free + $1 + 1023) / 1024))
   for place in / "$folder"; do
-    free=$(df -Pk "$place" | awk 'NR == 2 { print $4 }')
+    free=$(df -Pk "$place" | awk 'NR == 2 { print $4 }') || free=
     case $free in '' | *[!0-9]*) fail low_space "It can't be read how much space is free on $place." ;; esac
     if [ "$free" -lt $needed ]; then
       fail low_space "Only $((free / 1024)) MiB are free on $place, and this needs $(((needed + 1023) / 1024)). Delete something first. Nothing has changed."
@@ -572,12 +592,11 @@ download() {
 # Whether a file is a package of Qubix OS for this device.
 is_ours() { [ "$(deb_field "$1" Package)" = "$package" ] && [ "$(deb_field "$1" Architecture)" = arm64 ]; }
 
-# The bytes that a package takes when it is unpacked, or nothing.
+# The bytes that a package takes when it is unpacked, or nothing when it doesn't say that rightly.
 unpacked_size() {
   local size
   size=$(deb_field "$1" Installed-Size)
-  case $size in '' | *[!0-9]* | ????????*) return ;; esac
-  echo $((size * 1024))
+  if [[ $size =~ ^[1-9][0-9]{0,6}$ ]]; then echo $((size * 1024)); fi
 }
 
 # Moves the package file $1 to the kept ones, under the checksum $2 that it has to have. [stored] is that name.
@@ -593,8 +612,10 @@ keep() {
 
 # Writes down which package comes next, and what dpkg had when this program looked last, before dpkg gets it.
 propose() {
+  # After a run that left this package half installed, the mark from before that run stays. This one may only finish what is unpacked already,
+  # and with a new mark it would look as if dpkg had never got to it.
+  if [ "$pending" != "$1" ]; then mark=${seen%% *}; fi
   pending=$1
-  mark=${seen%% *}
   write_kept || not_saved
 }
 
@@ -640,18 +661,21 @@ keep_working() {
   fi
 }
 
-# Installs the package file $1, and with apt whatever else it needs.
+# Installs the package file $1, and with apt whatever else it needs. [unpacked] says how many bytes it takes. The status is [no_room] when that
+# doesn't fit.
 run_apt() {
   # Going back is only for whoever asks for it. Otherwise both refuse when a newer version came while this one was waiting for them.
-  local downgrades=--allow-downgrades refuse= script locked
+  local downgrades=--allow-downgrades refuse= script locked room=$(((least_free + unpacked + 1023) / 1024))
   if [ "$action" = install ]; then
     downgrades=
     refuse=--refuse-downgrade
   fi
-  # apt waits for the lock by itself, and dpkg doesn't. So this has the lock while dpkg works, and tells it so.
+  # apt waits for the lock by itself, and dpkg doesn't. So this has the lock while dpkg works, and tells it so. It looks for room when it has
+  # the lock, as whoever had it before may have filled the card.
   locked='
 import fcntl, os, subprocess, sys, time
-with open(sys.argv[1], "a") as lock:
+path, folder, no_room, room, *command = sys.argv[1:]
+with open(path, "a") as lock:
     for _ in range(120):
         try:
             fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -660,28 +684,51 @@ with open(sys.argv[1], "a") as lock:
             time.sleep(1)
     else:
         sys.exit("Another program has been installing packages for two minutes.")
-    sys.exit(subprocess.call(sys.argv[2:], env={**os.environ, "DPKG_FRONTEND_LOCKED": "1"}))'
+    for place in ("/", folder) if int(room) else ():
+        try:
+            free = int(subprocess.run(["df", "-Pk", place], capture_output=True, text=True).stdout.splitlines()[1].split()[3])
+        except (OSError, IndexError, ValueError):
+            print("It is unknown how much space is free on", place, file=sys.stderr)
+            sys.exit(int(no_room))
+        if free < int(room):
+            print(f"Only {free} KiB are free on {place}, and this needs {room}.", file=sys.stderr)
+            sys.exit(int(no_room))
+    sys.exit(subprocess.call(command, env={**os.environ, "DPKG_FRONTEND_LOCKED": "1"}))'
   # An interrupted dpkg is finished first. If that fails, installing another version is what repairs it.
   # apt says what else is needed and installs that, but never gets the package itself: from a repository it would take another build with the
   # same version and size in its place. dpkg unpacks exactly the file that it is given.
   # This shell has the lock of qubix-update too, and waits whatever happens to the program that started it. Otherwise the next one could
   # delete the package that dpkg still reads. The programs in it don't get that lock, as something that a package starts could keep it for ever.
   script='trap : HUP INT TERM
-file=$1 downgrades=$2 refuse=$3 locked=$4 lock=$5 name=$6
-run_dpkg() { python3 -I -c "$locked" "$lock" dpkg --force-confdef --force-confold "$@" 9>&-; }
+file=$1 downgrades=$2 refuse=$3 locked=$4 lock=$5 name=$6 folder=$7 no_room=$8 room=$9
+# Runs a command with the lock of dpkg, if $1 KiB are free. With 0 nobody looks.
+run_locked() { python3 -I -c "$locked" "$lock" "$folder" "$no_room" "$@" 9>&-; }
 look_for_needed() {
   plan=$(apt-get install -y --reinstall $downgrades --no-remove --simulate "$file" 2>&1 9>&-) || { echo "$plan"; return 100; }
   needed=$(echo "$plan" | sed -n "s/^Inst \([^ ]*\) .*/\1/p" | grep -vx "$name" || true)
 }
-run_dpkg --configure -a || true
+# The KiB that they take, as packages and unpacked. The version is there too, as apt may know others.
+size_of_needed() {
+  exact=$(echo "$plan" | sed -n "s/^Inst \([^ ]*\) \(\[[^]]*\] \)\{0,1\}(\([^ ]*\) .*/\1=\3/p" | grep -v "^$name=")
+  apt-cache show $exact 9>&- | grep -E "^(Installed-)?Size: [0-9]+$" | {
+    kib=0 found=0
+    while read -r field value; do
+      if [ "$field" = Size: ]; then kib=$((kib + value / 1024 + 1)) found=$((found + 1)); else kib=$((kib + value)); fi
+    done
+    [ $found -ge $(echo "$needed" | wc -l) ] && echo $kib
+  }
+}
+run_locked 0 dpkg --force-confdef --force-confold --configure -a || true
 look_for_needed || exit
 if [ -n "$needed" ]; then
-  apt-get install -y --mark-auto --no-remove -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $needed 9>&-
+  size=$(size_of_needed) || { echo "apt gives no size for some of these:" $needed; exit 100; }
+  run_locked $((room + size)) true || exit
+  apt-get install -y --mark-auto --no-remove -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $needed 9>&- || exit
   look_for_needed || exit
   if [ -n "$needed" ]; then echo "These are still missing:" $needed; exit 100; fi
 fi
-run_dpkg $refuse --install "$file"'
-  DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 /bin/sh -c "$script" sh "$1" "$downgrades" "$refuse" "$locked" "$dpkg_lock" "$package" </dev/null >>"$run/log" 2>&1
+run_locked $room dpkg --force-confdef --force-confold $refuse --install "$file"'
+  DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 /bin/sh -c "$script" sh "$1" "$downgrades" "$refuse" "$locked" "$dpkg_lock" "$package" "$folder" $no_room $room </dev/null >>"$run/log" 2>&1
 }
 
 # A version from before the APT repository has no key for it, and apt update would fail with every try. preinst brings the file back.
@@ -707,8 +754,9 @@ apply() {
   deb=$(package_of "$1")
   wanted=$(version_in "$1")
   unpacked=$(unpacked_size "$deb")
-  # The downloads are on the card by now, and something else may have filled it meanwhile.
-  need_space "${unpacked:-0}"
+  if [ -z "$unpacked" ]; then fail bad_package "The package of $wanted doesn't say how much space it needs. Nothing has changed."; fi
+  # The downloads are on the card by now, and something else may have filled it meanwhile. run_apt looks again, also for what apt installs.
+  need_space "$unpacked"
   # Settings or apt may have installed something during the download, also another build with the same version.
   read_installed
   if [ "$before" != "$seen" ]; then
@@ -723,6 +771,9 @@ apply() {
   look_for_changes
   # Also after a failure, as the key may be gone then too.
   put_source_aside
+  if [ $status = $no_room ]; then
+    fail low_space "There isn't enough space for $wanted and what it needs, as 256 MiB have to stay free. Nothing was unpacked. Delete something first, and try again. The numbers are in $log."
+  fi
   if [ $status != 0 ] || ! is_installed "$1" || ! is_healthy; then
     if [ $is_json = no ] && [ $is_service = no ]; then tail -n 15 "$run/log" >&2 || true; fi
     if { [ $changed = no ] || [ "$installed" != "$wanted" ]; } && is_healthy; then fail apt_failed "apt couldn't install $wanted, and $installed is still there. The whole story is in $log."; fi
@@ -737,15 +788,18 @@ restart_hint() {
   if [ $restart = yes ]; then echo " It starts with the device, or after systemctl --user restart qubix.service, which closes your apps."; fi
 }
 
+# Looks at everything anew after the network has answered. That may have taken minutes, and apt may have installed something meanwhile.
+look_again() {
+  if look; then return; fi
+  need_kept
+  fail busy "Another program is changing Qubix OS. Try again when it has ended."
+}
+
 check() {
   read_installed
   need_kept
   find_latest
-  # That may have taken minutes.
-  if ! look; then
-    need_kept
-    fail busy "Another program is changing Qubix OS. Try again when it has ended."
-  fi
+  look_again
   if is_newer; then
     need_minimum
     available=yes
@@ -762,11 +816,14 @@ check() {
 install_latest() {
   take_folder
   find_latest
+  look_again
   # A package that is only half installed, or has damaged files, is worth another try with the same version, but not with an older one.
   if ! is_newer && is_healthy; then
     report "Qubix OS is up to date."
     return
   fi
+  # From here on this program changes things itself, so the result has to look again.
+  is_settled=no
   if is_older; then
     fail incomplete "Version $installed is only half installed or damaged, and the servers have no newer one. Type sudo qubix-update --rollback, or install a package with --file. Nothing has changed."
   fi
@@ -856,6 +913,8 @@ run_in_service() {
   if is_running; then fail busy "Another qubix-update is working. Wait until it has ended."; fi
   make_run
   if [ $is_json = no ]; then trap 'is_reported=yes; say "If the installation has begun, it goes on. qubix-update --last-result says how it ended."; exit 130' INT; fi
+  # From here on the service may begin at any moment, and then it writes into that folder, also when this program is gone.
+  is_run_over=no
   # systemd would put its own values in place of a $ in the path of a package.
   systemd-run --quiet --collect --wait --service-type=exec --expand-environment=no --unit="$unit" --setenv=QUBIX_UPDATE_RUN="$run" --setenv=LC_ALL=C.UTF-8 \
     --property=StandardOutput=null --property=StandardError="append:$run/log" "$(realpath -- "$0")" "$@" >"$run/problem" 2>&1 </dev/null &
@@ -876,7 +935,8 @@ run_in_service() {
     follower=
   fi
   trap - INT
-  problem=$(cat "$run/problem")
+  # On a full card not even this file is there.
+  problem=$(cat "$run/problem" 2>/dev/null) || problem=
   said=$(cat "$run/result.json" 2>/dev/null) || said=
   if [ -z "$said" ] && [ -e "$run/started" ] && is_running; then
     fail busy "The installation goes on, but this program can't wait for it any more. Ask with qubix-update --last-result. $problem"
@@ -912,7 +972,6 @@ transaction() {
       return
     fi
     make_run
-    is_run_over=yes
   fi
   case $action in
   install) install_latest ;;

@@ -65,7 +65,7 @@ The apps are in the order of Home. The name leads to the page about the design, 
 | Choice | Why |
 | --- | --- |
 | `install --device` puts an app on the Qubix OS that runs at the moment: the [test copy](../../glossary.md), or else the installed one. | Nobody should have to know in which folder each keeps its apps. |
-| `package --install` makes the package and installs it over USB, also over the same version. | One command is enough to keep Qubix OS. `apt` alone skips a package of the same version. |
+| `package --install` makes the package and installs it over USB, also over the same version. | One command is enough to keep Qubix OS. `apt` alone skips a package of the same version, or takes the one of the repository. |
 | `push <app>` always takes the app along to the test copy. | It opens the app there next. |
 | `log` shows the installed Qubix OS while that runs. | The question is what happened on the screen just now. |
 | Only the user may write to what these commands copy. | ADB's shell lets everyone write to new files by default, and these are programs. |

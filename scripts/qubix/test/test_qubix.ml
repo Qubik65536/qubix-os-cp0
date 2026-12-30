@@ -864,7 +864,17 @@ case "$2" in
 "^$FAKE/package/qubix-system") [ -e "$FAKE/installed-running" ] ;;
 *) exit 1 ;;
 esac|} );
-    ("apt-get", {|echo "$*" >"$FAKE/apt"; [ ! -e "$FAKE/refuse" ] || { echo "E: held"; exit 100; }; echo "Setting up"; echo "Restart the device once, so that it works."|});
+    (* As the real one, it takes the package of a repository in place of a file with the same version. The file "needs" names what else the
+       package needs. *)
+    ( "apt-get",
+      {|echo "$*" >>"$FAKE/apt"
+if [ -e "$FAKE/refuse" ]; then echo "E: held" >&2; exit 100; fi
+case " $* " in
+*" --simulate "*) for one in $(cat "$FAKE/needs" 2>/dev/null) qubix-os; do echo "Inst $one (1.0 Debian:13/stable [arm64])"; done ;;
+*" $(cat "$FAKE/needs" 2>/dev/null) ") if [ -e "$FAKE/hook" ]; then echo "E: hook" >&2; exit 100; fi; rm "$FAKE/needs" ;;
+*) echo "of the repository" >"$FAKE/unpacked" ;;
+esac|} );
+    ("dpkg", {|for file; do :; done; cat "$file" >"$FAKE/unpacked"; cat >>"$FAKE/unpacked"; echo "Setting up"; echo "Restart the device once, so that it works."|});
     ("journalctl", {|echo "the log of the installed one"|});
     ("systemd-run", {|echo "$*" >"$FAKE/started"; : >"$FAKE/running"|});
     ("pkill", {|if [ -e "$FAKE/pkill-status" ]; then exit "$(cat "$FAKE/pkill-status")"; fi
@@ -1303,6 +1313,15 @@ let device_apps () =
   Files.write deb "package";
   is "a package" "when it starts next.\nRestart the device once, so that it works." (Device.install_package ~serial deb);
   check "also of the same version" (Str_find.contains (Files.read (at [ "apt" ])) "--reinstall");
+  check "exactly that file, and nothing of the script" (Files.read (at [ "unpacked" ]) = "package");
+  Files.write (at [ "needs" ]) "hello librime";
+  Files.write (at [ "hook" ]) "";
+  Sys.remove (at [ "unpacked" ]);
+  is "what it needs can't be installed" "E: hook" (Device.install_package ~serial deb);
+  check "then it isn't unpacked" (not (Sys.file_exists (at [ "unpacked" ])));
+  Sys.remove (at [ "hook" ]);
+  is "a package that needs more" "when it starts next." (Device.install_package ~serial deb);
+  check "apt installs only that" (Str_find.contains (Files.read (at [ "apt" ])) "--mark-auto --no-remove hello librime\n" && Files.read (at [ "unpacked" ]) = "package");
   check "its copy on the device is gone" (not (Array.exists (fun name -> String.starts_with ~prefix:"qubix-package." name && Sys.file_exists ("/var/tmp/" ^ name ^ "/" ^ Filename.basename deb)) (Sys.readdir "/var/tmp")));
   Files.write (at [ "refuse" ]) "";
   is "a package that apt refuses" "E: held" (Device.install_package ~serial deb);

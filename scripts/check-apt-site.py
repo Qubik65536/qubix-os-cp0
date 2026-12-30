@@ -8,6 +8,7 @@ A new domain needs some minutes for its certificate, and an old answer can stay 
 
 import argparse
 import hashlib
+import http.client
 import importlib.util
 import json
 import sys
@@ -76,8 +77,9 @@ def main():
                 time.sleep(options.wait)
             try:
                 problem = problem_with(mirror, options.site)
-            except OSError as error:
-                problem = str(error)
+            # An answer that breaks off is no OSError.
+            except (OSError, http.client.HTTPException) as error:
+                problem = str(error) or repr(error)
             if problem is None:
                 break
         print(f"{mirror}: {problem or 'All is well.'}")

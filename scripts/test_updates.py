@@ -10,6 +10,7 @@ the device is in a scratch folder.
 import errno
 import gzip
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -46,6 +47,7 @@ def load(name):
 
 release_manifest = load("generate-release-manifest")
 apt_site = load("build-apt-site")
+check_apt_site = load("check-apt-site")
 version = load("version")
 
 
@@ -189,6 +191,17 @@ class Site(unittest.TestCase):
             self.assertEqual(apt_site.manifest_to_serve([release], "0.2.0", ours), given)
 
 
+class SiteCheck(unittest.TestCase):
+    def test_an_answer_that_breaks_off_is_asked_for_again(self):
+        for error in (http.client.IncompleteRead(b"", 5), http.client.BadStatusLine(""), ConnectionResetError("reset")):
+            answers = [error, None, None, None]
+            with self.subTest(error=error), unittest.mock.patch.object(check_apt_site, "problem_with", side_effect=answers) as asked, \
+                    unittest.mock.patch.object(sys, "argv", ["check-apt-site.py", "--wait", "0"]), unittest.mock.patch.object(sys, "stdout", io.StringIO()) as said:
+                with self.assertRaises(SystemExit) as ended:
+                    check_apt_site.main()
+                self.assertEqual((ended.exception.code, asked.call_count, said.getvalue().count("All is well.")), (0, 4, 3))
+
+
 class Workflow(unittest.TestCase):
     def test_only_a_fork_may_go_without_the_secrets(self):
         text = (ROOT / ".github/workflows/apt-repo.yml").read_text(encoding="utf-8")
@@ -297,7 +310,8 @@ class Update(Scratch):
         # The lock is a real one. macOS has the operation, but no program for it.
         flock = shutil.which("flock") or f"{sys.executable} -I -S -c 'import fcntl, sys; fcntl.flock(int(sys.argv[2]), fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null"
         self.stand_in("flock", f'[ ! -e "$FAKE/locked" ] && {flock} "$@"')
-        self.stand_in("df", 'echo Head; echo "disk 1 1 $(cat "$FAKE/free") 1% /"')
+        # Without the file "free" nobody can tell.
+        self.stand_in("df", 'free=$(cat "$FAKE/free" 2>/dev/null) || exit 1; echo Head; echo "disk 1 1 $free 1% /"')
         # The file "unsaved" has a pattern for the paths that the card doesn't confirm. The files "then-…" are what happens at some moment, once.
         self.stand_in("moment", 'if [ -e "$FAKE/then-$1" ]; then /bin/mv "$FAKE/then-$1" "$FAKE/now"; . "$FAKE/now"; fi')
         self.stand_in("sync", """for path; do if [ -e "$FAKE/unsaved" ] && grep -qE "$(cat "$FAKE/unsaved")" <<<"$path"; then echo "sync: error" >&2; exit 1; fi; done
@@ -325,6 +339,7 @@ printf '%s\\n' "$@" >>"$FAKE/synced\"""")
   case $3 in lt) [ "$first" = "$2" ] ;; gt) [ "$first" = "$4" ] ;; esac
   exit ;;
 *" --install "*) ;;
+*" --configure "*) moment configure; exit 0 ;;
 *) exit 0 ;;
 esac
 echo "$*" >>"$FAKE/dpkg"
@@ -364,9 +379,12 @@ case " $* " in
   case " $* " in *" --allow-downgrades "*) ;; *) if dpkg --compare-versions "$number" lt "$(cat "$FAKE/installed")"; then echo "E: Packages were downgraded"; exit 100; fi ;; esac
   for one in $(cat "$FAKE/needs" 2>/dev/null); do echo "Inst $one (1.0 Debian:13/stable [arm64])"; done
   echo "Inst qubix-os [0] ($number local-deb [arm64])" ;;
-*" $(cat "$FAKE/needs" 2>/dev/null) ") if [ ! -e "$FAKE/offline" ]; then rm -f "$FAKE/needs"; fi ;;
+*" $(cat "$FAKE/needs" 2>/dev/null) ") if [ ! -e "$FAKE/offline" ]; then rm -f "$FAKE/needs"; moment needed; fi; if [ -e "$FAKE/hook" ]; then echo "E: hook"; exit 100; fi ;;
 *) if [ -e "$FAKE/indexed" ]; then cat "$FAKE/indexed" >"$FAKE/build"; fi ;;
 esac''')
+        # Each of them has 1000 KiB, and 2000 unpacked. The description looks like a field.
+        self.stand_in("apt-cache", """shift; echo "$*" >>"$FAKE/shown"
+for one; do printf 'Package: %s\\nInstalled-Size: 2000\\nDescription: One\\n Size: 7\\n' "${one%%=*}"; [ -e "$FAKE/sizeless" ] || echo "Size: 1024000"; echo; done""")
         # An address is a file in the folder web, without its https://.
         self.stand_in("curl", '''for url; do :; done
 echo "$url" >>"$FAKE/asked"
@@ -459,7 +477,7 @@ case $url in *.deb) moment package ;; *.json) moment manifest ;; esac''')
     def keep(self, *mark, **packages):
         """Puts packages there as if they had been installed before, by their use."""
         shutil.rmtree(self.cache, ignore_errors=True)
-        self.put("cache/kept", "".join(f"{name} {hashlib.sha256(deb).hexdigest()} 0\n" for name, deb in packages.items()) + "".join(f"mark {one}\n" for one in mark))
+        self.put("cache/kept", "".join(f"{name} {hashlib.sha256(deb).hexdigest()} 0\n" for name, deb in packages.items()) + "".join(f"mark {one}\n" for one in mark) or "\n")
         for deb in packages.values():
             self.put(f"cache/packages/{hashlib.sha256(deb).hexdigest()}.deb", deb)
 
@@ -943,8 +961,149 @@ case $url in *.deb) moment package ;; *.json) moment manifest ;; esac''')
         self.assertIn("still missing: hello librime", (self.cache / "last-install.log").read_text(encoding="utf-8"))
         self.assertFalse((self.at / "dpkg").exists())
         (self.at / "offline").unlink()
+        # They are there, but a program that apt starts afterwards has failed.
+        self.put("hook", "")
+        (self.at / "apt").unlink()
+        said = self.update("--install", status=1)
+        self.assertEqual((said["error"]["code"], said["changed"], said["installed_version"]), ("apt_failed", False, "0.1.0"))
+        self.assertIn("E: hook", (self.cache / "last-install.log").read_text(encoding="utf-8"))
+        self.assertFalse((self.at / "dpkg").exists())
+        self.assertEqual((self.at / "apt").read_text(encoding="utf-8").count("--simulate"), 1)
+        (self.at / "hook").unlink()
+        self.put("needs", "hello librime")
         self.assertEqual(self.update("--install")["installed_version"], "0.2.0")
         self.assertRegex((self.at / "apt").read_text(encoding="utf-8"), "--mark-auto .* hello librime\n")
+        self.assertIn("hello=1.0 librime=1.0\n", (self.at / "shown").read_text(encoding="utf-8"))
+        self.assertFalse((self.at / "leak").exists())
+
+    def test_what_else_a_package_needs_takes_room(self):
+        """apt fills the card too, and right before dpkg unpacks the package 256 MiB still have to stay free beside it."""
+        self.publish("0.2.0")
+        self.keep(current=self.fake_deb("0.1.0"))
+        room = 256 * 1024 + 64098
+        for free, then, asked in [(room + 6001, None, 0), (room + 6002, f"echo {room - 1}", 1), (room + 6002, "rm", 1)]:
+            with self.subTest(free=free, then=then):
+                (self.at / "apt").unlink(missing_ok=True)
+                self.put("needs", "hello librime")
+                self.put("free", str(free))
+                if then:
+                    self.put("then-needed", f'{then} >"$FAKE/free"' if then != "rm" else 'rm "$FAKE/free"')
+                said = self.update("--install", status=1)
+                self.assertEqual((said["error"]["code"], said["changed"], said["installed_version"]), ("low_space", False, "0.1.0"))
+                self.assertEqual((self.at / "apt").read_text(encoding="utf-8").count("--mark-auto"), asked)
+                self.assertFalse((self.at / "dpkg").exists())
+                self.assertEqual(self.slots(), {"current": "0.1.0"})
+        # Without the sizes nobody knows whether they fit.
+        self.put("free", str(room + 6002))
+        self.put("needs", "hello librime")
+        self.put("sizeless", "")
+        self.assertEqual(self.update("--install", status=1)["error"]["code"], "apt_failed")
+        (self.at / "sizeless").unlink()
+        self.put("then-needed", f'echo {room} >"$FAKE/free"')
+        self.assertEqual(self.update("--install")["installed_version"], "0.2.0")
+
+    def test_a_package_says_what_it_takes(self):
+        self.keep(current=self.fake_deb("0.1.0"))
+        for size in ("", "0", "064098", "many", "64098000"):
+            with self.subTest(size=size):
+                deb = self.fake_deb("0.2.0").replace(b"64098", size.encode())
+                self.assertEqual(self.update("--file", self.put_file("new.deb", deb), status=1)["error"]["code"], "bad_package")
+                # The same for one that a server has, and for one that is kept.
+                with unittest.mock.patch.object(self, "fake_deb", lambda _: deb):
+                    self.publish("0.2.0")
+                self.assertEqual(self.update("--install", status=1)["error"]["code"], "bad_package")
+                self.keep(current=self.fake_deb("0.1.0"), previous=deb)
+                self.assertEqual(self.update("--rollback", status=1)["error"]["code"], "bad_package")
+                self.keep(current=self.fake_deb("0.1.0"))
+        self.assertFalse((self.at / "dpkg").exists())
+
+    def test_nobody_knows_how_much_is_free(self):
+        self.publish("0.2.0")
+        (self.at / "free").unlink()
+        said = self.update("--install", status=1)
+        self.assertEqual((said["error"]["code"], said["message"]), ("low_space", "It can't be read how much space is free on /."))
+
+    def test_a_second_try_finishes_the_first(self):
+        """dpkg can configure the package now, and then apt fails. It works all the same, so it is there to go back to."""
+        self.publish("0.2.0")
+        self.keep(current=self.fake_deb("0.1.0"))
+        self.put("configure", "0.2.0")
+        self.update("--install", status=1)
+        self.assertEqual(self.slots(), {"current": "0.1.0", "pending": "0.2.0"})
+        self.put("then-configure", 'echo installed >"$FAKE/state"')
+        self.put("refuse", "")
+        said = self.update("--install", status=1)
+        self.assertEqual((said["error"]["code"], said["installation_complete"], said["rollback_version"]), ("apt_failed", True, "0.1.0"))
+        self.assertEqual(self.slots(), {"current": "0.2.0", "previous": "0.1.0"})
+        for name in ("refuse", "configure"):
+            (self.at / name).unlink()
+        self.assertEqual(self.update("--rollback")["installed_version"], "0.1.0")
+        self.assertEqual(self.update("--rollback")["installed_version"], "0.2.0")
+
+    def test_what_belongs_to_somebody_else_stays(self):
+        self.keep(current=self.fake_deb("0.1.0"))
+        file = self.put_file("cache/staging.local.deb", self.fake_deb("0.2.0"))
+        others = ["mine.new", "staging.backup/x", "staging.longer/x", "run.txt", "run.abcdef"]
+        for name in others:
+            self.put(f"cache/{name}", "mine")
+        for name in ("run.txt", "run.abcdef"):
+            os.utime(self.cache / name, (0, 0))
+        for name in ("kept.new", "last-result.json.new"):
+            self.put(f"cache/{name}", "ours")
+        ran = self.run_script(self.at / "bin/qubix-update", "--file", file, "--json")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual([name for name in [*others, "staging.local.deb", "staging.local.deb.sha256"] if not (self.cache / name).exists()], [])
+        self.assertEqual([name for name in ("kept.new", "last-result.json.new") if (self.cache / name).exists()], [])
+
+    def test_a_download_that_was_cut_off(self):
+        """The next one with the lock deletes it. Whoever waited for that run may still read its folder for a day."""
+        self.publish("0.2.0")
+        self.keep(current=self.fake_deb("0.1.0"))
+        self.put("slow", "")
+        running = subprocess.Popen([self.at / "bin/qubix-update", "--install", "--json"], env=self.environment, cwd=self.at, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.wait_for(lambda: (self.at / "asked").exists() and ".deb" in (self.at / "asked").read_text(encoding="utf-8"))
+        os.killpg(running.pid, signal.SIGKILL)
+        running.wait()
+        (self.at / "slow").unlink()
+        (staging,), (run,) = self.cache.glob("staging.*"), self.cache.glob("run.*")
+        (staging / "new.deb").write_bytes(b"half of it")
+        # Without the lock it stays, as it may be of a run that works.
+        self.put("locked", "")
+        self.assertEqual(self.update("--rollback", status=1)["error"]["code"], "busy")
+        self.assertTrue(staging.exists())
+        (self.at / "locked").unlink()
+        # The download fills the card, so nothing can be written before it is gone. Without a list that counts no package is deleted.
+        self.put("cache/packages/other.deb", "other")
+        self.put("unsaved", "/kept[.]new$")
+        self.assertEqual(self.update("--rollback", status=1)["error"]["code"], "not_saved")
+        (self.at / "unsaved").unlink()
+        self.assertEqual((staging.exists(), run.exists(), (self.cache / "packages/other.deb").exists()), (False, True, True))
+        os.utime(run, (time.time() - 90000,) * 2)
+        self.update("--rollback", status=1)
+        self.assertEqual((run.exists(), (self.cache / "packages/other.deb").exists()), (False, False))
+
+    def test_a_full_card_has_no_room_for_a_run(self):
+        """Not for its folder, or not for its log. Then the download that was cut off goes first, and nothing stays when that doesn't help."""
+        self.publish("0.2.0")
+        full = '[ ! -e "$FAKE/full" ] && ! ls -d "$FAKE"/cache/staging.* >/dev/null 2>&1'
+        folder = f'case $2 in */run.*) {full} || exit 1 ;; esac; exec /usr/bin/mktemp "$@"'
+        log = f'made=$(/usr/bin/mktemp "$@") || exit; case $2 in */run.*) {full} || chmod 500 "$made" ;; esac; echo "$made"'
+        for script in (folder, log) if os.getuid() else (folder,):
+            for service in (False, True):
+                with self.subTest(script=script, service=service):
+                    self.put("installed", "0.1.0")
+                    self.keep(current=self.fake_deb("0.1.0"))
+                    if service:
+                        (self.at / "systemd").mkdir(exist_ok=True)
+                    self.stand_in("mktemp", script)
+                    self.put("full", "")
+                    self.assertEqual(self.update("--install", status=1)["error"]["code"], "not_saved")
+                    self.assertEqual(list(self.cache.glob("run.*")), [])
+                    (self.at / "full").unlink()
+                    self.put("cache/staging.abcdef/new.deb", "half of it")
+                    (self.cache / "staging.abcdef").chmod(0o700)
+                    self.assertEqual(self.update("--install")["installed_version"], "0.2.0")
+            shutil.rmtree(self.at / "systemd")
 
     def test_the_older_package_stays_until_the_new_one_works(self):
         """apt put the release in the place of our own build, and then the update fails."""
@@ -1029,8 +1188,11 @@ case $url in *.deb) moment package ;; *.json) moment manifest ;; esac''')
         self.update("--install")
         self.assertEqual(self.packages(), {"current": current, "previous": previous})
         whole = kept.read_text(encoding="utf-8")
-        for text in (f"{whole}pending {'0' * 64} 0.3.0\n", f"{whole}pending {'0' * 64} 0.3.0\nmark", f"{whole}mark 1:1:1\n", whole[:20]):
-            with self.subTest(text=text[len(whole):]):
+        pending = f"pending {'0' * 64} 0.3.0\n"
+        for text in (whole + pending, f"{whole}{pending}mark", f"{whole}mark 1:1:1\n", whole[:20], "", "\0" * len(whole), whole.replace("previous", "prev"), whole + whole.splitlines()[1] + "\n",
+                     f"{whole}{pending}{pending}mark 1:1:1\n", f"{whole}{pending}mark 1:1:1\nmark 1:1:1\n", f"{whole}{pending}mark 1:1\n", f"{whole}{pending}mark 1:1:1 x\n",
+                     f" {whole}", whole.replace("\n", " x\n"), f"{whole}\0\n", f"{whole}status 1\n"):
+            with self.subTest(text=text):
                 kept.write_text(text, encoding="utf-8")
                 for action in ("--check", "--install", "--rollback"):
                     self.assertEqual(self.update(action, status=1)["error"]["code"], "damaged_record")
@@ -1070,6 +1232,23 @@ case $url in *.deb) moment package ;; *.json) moment manifest ;; esac''')
                 said = self.update("--check")
                 self.assertEqual((said["installed_version"], said["update_available"], said["rollback_version"]), ("0.3.0", False, "0.2.0"))
                 self.assertEqual(self.update("--rollback")["installed_version"], "0.2.0")
+
+    def test_install_looks_again_after_the_network(self):
+        """Somebody goes back to an older version while the servers are asked, so the newest one isn't installed any more."""
+        self.publish("0.3.0")
+        self.put("installed", "0.3.0")
+        self.keep(current=self.fake_deb("0.3.0"), previous=self.fake_deb("0.2.0"))
+        self.put("theirs", self.fake_deb("0.2.0"))
+        self.put("then-manifest", self.THEIRS)
+        said = self.update("--install")
+        self.assertEqual((said["installed_version"], said["changed"], said["rollback_version"]), ("0.3.0", True, "0.2.0"))
+        # The other way round nothing is left to do, and the version to go back to is right too.
+        self.put("installed", "0.2.0")
+        self.keep(current=self.fake_deb("0.2.0"), previous=self.fake_deb("0.1.0"))
+        self.put("theirs", self.fake_deb("0.3.0"))
+        self.put("then-manifest", self.THEIRS)
+        said = self.update("--install")
+        self.assertEqual((said["installed_version"], said["changed"], said["rollback_version"]), ("0.3.0", False, "0.2.0"))
 
     def test_the_previous_one_is_what_is_installed(self):
         self.publish("0.2.0")
@@ -2052,11 +2231,14 @@ class Maintainer(Scratch):
 
     def test_removing_and_coming_back(self):
         self.script("postinst", "configure", "")
-        (self.updates / "current").mkdir()
+        (self.updates / "packages").mkdir()
+        for name in ("kept", "packages/one.deb"):
+            (self.updates / name).write_text("mine", encoding="utf-8")
+        there = lambda: [(self.updates / name).read_text(encoding="utf-8") for name in ("kept", "packages/one.deb")]
         self.script("prerm", "remove")
         self.key.unlink()
         self.script("postrm", "remove")
-        self.assertEqual((self.source.exists(), self.aside.exists(), (self.updates / "current").exists()), (False, True, True))
+        self.assertEqual((self.source.exists(), self.aside.exists(), there()), (False, True, ["mine", "mine"]))
         self.script("preinst", "install", "0.1.0")
         self.assertEqual((self.source.read_text(encoding="utf-8"), self.aside.exists()), ("mine", False))
         # The unpacking fails, and the key doesn't come.

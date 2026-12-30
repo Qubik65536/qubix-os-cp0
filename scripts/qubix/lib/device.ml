@@ -658,8 +658,33 @@ let push ~root ~cwd app =
   let* () = if said = "started" then Ok () else unexpected said in
   Ok "A test copy of Qubix OS runs on the device, from ~/qubix-dev. ./qubix log shows its log, ./qubix screenshot takes a picture, ./qubix stop ends it, and the launcher from before comes back."
 
-(* Copies the package to the device and installs it there. apt skips a package whose version is
-   installed already, also when its content is new, unless it is told to reinstall. *)
+(* Installs the package file $1 on the device, in the way of run_apt in packaging/qubix-update: apt says what else it needs and installs that, and
+   dpkg unpacks exactly this file. From a repository apt would take another build with the same version and size in its place. The device may not
+   have qubix-update yet, or an older one, so this can't call it. *)
+let install_script =
+  {|set -u
+# ADB names a folder for temporary files that the device may not have.
+export TMPDIR=/tmp DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+# Without --reinstall apt has no plan for a version that is installed already.
+look_for_needed() {
+  plan=$(apt-get install -y --reinstall --allow-downgrades --no-remove --simulate "$1") || { echo "$plan"; return 100; }
+  needed=$(echo "$plan" | sed -n 's/^Inst \([^ ]*\) .*/\1/p' | grep -vx qubix-os || true)
+}
+install() {
+  look_for_needed "$1" || return
+  if [ -n "$needed" ]; then
+    apt-get install -y --mark-auto --no-remove $needed || return
+    look_for_needed "$1" || return
+    if [ -n "$needed" ]; then echo "These are still missing:" $needed; return 100; fi
+  fi
+  dpkg --force-confdef --force-confold --install "$1"
+}
+# This text comes over the standard input, so the programs get another one.
+install "$1" </dev/null 2>&1
+exit
+|}
+
+(* Copies the package to the device and installs it there, also over the same version. *)
 let install_package ~serial path =
   (* A folder of its own, so that two installations at once don't mix. apt reads the package as a user of its own. /var/tmp is on the
      card, and /tmp of the device is in its small memory. *)
@@ -667,10 +692,9 @@ let install_package ~serial path =
   let* _ = adb ~serial [ "shell"; "chmod"; "755"; folder ] in
   let there = folder ^ "/" ^ Filename.basename path in
   let sent = adb ~serial [ "push"; path; there ] in
-  (* ADB names a folder for temporary files that the device may not have. *)
   let installed =
     let* _ = sent in
-    adb ~serial [ "shell"; "TMPDIR=/tmp"; "DEBIAN_FRONTEND=noninteractive"; "apt-get"; "install"; "-y"; "--no-remove"; "--reinstall"; "--allow-downgrades"; there; "2>&1" ]
+    adb ~input:install_script ~serial [ "shell"; "sh"; "-s"; "--"; Filename.quote there ]
   in
   let _ = adb ~serial [ "shell"; "rm"; "-rf"; folder ] in
   let* said = installed in
