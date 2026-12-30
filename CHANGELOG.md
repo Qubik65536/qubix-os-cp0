@@ -2,6 +2,12 @@
 
 This page says what changed for people who use Qubix OS. The newest version is at the top.
 
+## 0.1.3
+
+This release is from Dec 30, 2026. If you have 0.1.2, `sudo qubix-update --install` installs it.
+
+- **Brickfall:** **F** is now the hard drop, as **Space** is, and no longer turns the piece. **K**, **L** and **W** still turn it.
+
 ## 0.1.2
 
 This release is from Dec 30, 2026. If you have 0.1.1, `sudo qubix-update --install` installs it.

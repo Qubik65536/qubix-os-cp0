@@ -14,7 +14,7 @@ This page says what to do about what you see. Messages are written as the screen
 | `There is no device on ADB.` | Set the side switch to **Slave**, use the right USB-C port and a data cable, and switch ADB on in the Settings of the device. `adb devices` must list it. |
 | `More than one device is on ADB` | Disconnect the others. |
 | `adb isn't on this computer's PATH` | Install ADB on the computer. |
-| `E: Unable to locate package` | `apt` needs a path to the file, such as `./qubix-os_0.1.2_arm64.deb`. |
+| `E: Unable to locate package` | `apt` needs a path to the file, such as `./qubix-os_0.1.3_arm64.deb`. |
 | There is no Qubix tile. | Restart the device, or type `qubix launcher open qubix` over SSH. |
 | The device starts with the stock launcher. | [Choose which one starts](1-install.md#choose-which-one-starts). |
 | `A test copy of Qubix OS runs, so the package stays` | Type `./qubix stop` on the computer that sent the test copy, or restart the device. Then [remove Qubix OS](1-install.md#remove) again. |

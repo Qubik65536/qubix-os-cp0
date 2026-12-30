@@ -8,8 +8,7 @@ A step is done when its tests pass, the documents match, and it was tried in the
 
 ## Now
 
-**We publish 0.1.2** (Dec 30, 2026). Its changes are built and tested on a computer: names of colours that say what you see, new rules for [Overclock](4-apps/23-games.md#overclock), a goal and a boost for [Apex](4-apps/23-games.md#apex), a guide with a first minute for each [arcade game](../1-using-qubix-os/6-apps/27-arcade-games.md),
-and repairs of [the package](3-system/20-launcher-and-package.md) and [the updates](3-system/21-updates-and-images.md). The [Changelog](../../CHANGELOG.md) has them all. The owner has said yes to the version tag.
+**We publish 0.1.3** (Dec 30, 2026). It is 0.1.2 with one change: in [Brickfall](4-apps/23-games.md#brickfall) F is the hard drop and no longer turns the piece. It is built and tested on a computer, and nobody has tried it on the device yet. The [Changelog](../../CHANGELOG.md) has the changes of both. The owner has said yes to the version tag.
 
 1. We follow the [Release Checklist](9-release-checklist.md), and update the device from the published repository.
 2. The owner tries the open steps of [updates and backups](6-hardware-tests.md#22-updates-and-backups), and plays the [arcade games](4-apps/23-games.md#the-arcade-games), above all Overclock.

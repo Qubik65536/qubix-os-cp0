@@ -84,7 +84,7 @@ These four apps are for programming languages. You write a program on the device
 It needs `yaegi`, a program that comes with the [releases](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) of Qubix OS. It isn't in the stock image or in `apt`. On the device, type this in [Terminal](21-terminal.md):
 
 ```sh
-curl -fLO https://github.com/Qubik65536/qubix-os-cp0/releases/download/v0.1.2/yaegi-linux-arm64.tar.gz &&
+curl -fLO https://github.com/Qubik65536/qubix-os-cp0/releases/download/v0.1.3/yaegi-linux-arm64.tar.gz &&
 tar -xzf yaegi-linux-arm64.tar.gz &&
 mkdir -p ~/.local/bin &&
 cp yaegi-linux-arm64/yaegi ~/.local/bin/

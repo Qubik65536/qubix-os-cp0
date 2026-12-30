@@ -43,9 +43,9 @@ Restart the device when it suits you. From then on you have the tools below.
 
 ```console
 $ qubix-update --check
-Installed  0.1.2
-Newest     0.1.2
-Rollback   0.1.1
+Installed  0.1.3
+Newest     0.1.3
+Rollback   0.1.2
 Qubix OS is up to date.
 ```
 
