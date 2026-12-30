@@ -1,5 +1,6 @@
 #!/bin/sh
-# Before removing: the stock launcher gets the screen and the next start back. While a test copy runs, nothing is removed.
+# Before removing: the stock launcher gets the screen and the next start back. While a test copy runs, nothing is removed. For whoever had
+# chosen Qubix OS for the next start, a note stays, and postinst makes that choice again if the package comes back.
 set -e
 # While a system in another folder is made or changed, the sessions here aren't those of that system.
 if [ -n "${DPKG_ROOT:-}" ]; then exit 0; fi
@@ -19,8 +20,14 @@ if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
   for folder in /run/user/*; do
     uid=${folder##*/}
     if [ "$uid" = '*' ] || [ "$uid" -lt 1000 ] || [ ! -S "$folder/bus" ]; then continue; fi
-    runuser -u "$(id -nu "$uid")" -- env HOME="$(getent passwd "$uid" | cut -d: -f6)" XDG_RUNTIME_DIR="$folder" \
-      /usr/bin/qubix launcher set stock >/dev/null || true
+    launcher() {
+      runuser -u "$(id -nu "$uid")" -- env HOME="$(getent passwd "$uid" | cut -d: -f6)" XDG_RUNTIME_DIR="$folder" /usr/bin/qubix launcher "$@"
+    }
+    # Purging deletes the note with its folder. One of an earlier removal doesn't count any more.
+    note="/var/cache/qubix-updates/launcher-$uid"
+    rm -f "$note" || true
+    case "$(launcher status 2>/dev/null)" in *"Next Boot  Qubix"*) { true >"$note"; } 2>/dev/null || true ;; esac
+    launcher set stock >/dev/null || true
   done
   # Nobody knows whether a test copy runs. A refusal would come again at every try, and dpkg has no way around it, so where pgrep can't be
   # repaired the package could never be removed. So the removal goes on. It stops no launcher, as none may start in its place now: two must

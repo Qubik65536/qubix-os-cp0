@@ -19,7 +19,15 @@ if [ "$1" != triggered ] && [ -z "$root" ]; then
     uid=${folder##*/}
     [ "$uid" != '*' ] && [ -S "$folder/bus" ] || continue
     runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user daemon-reload || true
+    # Removing the package made the stock launcher the default, and prerm noted who had chosen Qubix OS. Without the choice the next start
+    # makes no file qubix-launcher in $folder, and systemd skips qubix.service. That file itself says who has the screen now, so it isn't
+    # made here: nothing changes before the next start.
+    if [ -f "/var/cache/qubix-updates/launcher-$uid" ]; then
+      runuser -u "$(id -nu "$uid")" -- env HOME="$(getent passwd "$uid" | cut -d: -f6)" XDG_RUNTIME_DIR="$folder" /usr/bin/qubix launcher set qubix >/dev/null || true
+    fi
   done
+  # A note counts once. Later it could undo what somebody has chosen since.
+  rm -f /var/cache/qubix-updates/launcher-*
 fi
 
 # Wi-Fi and Bluetooth share one antenna. The settings that come with Wi-Fi's firmware let it send

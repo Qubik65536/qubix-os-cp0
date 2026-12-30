@@ -2372,7 +2372,7 @@ let service () =
 (* The scripts of the package ask the sessions of this system only when it is this system that changes. *)
 let maintainers () =
   if not Sys.win32 then
-    with_stand_ins "dpkg" [ ("runuser", {|echo "$*" >>"$FAKE/asked"; case "$*" in *" is-active "*) exit 1 ;; esac|}); ("id", "echo ada"); ("getent", "echo ada:x:1000:1000::/home/ada:/bin/sh"); ("pgrep", pgrep) ] (fun ~at ~put ~run ->
+    with_stand_ins "dpkg" [ ("runuser", {|echo "$*" >>"$FAKE/asked"; case "$*" in *" is-active "*) exit 1 ;; *" launcher status") echo "Running    Qubix"; echo "Next Boot  $(cat "$FAKE/next" 2>/dev/null)" ;; esac|}); ("id", "echo ada"); ("getent", "echo ada:x:1000:1000::/home/ada:/bin/sh"); ("pgrep", pgrep) ] (fun ~at ~put ~run ->
         let socket = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
         Files.make_folder (at [ "run"; "1000" ]);
         (* The whole path may be too long for a socket. *)
@@ -2403,6 +2403,22 @@ let maintainers () =
             check (name ^ " for another system") (asked (at [ "root" ]) script = (false, true)))
           [ ("prerm", "remove"); ("prerm", "deconfigure"); ("postrm", "remove"); ("postinst", "configure") ];
         check "an update stops nothing" (asked "" ("prerm", "upgrade") = (false, true));
+        (* Who had chosen Qubix OS gets it back at the next start when the package comes back, but only once, and nothing changes now. *)
+        let note = [ "updates"; "launcher-1000" ] and again = "launcher set qubix" in
+        let noted () = Sys.file_exists (at note) in
+        let requests root script = let said, status, requests, _ = runs root script in check (fst script ^ " says nothing") (said = "" && status = 0); requests in
+        put [ "next" ] "Qubix";
+        check "the stock launcher is the default" (Str_find.contains (requests "" ("prerm", "remove")) "launcher set stock" && noted ());
+        ignore (requests "" ("postrm", "remove"));
+        check "another system leaves the note" (requests (at [ "root" ]) ("postinst", "configure") = "" && noted ());
+        check "a new firmware too" (requests "" ("postinst", "triggered") = "" && noted ());
+        check "the choice is back" (Str_find.contains (requests "" ("postinst", "configure")) again && not (noted ()));
+        check "only once" (not (Str_find.contains (requests "" ("postinst", "configure")) again));
+        put [ "next" ] "Stock";
+        put note "";
+        ignore (requests "" ("prerm", "remove"));
+        check "an old note is gone" (not (noted ()));
+        check "the stock launcher stays" (not (Str_find.contains (requests "" ("postinst", "configure")) again));
         (* Typed in the Terminal of the installed Qubix OS. *)
         put [ "cgroup" ] "0::/user.slice/user-1000.slice/user@1000.service/app.slice/qubix.service\n";
         let said, status, requests, marked = runs "" ("prerm", "remove") in

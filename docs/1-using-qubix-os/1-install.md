@@ -133,7 +133,7 @@ the releases after 0.1.0, and says how to save your files and how to go back to 
    adb shell apt-get remove -y qubix-os             # or over USB
    ```
 
-   The stock launcher comes back at once, and starts with the device again.
+   The stock launcher comes back at once, and starts with the device again. If Qubix OS started with it before and you install it again, it does so again from the next restart on.
 2. Restart the device once, so that Wi-Fi uses its own settings again.
 
 **If it says that a test copy runs,** nothing is removed and nothing has changed. A [test copy](../2-making-apps/06-qubix-command.md#send-a-test-copy) is a second Qubix OS,
