@@ -12,20 +12,45 @@ use std::fmt::Write;
 use arcade::{Button, Choice, Game, Note, Pad, Picture, Repeat, Shell, Sound, Store, Wave, STEP_MS};
 use qubix::{Canvas, Hint, Rect, Theme};
 
-use rules::{Clock, Event, Rules};
+use rules::{reaped_points, Clock, Event, Rules};
 
 /// How long a message such as Cold Cache stays.
 const MESSAGE_MS: u32 = 1400;
+/// Room for the longest one, so that none needs new memory in a game.
+const LONGEST: usize = 32;
 /// A held key goes through the queue after a moment.
 const CHOOSE_WAIT: u32 = 260;
 const CHOOSE_EVERY: u32 = 110;
+
+/// Two notes that rise, higher by a factor.
+const fn done(higher: f32) -> [Note; 2] {
+    let (low, high) = (784.0 * higher, 1047.0 * higher);
+    [Note::new(Wave::Triangle, low, low, 45, 0.4), Note::new(Wave::Triangle, high, high, 80, 0.4)]
+}
 
 const DISPATCH: [Note; 1] = [Note::new(Wave::Triangle, 620.0, 820.0, 45, 0.35)];
 const COLD: [Note; 2] =
     [Note::new(Wave::Triangle, 520.0, 520.0, 45, 0.35), Note::new(Wave::Triangle, 390.0, 390.0, 70, 0.35)];
 const NOTHING: [Note; 1] = [Note::new(Wave::Square, 180.0, 180.0, 50, 0.12)];
-const DONE: [Note; 2] =
-    [Note::new(Wave::Triangle, 784.0, 784.0, 45, 0.4), Note::new(Wave::Triangle, 1047.0, 1047.0, 80, 0.4)];
+const HOT_CACHE: [Note; 2] =
+    [Note::new(Wave::Triangle, 659.0, 659.0, 35, 0.4), Note::new(Wave::Triangle, 988.0, 988.0, 60, 0.4)];
+/// It climbs a scale with the combo, so one hears what the next mistake would cost.
+const DONE: [[Note; 2]; 5] = [done(1.0), done(1.122), done(1.26), done(1.498), done(1.682)];
+const COMBO: [Note; 3] = [
+    Note::new(Wave::Triangle, 784.0, 784.0, 40, 0.45),
+    Note::new(Wave::Triangle, 988.0, 988.0, 40, 0.45),
+    Note::new(Wave::Triangle, 1175.0, 1175.0, 110, 0.45),
+];
+const CLEAN_BURST: [Note; 4] = [
+    Note::new(Wave::Triangle, 1047.0, 1047.0, 50, 0.5),
+    Note::new(Wave::Triangle, 1319.0, 1319.0, 50, 0.5),
+    Note::new(Wave::Triangle, 1568.0, 1568.0, 50, 0.5),
+    Note::new(Wave::Triangle, 2093.0, 2093.0, 160, 0.5),
+];
+const URGENT: [Note; 2] =
+    [Note::new(Wave::Square, 988.0, 988.0, 40, 0.16), Note::new(Wave::Square, 988.0, 988.0, 40, 0.16)];
+const HEAT_RISES: [Note; 2] =
+    [Note::new(Wave::Square, 587.0, 587.0, 60, 0.18), Note::new(Wave::Square, 698.0, 698.0, 90, 0.18)];
 const LOST: [Note; 2] =
     [Note::new(Wave::Square, 330.0, 330.0, 90, 0.25), Note::new(Wave::Square, 220.0, 220.0, 160, 0.25)];
 const REAP: [Note; 1] = [Note::new(Wave::Noise, 2400.0, 900.0, 70, 0.4)];
@@ -46,14 +71,20 @@ const OVER: [Note; 3] = [
 /// The waves to start at: the name, the wave, and where the best score stands.
 const STARTS: [(&str, u32, &str); 3] = [("Wave 1", 1, "best-1"), ("Wave 4", 4, "best-4"), ("Wave 8", 8, "best-8")];
 
-fn notes(event: Event) -> &'static [Note] {
+/// The sound of an event. `multiplier` is what a task is worth now.
+fn notes(event: Event, multiplier: u32) -> &'static [Note] {
     match event {
         Event::Dispatched => &DISPATCH,
         Event::Cold => &COLD,
-        Event::Nothing => &NOTHING,
-        Event::Done => &DONE,
+        Event::Hot => &HOT_CACHE,
+        Event::Nothing | Event::Blocked => &NOTHING,
+        Event::Done => &DONE[(multiplier as usize - 1).min(DONE.len() - 1)],
+        Event::Combo(_) => &COMBO,
+        Event::CleanBurst => &CLEAN_BURST,
+        Event::Urgent(..) => &URGENT,
+        Event::HeatRises => &HEAT_RISES,
         Event::Missed | Event::Starved | Event::Refused | Event::Hung => &LOST,
-        Event::Reaped => &REAP,
+        Event::Reaped(_) => &REAP,
         Event::Clock(_) | Event::Policy(_) => &CLOCK,
         Event::TooHot => &HOT,
         Event::Wave(_) => &WAVE,
@@ -73,6 +104,12 @@ impl Overclock {
     fn say(&mut self, event: Event) {
         let words = match event {
             Event::Cold => "Cold Cache",
+            Event::Hot => "L1 Cache Hit",
+            Event::Blocked => "It Hangs: Press Ent",
+            Event::CleanBurst => "Clean Burst: Cooler Now",
+            Event::HeatRises => "It Gets Hot",
+            Event::Combo(_) | Event::Urgent(..) => "",
+            Event::Reaped(zombies) if zombies > 1 => "",
             Event::Missed => "Deadline Missed",
             Event::Starved => "A Task Starved",
             Event::Refused => "No Free PID",
@@ -85,10 +122,19 @@ impl Overclock {
         self.message_ms = MESSAGE_MS;
         self.message.clear();
         self.message.push_str(words);
-        if let Event::Wave(wave) = event {
-            // Writing to a string never fails.
-            let _ = write!(self.message, "Load Wave {wave}");
-        }
+        // Writing to a string never fails.
+        let _ = match event {
+            Event::Combo(multiplier) => write!(self.message, "Combo x{multiplier}"),
+            Event::Urgent(class, pid) => write!(self.message, "Hurry: {} {pid}", class.name()),
+            Event::Reaped(zombies) if zombies > 1 => {
+                write!(self.message, "{zombies} Zombies: {} Points", reaped_points(zombies))
+            }
+            // Each of the first waves brings something new.
+            Event::Wave(2) => write!(self.message, "Load Wave 2: Zombies"),
+            Event::Wave(3) => write!(self.message, "Load Wave 3: Tasks May Hang"),
+            Event::Wave(wave) => write!(self.message, "Load Wave {wave}"),
+            _ => Ok(()),
+        };
     }
 
     fn obey(&mut self, button: Button) {
@@ -113,7 +159,7 @@ impl Game for Overclock {
     const TITLE: &'static str = "Overclock";
     const FILE: &'static str = "overclock.conf";
     const ABOUT: &'static str = "What Overclock keeps: the first wave, the sound and the best scores.";
-    const AIM: [&'static str; 2] = ["Give every task a core in time.", "The SLA must not fall to zero."];
+    const AIM: [&'static str; 2] = ["Give every task a core in time.", "The core named beside it is faster."];
     const CHOICES: usize = 1;
     const ENDS: &'static [&'static str] = &["The SLA is broken."];
 
@@ -123,14 +169,14 @@ impl Game for Overclock {
             start,
             rules: Rules::new(1, 1),
             choosing: Repeat::new(CHOOSE_WAIT, CHOOSE_EVERY),
-            message: String::with_capacity(24),
+            message: String::with_capacity(LONGEST),
             message_ms: 0,
         }
     }
 
     fn choice(&self, _row: usize) -> Choice {
         let about =
-            ["The tasks come slowly at first.", "More tasks, and some of them hang.", "A machine under heavy load."];
+            ["It begins calmly, without zombies.", "More tasks, and some of them hang.", "A machine under heavy load."];
         Choice { name: "Start", value: STARTS[self.start].0, about: about[self.start] }
     }
 
@@ -155,10 +201,10 @@ impl Game for Overclock {
     fn keys(&self) -> &'static [(&'static str, &'static str)] {
         &[
             ("F/X", "Choose a task. W and S too."),
-            ("Z/C", "Send it to core C0 or C1."),
+            ("Z/C", "Send it to C0 or C1."),
             ("Spc", "Fast clock. K: slow and cool."),
             ("L", "Change the order of the queue."),
-            ("Ent", "Reap a zombie or a hung task."),
+            ("Ent", "Reap zombies, or end a hung task."),
         ]
     }
 
@@ -179,7 +225,7 @@ impl Game for Overclock {
         }
         self.rules.step();
         while let Some(event) = self.rules.events.take_first() {
-            sound.play(notes(event));
+            sound.play(notes(event, self.rules.multiplier()));
             self.say(event);
         }
     }
@@ -235,6 +281,43 @@ mod tests {
             game.obey(button);
             assert!(game.rules.cores[core].task.is_some() && game.rules.cores[1 - core].task.is_none());
         }
+    }
+
+    #[test]
+    fn every_message_fits() {
+        let mut game = Overclock::load(&Store::at(None, ""));
+        let class = task::Class::Cpu;
+        for event in [
+            Event::Cold,
+            Event::Hot,
+            Event::Blocked,
+            Event::CleanBurst,
+            Event::HeatRises,
+            Event::Combo(5),
+            Event::Urgent(class, 999),
+            Event::Reaped(12),
+            Event::Wave(2),
+            Event::Wave(3),
+            Event::Wave(u32::MAX),
+            Event::Missed,
+            Event::TooHot,
+        ] {
+            game.say(event);
+            assert!(!game.message.is_empty() && game.message.len() <= LONGEST && game.message_ms > 0, "{event:?}");
+        }
+        assert_eq!(game.message.capacity(), LONGEST);
+        // These come all the time, or say all there is with their sound.
+        (game.message_ms, game.message) = (0, String::new());
+        for event in [Event::Done, Event::Dispatched, Event::Reaped(0), Event::Reaped(1)] {
+            game.say(event);
+        }
+        assert!(game.message_ms == 0 && game.message.is_empty());
+    }
+
+    #[test]
+    fn the_sound_of_a_task_that_is_done_climbs_with_the_combo() {
+        let pitch = |multiplier| notes(Event::Done, multiplier)[0].from;
+        assert!((1..5).all(|multiplier| pitch(multiplier + 1) > pitch(multiplier)));
     }
 
     #[test]

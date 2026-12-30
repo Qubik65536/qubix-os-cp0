@@ -11,16 +11,37 @@ pub const SLOTS: usize = 12;
 pub const SWITCH: f32 = 0.6;
 /// The extra work of a task whose data is in the cache of the other core.
 pub const COLD: f32 = 0.9;
+/// How much faster a task works on the core that still has its data.
+pub const HOT: f32 = 1.5;
+/// So many steps of the combo make the points worth one time more, up to MOST times.
+pub const COMBO: u32 = 6;
+const MOST: u32 = 5;
+/// The combo is full just before it would be worth yet another time, so that a complaint always costs something.
+pub const FULL_COMBO: u32 = COMBO * MOST - 1;
+/// So many deadlines met in a row are a clean burst. It cools the machine down and gives back a part of the SLA.
+pub const BURST: u32 = 3;
+const BURST_COOLS: f32 = 25.0;
+const BURST_GIVES: f32 = 6.0;
+const BURST_POINTS: u32 = 50;
+/// From here on the player is told about the heat.
+pub const WARM: f32 = 80.0;
+/// How long a core shows the points of a task that is done.
+pub const FLASH: f32 = 0.9;
 /// How long a task runs at once with time slices.
 const SLICE: f32 = 2.0;
 /// The first tasks come when the machine starts, and a wave takes so long.
 pub const WAVE: f32 = 30.0;
 pub const HOTTEST: f32 = 100.0;
+const COOLEST: f32 = 25.0;
 /// After it got too hot the machine is slow until it is this cool again.
 const COOL_AGAIN: f32 = 55.0;
 /// The timeline has a column for each part of a second.
 pub const COLUMN: f32 = 0.2;
 pub const COLUMNS: usize = 146;
+
+/// The seconds between two tasks, in the first wave and in one without an end.
+const SLOWEST: f32 = 2.6;
+const FASTEST: f32 = 0.6;
 
 const STARVED: f32 = 6.0;
 const MISSED: f32 = 8.0;
@@ -57,6 +78,8 @@ pub enum Mark {
     Idle,
     Switch,
     Work(Class),
+    /// Work with a warm cache.
+    Hot(Class),
     Hung,
 }
 
@@ -65,12 +88,24 @@ pub enum Event {
     #[default]
     Dispatched,
     Cold,
+    /// A task goes back to the core that has its data.
+    Hot,
     Nothing,
+    /// The core has a hung task, so it takes no other.
+    Blocked,
     Done,
+    /// The points are worth more from now on.
+    Combo(u32),
+    /// Several deadlines were met in a row.
+    CleanBurst,
+    /// A task in the queue needs a core now.
+    Urgent(Class, u32),
+    HeatRises,
     Missed,
     Starved,
     Refused,
-    Reaped,
+    /// So many zombies at once, and none for a hung task.
+    Reaped(u32),
     Hung,
     TooHot,
     Clock(Clock),
@@ -86,6 +121,9 @@ pub struct Core {
     pub switch: f32,
     /// How long the task has run, for time slices. It is time on the wall, whatever the clock of the cores does.
     ran: f32,
+    /// The points of the task that was done here last, and how long they still show.
+    pub paid: u32,
+    pub flash: f32,
 }
 
 /// A task that waits for a device, and for how long still.
@@ -93,6 +131,11 @@ pub struct Core {
 pub struct Waiting {
     pub task: Task,
     pub left: f32,
+}
+
+/// The points for so many zombies at once.
+pub fn reaped_points(zombies: u32) -> u32 {
+    5 * zombies * zombies
 }
 
 pub struct Rules {
@@ -112,8 +155,11 @@ pub struct Rules {
     pub sla: f32,
     pub score: u32,
     pub done: u32,
-    /// Tasks done in a row without a complaint.
-    pub streak: u32,
+    /// It grows with each task that is done, twice as fast with a warm cache, and a complaint halves it.
+    pub combo: u32,
+    /// The deadlines met since the last clean burst or the last one that was missed.
+    pub met: u32,
+    is_heat_told: bool,
     pub wave: u32,
     pub timeline: Ring<[Mark; CORES], COLUMNS>,
     pub is_over: bool,
@@ -134,14 +180,17 @@ impl Rules {
             waiting: Bounded::default(),
             zombies: Bounded::default(),
             chosen: None,
-            policy: Policy::default(),
+            // The deadlines come first, so that a new player can simply fill the cores.
+            policy: Policy::Edf,
             clock: Clock::default(),
             heat: 30.0,
             is_throttled: false,
             sla: 100.0,
             score: 0,
             done: 0,
-            streak: 0,
+            combo: 0,
+            met: 0,
+            is_heat_told: false,
             wave: first_wave,
             timeline: Ring::default(),
             is_over: false,
@@ -153,7 +202,7 @@ impl Rules {
             until_task: 2.5,
             until_column: COLUMN,
         };
-        (0..4).for_each(|_| rules.fork());
+        (0..if first_wave == 1 { 3 } else { 4 }).for_each(|_| rules.fork());
         rules
     }
 
@@ -168,19 +217,41 @@ impl Rules {
         self.queue.iter().position(|task| Some(task.pid) == self.chosen).unwrap_or(0)
     }
 
-    /// Points for a task are worth more after some without a complaint.
+    /// How much a task is worth.
     pub fn multiplier(&self) -> u32 {
-        1 + (self.streak / 6).min(4)
+        1 + self.combo.min(FULL_COMBO) / COMBO
+    }
+
+    /// Something that is there half of the time, for what the player has to see now.
+    pub fn is_blinking(&self) -> bool {
+        self.time % 0.5 < 0.25
+    }
+
+    /// Whether the task on a core misses its deadline unless the clock gets faster.
+    pub fn is_too_slow(&self, core: usize) -> bool {
+        let core = &self.cores[core];
+        core.task.is_some_and(|task| {
+            let speed = self.clock.speed() * if task.is_hot { HOT } else { 1.0 };
+            task.deadline.is_some_and(|deadline| core.switch + task.left / speed > deadline)
+        })
+    }
+
+    fn raise_combo(&mut self, by: u32) {
+        let before = self.multiplier();
+        self.combo = (self.combo + by).min(FULL_COMBO);
+        if self.multiplier() > before {
+            self.events.push(Event::Combo(self.multiplier()));
+        }
     }
 
     /// How hard the wave is, from 0 to nearly 1.
     fn pressure(&self) -> f32 {
-        1.0 - 0.87f32.powi(self.wave.saturating_sub(1).min(60) as i32)
+        1.0 - 0.8f32.powi(self.wave.saturating_sub(1).min(60) as i32)
     }
 
     fn lose(&mut self, amount: f32, event: Event) {
         self.sla = (self.sla - amount).max(0.0);
-        self.streak = 0;
+        self.combo /= 2;
         self.events.push(event);
         if self.sla <= 0.0 && !self.is_over {
             self.is_over = true;
@@ -197,6 +268,8 @@ impl Rules {
         self.turn += 1;
         task.turn = self.turn;
         task.age = 0.0;
+        // Whatever made it fast or urgent has ended.
+        (task.is_hot, task.is_warned) = (false, false);
         self.queue.push(task);
         self.sort();
     }
@@ -216,7 +289,8 @@ impl Rules {
             Class::Io => self.random.range(0.6, 1.2),
             Class::Cpu => self.random.range(2.4, 4.6),
         };
-        let spare = self.random.range(8.0, 12.0) - 3.5 * self.pressure();
+        // The first wave leaves time to find the keys.
+        let spare = self.random.range(8.0, 12.0) - 3.5 * self.pressure() + if self.wave == 1 { 3.0 } else { 0.0 };
         self.next_pid = if self.next_pid >= 999 { 100 } else { self.next_pid + 1 };
         let task = Task {
             pid: self.next_pid,
@@ -242,7 +316,7 @@ impl Rules {
         // A hung task gives its core back only to a reap.
         let is_hung = self.cores[core].task.is_some_and(|task| task.is_hung);
         if self.queue.is_empty() || self.is_over || is_hung {
-            self.events.push(Event::Nothing);
+            self.events.push(if is_hung { Event::Blocked } else { Event::Nothing });
             return;
         }
         let index = self.chosen();
@@ -250,27 +324,33 @@ impl Rules {
         // The next one in its place is chosen now, so that two keys fill both cores.
         self.chosen = None;
         let is_cold = task.warm.is_some_and(|warm| warm != core);
+        task.is_hot = task.warm == Some(core);
+        let is_hot = task.is_hot;
         task.age = 0.0;
         let before = self.cores[core].task.replace(task);
-        self.cores[core].ran = 0.0;
+        (self.cores[core].ran, self.cores[core].flash) = (0.0, 0.0);
         if let Some(before) = before {
             self.cores[core].switch = SWITCH;
             self.enqueue(before);
         }
-        self.events.push(if is_cold { Event::Cold } else { Event::Dispatched });
+        self.events.push(match (is_hot, is_cold) {
+            (true, _) => Event::Hot,
+            (_, true) => Event::Cold,
+            _ => Event::Dispatched,
+        });
     }
 
-    /// Clears one zombie out of the table, and a hung task first, as it also blocks a core.
+    /// Ends a hung task, as it blocks a core, or else clears all zombies out of the table. Many at once give many more points.
     pub fn reap(&mut self) {
         let hung = self.cores.iter_mut().find(|core| core.task.is_some_and(|task| task.is_hung));
-        let was_there = match hung {
-            Some(core) => core.task.take().is_some(),
-            None => self.zombies.take_first().is_some(),
-        };
-        if was_there {
-            self.score = self.score.saturating_add(5);
+        let is_hung = hung.is_some();
+        let zombies = if is_hung { 0 } else { self.zombies.len() as u32 };
+        match hung {
+            Some(core) => core.task = None,
+            None => self.zombies.clear(),
         }
-        self.events.push(if was_there { Event::Reaped } else { Event::Nothing });
+        self.score = self.score.saturating_add(reaped_points(zombies));
+        self.events.push(if is_hung || zombies > 0 { Event::Reaped(zombies) } else { Event::Nothing });
     }
 
     pub fn change_policy(&mut self) {
@@ -291,7 +371,12 @@ impl Rules {
     }
 
     fn warm_up(&mut self) {
-        self.heat = (self.heat + self.clock.heat() * STEP).clamp(25.0, HOTTEST);
+        self.heat = (self.heat + self.clock.heat() * STEP).clamp(COOLEST, HOTTEST);
+        if self.heat >= WARM && self.clock == Clock::Fast && !self.is_heat_told {
+            self.is_heat_told = true;
+            self.events.push(Event::HeatRises);
+        }
+        self.is_heat_told &= self.heat > WARM - 10.0;
         if self.heat >= HOTTEST && !self.is_throttled {
             (self.is_throttled, self.clock) = (true, Clock::Cool);
             self.events.push(Event::TooHot);
@@ -302,22 +387,37 @@ impl Rules {
         }
     }
 
-    fn finish(&mut self, task: Task) {
+    fn finish(&mut self, task: Task, core: usize) {
         if task.trips > 0 {
+            // It isn't done yet, but going back to its own core counts already.
+            self.raise_combo(task.is_hot as u32);
             let burst = self.random.range(0.6, 1.2);
             let back = Task { trips: task.trips - 1, left: burst, burst, ..task };
             // A task has a place in the table, and so there is one here.
             self.waiting.push(Waiting { task: back, left: self.random.range(1.8, 3.6) });
             return;
         }
-        let points = task.class.points() * self.multiplier() * (10 + self.wave.min(30)) / 10;
+        self.events.push(Event::Done);
+        self.raise_combo(1 + task.is_hot as u32);
+        let mut points = task.class.points() * self.multiplier() * (10 + self.wave.min(30)) / 10;
+        // The fast clock is a risk, so it pays.
+        if self.clock == Clock::Fast {
+            points = points * 3 / 2;
+        }
+        self.sla = (self.sla + 1.2).min(100.0);
+        self.met += task.deadline.is_some() as u32;
+        if self.met >= BURST {
+            self.met = 0;
+            points += BURST_POINTS * self.multiplier();
+            self.sla = (self.sla + BURST_GIVES).min(100.0);
+            self.heat = (self.heat - BURST_COOLS).max(COOLEST);
+            self.events.push(Event::CleanBurst);
+        }
         self.score = self.score.saturating_add(points);
         self.done += 1;
-        self.streak += 1;
-        self.sla = (self.sla + 1.2).min(100.0);
-        self.events.push(Event::Done);
-        // Its parent doesn't ask for it, so it keeps its place.
-        if self.random.chance(24 + (self.pressure() * 26.0) as u32) {
+        (self.cores[core].paid, self.cores[core].flash) = (points, FLASH);
+        // Its parent doesn't ask for it, so it keeps its place. The first wave has none, as there is enough to learn.
+        if self.wave >= 2 && self.random.chance(24 + (self.pressure() * 26.0) as u32) {
             self.zombies.push(task.pid);
         }
     }
@@ -325,6 +425,7 @@ impl Rules {
     fn run(&mut self, index: usize) {
         let speed = self.clock.speed();
         let core = &mut self.cores[index];
+        core.flash = (core.flash - STEP).max(0.0);
         if core.switch > 0.0 {
             core.switch = (core.switch - STEP).max(0.0);
             return;
@@ -336,16 +437,16 @@ impl Rules {
             task.burst = task.burst.max(task.left);
         }
         let was_early = task.left > task.burst * 0.4;
-        task.left -= STEP * speed;
+        task.left -= STEP * speed * if task.is_hot { HOT } else { 1.0 };
         core.ran += STEP;
         let (task, ran) = (*task, core.ran);
         if task.left <= 0.0 {
             core.task = None;
-            return self.finish(task);
+            return self.finish(task, index);
         }
         // Now and then a long one stops for good in the middle of its work.
         let reaches_middle = was_early && task.left <= task.burst * 0.4;
-        if task.class == Class::Cpu && self.wave >= 2 && reaches_middle && self.random.chance(9) {
+        if task.class == Class::Cpu && self.wave >= 3 && reaches_middle && self.random.chance(9) {
             if let Some(task) = &mut self.cores[index].task {
                 task.is_hung = true;
             }
@@ -353,7 +454,7 @@ impl Rules {
             return;
         }
         if self.policy == Policy::Rr && ran >= SLICE && !self.queue.is_empty() {
-            self.cores[index] = Core { task: None, switch: SWITCH, ran: 0.0 };
+            self.cores[index] = Core { switch: SWITCH, ..Core::default() };
             self.enqueue(task);
         }
     }
@@ -365,6 +466,7 @@ impl Rules {
                 *deadline -= STEP;
                 if *deadline <= 0.0 {
                     self.cores[index].task = None;
+                    self.met = 0;
                     self.lose(MISSED, Event::Missed);
                 }
             }
@@ -377,14 +479,19 @@ impl Rules {
                 *deadline -= STEP;
             }
             let (is_late, is_starved) = (task.deadline.is_some_and(|left| left <= 0.0), task.age >= PATIENCE);
+            if task.is_urgent() && !task.is_warned {
+                task.is_warned = true;
+                self.events.push(Event::Urgent(task.class, task.pid));
+            }
             if is_late {
                 self.queue.remove(index);
+                self.met = 0;
                 self.lose(MISSED, Event::Missed);
                 continue;
             }
             if is_starved {
                 // It complains, and then waits once more.
-                task.age = 0.0;
+                (task.age, task.is_warned) = (0.0, false);
                 self.lose(STARVED, Event::Starved);
             }
             index += 1;
@@ -412,7 +519,7 @@ impl Rules {
         }
         self.until_task -= STEP;
         if self.until_task <= 0.0 {
-            self.until_task = self.random.range(0.75, 1.25) * (2.3 - 1.65 * self.pressure());
+            self.until_task = self.random.range(0.75, 1.25) * (SLOWEST - (SLOWEST - FASTEST) * self.pressure());
             self.fork();
         }
     }
@@ -422,6 +529,7 @@ impl Rules {
             _ if core.switch > 0.0 => Mark::Switch,
             None => Mark::Idle,
             Some(task) if task.is_hung => Mark::Hung,
+            Some(task) if task.is_hot => Mark::Hot(task.class),
             Some(task) => Mark::Work(task.class),
         }
     }
@@ -450,6 +558,7 @@ pub mod tests {
     fn empty() -> Rules {
         let mut rules = Rules::new(1, 1);
         rules.queue.clear();
+        rules.policy = Policy::Fifo;
         rules.until_task = 1e9;
         rules
     }
@@ -482,16 +591,30 @@ pub mod tests {
         }
     }
 
+    /// Does the same with an eye on the cache: a task that isn't urgent goes to the core that has its data.
+    pub fn operate_warmly(rules: &mut Rules) {
+        for core in 0..CORES {
+            if rules.cores[core].task.is_none() && !rules.queue.iter().any(|task| task.is_urgent()) {
+                if let Some(task) = rules.queue.iter().find(|task| task.warm == Some(core)) {
+                    rules.chosen = Some(task.pid);
+                    rules.dispatch(core);
+                }
+            }
+        }
+        operate(rules);
+    }
+
     #[test]
     fn a_task_on_the_other_core_starts_with_a_cold_cache() {
-        for (core, extra, event) in [(0, 0.0, Event::Dispatched), (1, COLD, Event::Cold)] {
+        for (core, extra, event, speed) in [(0, 0.0, Event::Hot, HOT), (1, COLD, Event::Cold, 1.0)] {
             let mut rules = empty();
             rules.enqueue(Task { warm: Some(0), ..task(1, 2.0) });
             rules.dispatch(core);
             assert_eq!((rules.cores[core].task.unwrap().left, rules.events[0]), (2.0, event));
             rules.step();
             let running = rules.cores[core].task.unwrap();
-            assert_eq!((running.left, running.warm), (2.0 + extra - STEP, Some(core)));
+            assert!((running.left - (2.0 + extra - STEP * speed)).abs() < 1e-5);
+            assert_eq!((running.warm, running.is_hot), (Some(core), core == 0));
             assert!(running.left <= running.burst);
         }
         // One that never ran has nothing in any cache.
@@ -500,6 +623,141 @@ pub mod tests {
         rules.dispatch(1);
         rules.step();
         assert_eq!(rules.cores[1].task.unwrap().left, 2.0 - STEP);
+        assert_eq!(rules.events[0], Event::Dispatched);
+    }
+
+    #[test]
+    fn a_warm_cache_lasts_until_the_task_leaves_its_core() {
+        let mut rules = empty();
+        rules.enqueue(Task { warm: Some(0), ..task(1, 6.0) });
+        rules.dispatch(0);
+        run(&mut rules, 2.0);
+        assert!((rules.cores[0].task.unwrap().left - (6.0 - 2.0 * HOT)).abs() < 0.05);
+        assert_eq!(rules.timeline.back(0).unwrap()[0], Mark::Hot(Class::Cpu));
+        rules.enqueue(task(2, 1.0));
+        rules.dispatch(0);
+        assert_eq!((rules.queue[0].pid, rules.queue[0].is_hot, rules.queue[0].warm), (1, false, Some(0)));
+    }
+
+    #[test]
+    fn the_combo_grows_twice_as_fast_with_a_warm_cache_and_a_complaint_halves_it() {
+        let mut rules = empty();
+        rules.finish(task(1, 0.0), 0);
+        rules.finish(Task { is_hot: true, ..task(2, 0.0) }, 1);
+        assert_eq!((rules.combo, rules.multiplier()), (3, 1));
+        // An IO task that isn't done yet counts only when it went back to its own core.
+        for (is_hot, combo) in [(false, 3), (true, 4)] {
+            rules.finish(Task { class: Class::Io, trips: 1, is_hot, ..task(3, 0.0) }, 0);
+            assert_eq!((rules.combo, rules.done), (combo, 2));
+        }
+        rules.events.clear();
+        rules.finish(task(4, 0.0), 0);
+        assert_eq!((rules.combo, rules.multiplier()), (5, 1));
+        rules.finish(task(5, 0.0), 0);
+        assert_eq!((rules.multiplier(), rules.events.contains(&Event::Combo(2))), (2, true));
+        (0..40).for_each(|pid| rules.finish(task(pid, 0.0), 0));
+        assert_eq!((rules.combo, rules.multiplier()), (FULL_COMBO, MOST));
+        rules.lose(1.0, Event::Missed);
+        assert_eq!((rules.combo, rules.multiplier()), (14, 3), "also a full one costs something");
+    }
+
+    #[test]
+    fn a_task_that_is_done_shows_its_points_and_the_fast_clock_pays_more() {
+        let paid = |clock| {
+            let mut rules = empty();
+            rules.clock = clock;
+            rules.finish(task(1, 0.0), 1);
+            assert_eq!((rules.cores[1].paid, rules.cores[1].flash), (rules.score, FLASH));
+            run(&mut rules, FLASH + 0.1);
+            assert_eq!(rules.cores[1].flash, 0.0);
+            rules.score
+        };
+        assert_eq!([Clock::Cool, Clock::Normal, Clock::Fast].map(paid), [33, 33, 49]);
+    }
+
+    #[test]
+    fn three_deadlines_in_a_row_are_a_clean_burst() {
+        let real_time = |pid| Task { class: Class::Rt, deadline: Some(1.0), ..task(pid, 0.0) };
+        let mut rules = empty();
+        (rules.sla, rules.heat) = (50.0, 90.0);
+        (0..BURST - 1).for_each(|pid| rules.finish(real_time(pid), 0));
+        // Other tasks neither count nor disturb.
+        rules.finish(task(9, 0.0), 0);
+        assert_eq!((rules.met, rules.heat, rules.events.contains(&Event::CleanBurst)), (BURST - 1, 90.0, false));
+        let sla = rules.sla;
+        rules.finish(real_time(10), 0);
+        assert!((rules.sla - sla - BURST_GIVES - 1.2).abs() < 0.01);
+        assert_eq!((rules.met, rules.heat, rules.events.contains(&Event::CleanBurst)), (0, 90.0 - BURST_COOLS, true));
+        // One that is missed breaks the row, on a core and in the queue.
+        for is_running in [true, false] {
+            let mut rules = empty();
+            rules.met = BURST - 1;
+            rules.enqueue(Task { deadline: Some(0.1), ..task(1, 5.0) });
+            if is_running {
+                rules.dispatch(0);
+            }
+            run(&mut rules, 0.2);
+            assert_eq!((rules.met, rules.sla), (0, 100.0 - MISSED));
+        }
+    }
+
+    #[test]
+    fn the_player_is_told_once_before_something_goes_wrong() {
+        let told = |rules: &Rules, event| rules.events.iter().filter(|other| **other == event).count();
+        let mut rules = empty();
+        rules.enqueue(Task { class: Class::Rt, deadline: Some(6.0), ..task(1, 2.0) });
+        run(&mut rules, 1.0);
+        assert_eq!(told(&rules, Event::Urgent(Class::Rt, 1)), 0);
+        run(&mut rules, 2.0);
+        assert_eq!((told(&rules, Event::Urgent(Class::Rt, 1)), rules.sla), (1, 100.0));
+        let mut rules = empty();
+        rules.enqueue(task(2, 2.0));
+        run(&mut rules, PATIENCE - 1.0);
+        assert_eq!((told(&rules, Event::Urgent(Class::Cpu, 2)), rules.sla), (1, 100.0));
+        rules.events.clear();
+        run(&mut rules, PATIENCE);
+        assert_eq!(told(&rules, Event::Urgent(Class::Cpu, 2)), 1, "it waits once more, so it is told once more");
+
+        let mut rules = empty();
+        rules.heat = WARM - 1.0;
+        rules.change_clock(Clock::Fast);
+        run(&mut rules, 1.0);
+        assert_eq!((told(&rules, Event::HeatRises), rules.is_throttled), (1, false));
+        // A little cooler and hot again is nothing new.
+        rules.change_clock(Clock::Fast);
+        run(&mut rules, 2.0);
+        rules.change_clock(Clock::Fast);
+        run(&mut rules, 0.5);
+        assert_eq!(told(&rules, Event::HeatRises), 1);
+    }
+
+    #[test]
+    fn a_deadline_that_only_a_faster_clock_can_meet_is_known() {
+        let mut rules = empty();
+        rules.enqueue(Task { deadline: Some(3.0), ..task(1, 4.0) });
+        assert!(!rules.is_too_slow(0), "nothing runs there");
+        rules.dispatch(0);
+        assert!(rules.is_too_slow(0));
+        rules.change_clock(Clock::Fast);
+        assert!(!rules.is_too_slow(0));
+    }
+
+    #[test]
+    fn the_first_waves_bring_one_new_thing_each() {
+        for (wave, zombies, hangs) in [(1, false, false), (2, true, false), (3, true, true)] {
+            let mut rules = empty();
+            rules.wave = wave;
+            let mut hung = 0;
+            for pid in 0..60 {
+                rules.time = 0.0;
+                rules.enqueue(task(pid, 1.0));
+                rules.dispatch(0);
+                run(&mut rules, 1.1);
+                hung += rules.cores[0].task.take().is_some() as u32;
+            }
+            assert_eq!((!rules.zombies.is_empty(), hung > 0), (zombies, hangs), "wave {wave}");
+        }
+        assert_eq!((Rules::new(1, 1).queue.len(), Rules::new(1, 1).policy), (3, Policy::Edf));
     }
 
     #[test]
@@ -601,11 +859,11 @@ pub mod tests {
     fn a_task_that_waits_too_long_costs_a_part_of_the_sla() {
         let mut rules = empty();
         rules.enqueue(task(1, 5.0));
-        rules.streak = 9;
+        rules.combo = 9;
         run(&mut rules, PATIENCE - 0.1);
         assert_eq!((rules.sla, rules.queue[0].age > PATIENCE * 0.9), (100.0, true));
         run(&mut rules, 0.2);
-        assert_eq!((rules.sla, rules.streak, rules.queue.len()), (100.0 - STARVED, 0, 1));
+        assert_eq!((rules.sla, rules.combo, rules.queue.len()), (100.0 - STARVED, 4, 1));
         assert!(rules.queue[0].age < 1.0 && rules.events.contains(&Event::Starved));
         // On a core it doesn't age.
         rules.dispatch(0);
@@ -647,14 +905,17 @@ pub mod tests {
         assert_eq!(rules.used(), SLOTS);
         rules.fork();
         assert!(rules.queue.is_empty() && rules.sla == 100.0 - REFUSED && rules.events.contains(&Event::Refused));
+        rules.events.clear();
         rules.reap();
-        assert_eq!((rules.used(), rules.zombies[0]), (SLOTS - 1, 1), "the oldest one goes first");
+        assert_eq!((rules.used(), rules.score, rules.events[0]), (0, 5 * 144, Event::Reaped(12)), "one key takes all");
+        assert!(reaped_points(6) > 2 * reaped_points(3), "it pays to wait for more");
         rules.fork();
         assert_eq!((rules.queue.len(), rules.sla), (1, 100.0 - REFUSED));
         // Tasks that end leave some behind.
         let mut rules = empty();
         for pid in 0..40 {
-            rules.finish(task(pid, 0.0));
+            rules.wave = 2;
+            rules.finish(task(pid, 0.0), 0);
             rules.events.clear();
         }
         assert!((3..=SLOTS).contains(&rules.zombies.len()));
@@ -675,7 +936,7 @@ pub mod tests {
         rules.dispatch(0);
         assert_eq!(
             (rules.cores[0].task.unwrap().pid, rules.cores[0].switch, rules.events[0]),
-            (1, 0.0, Event::Nothing)
+            (1, 0.0, Event::Blocked)
         );
         assert_eq!((rules.queue.len(), rules.queue[0].pid), (1, 2));
         rules.reap();
@@ -733,30 +994,54 @@ pub mod tests {
 
     #[test]
     fn a_machine_that_nobody_runs_ends_and_one_that_is_run_well_goes_on_longer() {
-        let time = |operate: fn(&mut Rules)| {
-            (0..10)
-                .map(|seed| {
-                    let mut rules = Rules::new(seed, 1);
-                    let mut steps = 0;
-                    while !rules.is_over && steps < 60 * 1800 {
-                        // A hand is not faster than this.
-                        if steps % 25 == 0 {
-                            operate(&mut rules);
-                        }
-                        rules.step();
-                        rules.events.clear();
-                        assert!(rules.used() <= SLOTS && (0.0..=100.0).contains(&rules.sla));
-                        steps += 1;
+        let play = |operate: fn(&mut Rules)| {
+            let games = (0..10).map(|seed| {
+                let mut rules = Rules::new(seed, 1);
+                let mut steps = 0;
+                while !rules.is_over && steps < 60 * 1800 {
+                    // A hand is not faster than this.
+                    if steps % 25 == 0 {
+                        operate(&mut rules);
                     }
-                    assert!(rules.is_over, "it goes on forever");
-                    steps as f32 * STEP
-                })
-                .sum::<f32>()
-                / 10.0
+                    rules.step();
+                    rules.events.clear();
+                    assert!(rules.used() <= SLOTS && (0.0..=100.0).contains(&rules.sla));
+                    steps += 1;
+                }
+                assert!(rules.is_over, "it goes on forever");
+                (steps as f32 * STEP / 10.0, rules.score / 10)
+            });
+            games.fold((0.0, 0), |all, game| (all.0 + game.0, all.1 + game.1))
         };
-        let (alone, run) = (time(|_| ()), time(operate));
+        let ((alone, _), (run, score), (warmly, more)) = (play(|_| ()), play(operate), play(operate_warmly));
         assert!((30.0..90.0).contains(&alone), "{alone}");
-        assert!((180.0..1200.0).contains(&run), "{run}");
+        assert!((240.0..600.0).contains(&run), "{run}");
+        assert!(warmly > run && more > score * 5 / 4, "the cache is worth it: {warmly} s, {more} points and {score}");
+    }
+
+    #[test]
+    fn a_new_player_has_a_calm_first_minute_and_a_hard_time_later() {
+        for seed in 0..20 {
+            let mut rules = Rules::new(seed, 1);
+            let mut steps = 0u32;
+            while !rules.is_over {
+                // One key every 1.2 seconds, and never the clock, the queue or the cache.
+                if steps.is_multiple_of(72) {
+                    let is_hung = rules.cores.iter().any(|core| core.task.is_some_and(|task| task.is_hung));
+                    match (0..CORES).find(|core| rules.cores[*core].task.is_none()) {
+                        _ if is_hung || rules.zombies.len() > 5 => rules.reap(),
+                        Some(core) => rules.dispatch(core),
+                        None => {}
+                    }
+                }
+                rules.step();
+                rules.events.clear();
+                steps += 1;
+                assert!(steps as f32 * STEP > 60.0 || rules.sla == 100.0, "{seed}: {} after {steps} steps", rules.sla);
+            }
+            let time = steps as f32 * STEP;
+            assert!((130.0..300.0).contains(&time), "{seed}: {time} s");
+        }
     }
 
     #[test]
@@ -768,7 +1053,7 @@ pub mod tests {
         }
         assert!(rules.score > 0);
         rules = Rules::new(4, 3);
-        assert_eq!((rules.score, rules.done, rules.wave, rules.sla, rules.streak), (0, 0, 3, 100.0, 0));
+        assert_eq!((rules.score, rules.done, rules.wave, rules.sla, rules.combo), (0, 0, 3, 100.0, 0));
         assert_eq!((rules.queue.len(), rules.used(), rules.timeline.len(), rules.heat), (4, 4, 0, 30.0));
         assert!(!rules.is_over && !rules.is_throttled && rules.clock == Clock::Normal);
     }

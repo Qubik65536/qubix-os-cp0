@@ -5,7 +5,7 @@ use arcade::ui::{badge, badge_width, frame, gauge, hatch, text_in_middle, text_o
 use arcade::{mix, put, Picture};
 use qubix::{Canvas, Color, Rect, Theme};
 
-use crate::rules::{Clock, Core, Mark, Rules, COLUMNS, CORES, HOTTEST, SLOTS};
+use crate::rules::{Clock, Core, Mark, Rules, BURST, COLUMNS, COMBO, CORES, FULL_COMBO, HOTTEST, SLOTS, WARM};
 use crate::task::{Class, Task, PATIENCE};
 
 /// The cores stand where their keys lie: C0 on the left, and C1 on the right.
@@ -51,13 +51,15 @@ fn draw_burst(picture: &mut Picture, task: &Task, area: Rect, theme: &Theme) {
     fill_as(picture, task.class, Rect::new(area.x, area.y, width, area.h), theme);
 }
 
+/// A task with a warm cache has a second line around it, and a core that has just finished one lights up.
 fn draw_core(picture: &mut Picture, core: &Core, area: Rect, theme: &Theme) {
-    picture.fill(area.x, area.y, area.w, area.h, theme.tile);
+    let is_paid = core.task.is_none() && core.flash > 0.0;
+    picture.fill(area.x, area.y, area.w, area.h, if is_paid { theme.wallpaper } else { theme.tile });
     let is_hung = core.task.is_some_and(|task| task.is_hung);
     if core.switch > 0.0 || is_hung {
         hatch(picture, Rect::new(area.x + 1, area.y + 16, area.w - 2, area.h - 17), 5, theme.wallpaper);
     }
-    let edge = if is_hung {
+    let edge = if is_hung || is_paid {
         theme.highlight
     } else if core.task.is_some() {
         theme.icon
@@ -65,6 +67,9 @@ fn draw_core(picture: &mut Picture, core: &Core, area: Rect, theme: &Theme) {
         theme.main
     };
     frame(picture, area, edge);
+    if core.task.is_some_and(|task| task.is_hot && !task.is_hung) {
+        frame(picture, Rect::new(area.x + 1, area.y + 1, area.w - 2, area.h - 2), theme.highlight);
+    }
     if let Some(task) = core.task.filter(|_| core.switch <= 0.0) {
         draw_burst(picture, &task, Rect::new(area.x + 5, area.y + 35, area.w - 10, 7), theme);
     }
@@ -82,7 +87,10 @@ fn draw_chosen(picture: &mut Picture, area: Rect, theme: &Theme) {
 }
 
 fn draw_queue(picture: &mut Picture, rules: &Rules, theme: &Theme) {
+    // The line under the policy fills up until the next step of the combo.
+    let steps = if rules.combo >= FULL_COMBO { COMBO } else { rules.combo % COMBO };
     picture.fill(QUEUE.x, ROWS_Y - 2, QUEUE.w, 1, theme.main);
+    picture.fill(QUEUE.x, ROWS_Y - 3, QUEUE.w * steps as i32 / COMBO as i32, 2, theme.highlight);
     let first = first_row(rules);
     for (index, task) in rules.queue.iter().enumerate().skip(first).take(ROWS) {
         let y = ROWS_Y + (index - first) as i32 * ROW;
@@ -93,6 +101,9 @@ fn draw_queue(picture: &mut Picture, rules: &Rules, theme: &Theme) {
             picture.fill(QUEUE.x + 59, y + 1, 46, 7, theme.background);
         }
         draw_burst(picture, task, Rect::new(QUEUE.x + 60, y + 2, 44, 5), theme);
+        if task.is_urgent() && rules.is_blinking() {
+            picture.fill(QUEUE.x - 3, y, 3, ROW - 1, theme.highlight);
+        }
         // How long it waits already. The line is full when it starves.
         let width = (44.0 * (task.age / PATIENCE).min(1.0)) as i32;
         let is_old = task.age > PATIENCE * 0.65;
@@ -158,6 +169,11 @@ fn draw_timeline(picture: &mut Picture, rules: &Rules, theme: &Theme) {
             match marks[core] {
                 Mark::Idle => {}
                 Mark::Work(class) => fill_as(picture, class, Rect::new(x, y + 1, 2, h - 1), theme),
+                Mark::Hot(class) => {
+                    // A light line runs above the work with a warm cache.
+                    picture.fill(x, y, 2, 2, theme.name);
+                    fill_as(picture, class, Rect::new(x, y + 4, 2, h - 4), theme);
+                }
                 Mark::Switch => {
                     // Hatching that moves along with its column.
                     for (across, down) in (0..2).flat_map(|across| (0..h).map(move |down| (across, down))) {
@@ -180,7 +196,15 @@ pub fn draw(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     let sla = Rect::new(PANELS[0].x, GAUGES_Y + 14, 74, 9);
     gauge(picture, sla, rules.sla / 100.0, if is_low { theme.highlight } else { theme.icon }, theme);
     let heat = Rect::new(PANELS[1].x + 36, GAUGES_Y + 14, 38, 9);
-    let is_hot = rules.is_throttled || rules.heat > 78.0;
+    // The deadlines on the way to a clean burst.
+    for met in 0..BURST {
+        let square = Rect::new(PANELS[0].x + 25 + met as i32 * 5, GAUGES_Y + 3, 4, 4);
+        frame(picture, square, theme.icon);
+        if met < rules.met {
+            picture.fill(square.x, square.y, square.w, square.h, theme.highlight);
+        }
+    }
+    let is_hot = rules.is_throttled || (rules.heat > WARM && rules.is_blinking());
     gauge(picture, heat, rules.heat / HOTTEST, if is_hot { theme.highlight } else { theme.icon }, theme);
     if rules.is_throttled {
         hatch(picture, Rect::new(heat.x + 1, heat.y + 1, heat.w - 2, heat.h - 2), 4, theme.background);
@@ -189,7 +213,8 @@ pub fn draw(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     draw_timeline(picture, rules, theme);
 }
 
-fn write_core(canvas: &mut Canvas, core: &Core, index: usize, theme: &Theme, text: &mut String) {
+fn write_core(canvas: &mut Canvas, rules: &Rules, index: usize, theme: &Theme, text: &mut String) {
+    let core = &rules.cores[index];
     let area = PANELS[index];
     let (name, key) = [("C0", "Z"), ("C1", "C")][index];
     // The key stands on the outer side, as on the keyboard.
@@ -199,11 +224,16 @@ fn write_core(canvas: &mut Canvas, core: &Core, index: usize, theme: &Theme, tex
     badge(canvas, key_x, area.y + 3, key, theme);
     let middle = area.x + area.w / 2;
     let Some(task) = core.task else {
+        if core.flash > 0.0 {
+            text_in_middle(canvas, middle, area.y + 25, put(text, format_args!("+{}", core.paid)), theme.highlight);
+            return;
+        }
         let word = if core.switch > 0.0 { "CTX" } else { "Idle" };
         text_in_middle(canvas, middle, area.y + 25, word, theme.text);
         return;
     };
-    if let Some(deadline) = task.deadline {
+    // It blinks when only a faster clock can still meet it.
+    if let Some(deadline) = task.deadline.filter(|_| !rules.is_too_slow(index) || rules.is_blinking()) {
         let x = [area.x + area.w - 28, area.x + 4][index];
         canvas.text(x, area.y + 5, put(text, format_args!("{:.0}s", deadline.ceil())), theme.highlight);
     }
@@ -219,10 +249,8 @@ fn write_core(canvas: &mut Canvas, core: &Core, index: usize, theme: &Theme, tex
 fn write_queue(canvas: &mut Canvas, rules: &Rules, theme: &Theme, text: &mut String) {
     let after = badge(canvas, QUEUE.x, QUEUE.y, "L", theme);
     canvas.text(after, QUEUE.y + 2, rules.policy.name(), theme.name);
-    if rules.multiplier() > 1 {
-        let words = put(text, format_args!("x{}", rules.multiplier()));
-        canvas.text(QUEUE.x + 72, QUEUE.y + 2, words, theme.highlight);
-    }
+    let color = if rules.multiplier() > 1 { theme.highlight } else { theme.text };
+    canvas.text(QUEUE.x + 72, QUEUE.y + 2, put(text, format_args!("x{}", rules.multiplier())), color);
     let right = QUEUE.x + QUEUE.w;
     canvas.text_right(right, QUEUE.y + 2, put(text, format_args!("Wave {}", rules.wave.min(99))), theme.text);
     if rules.queue.is_empty() {
@@ -239,8 +267,8 @@ fn write_queue(canvas: &mut Canvas, rules: &Rules, theme: &Theme, text: &mut Str
         };
         canvas.text(QUEUE.x + 2, y, task.class.name(), color);
         canvas.text(QUEUE.x + 30, y, put(text, format_args!("{}", task.pid)), color);
-        if let Some(deadline) = task.deadline {
-            let words = put(text, format_args!("{:.0}s", deadline.ceil()));
+        if let Some(left) = task.countdown() {
+            let words = put(text, format_args!("{:.0}s", left.ceil()));
             canvas.text_right(QUEUE.x + 132, y, words, if is_chosen { color } else { theme.highlight });
         }
         if let Some(core) = task.warm {
@@ -250,8 +278,8 @@ fn write_queue(canvas: &mut Canvas, rules: &Rules, theme: &Theme, text: &mut Str
 }
 
 pub fn write(canvas: &mut Canvas, rules: &Rules, message: Option<&str>, theme: &Theme, text: &mut String) {
-    for (index, core) in rules.cores.iter().enumerate() {
-        write_core(canvas, core, index, theme, text);
+    for index in 0..CORES {
+        write_core(canvas, rules, index, theme, text);
     }
     write_queue(canvas, rules, theme, text);
     let [left, right] = [PANELS[0].x, PANELS[1].x];
@@ -273,8 +301,12 @@ pub fn write(canvas: &mut Canvas, rules: &Rules, message: Option<&str>, theme: &
         canvas.text(3, TIMELINE.y + 2 + index as i32 * TIMELINE_APART, name, theme.text);
     }
     if let Some(message) = message {
-        let x = BODY.x + (BODY.w - qubix::text_width(message)) / 2;
-        text_over(canvas, x, TIMELINE.y + 10, message, theme.name, theme.background);
+        // On a plate of its own, as nobody could read it over a busy timeline.
+        let (width, y) = (qubix::text_width(message), TIMELINE.y + 10);
+        let x = BODY.x + (BODY.w - width) / 2;
+        canvas.fill(Rect::new(x - 7, y - 4, width + 14, 17), theme.main);
+        canvas.fill(Rect::new(x - 6, y - 3, width + 12, 15), theme.background);
+        canvas.text(x, y, message, theme.name);
     }
 }
 

@@ -2,6 +2,10 @@
 
 /// How long a task may wait before it starves, in seconds.
 pub const PATIENCE: f32 = 16.0;
+/// A task is urgent when it has to begin within so many seconds to be done in time.
+const LAST_CALL: f32 = 2.5;
+/// And so is one that starves within so many.
+const HUNGRY: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Class {
@@ -46,12 +50,28 @@ pub struct Task {
     pub deadline: Option<f32>,
     /// The core whose cache still has its data.
     pub warm: Option<usize>,
+    /// It runs on the core that still has its data, and so it is faster.
+    pub is_hot: bool,
+    /// The player has been told that it is urgent.
+    pub is_warned: bool,
     /// How often an IO task still goes away and comes back.
     pub trips: u32,
     /// It does no more work, and only a reap ends it.
     pub is_hung: bool,
     /// When it came into the queue, as a number that only grows.
     pub turn: u32,
+}
+
+impl Task {
+    /// The seconds until a task in the queue costs a part of the SLA, whole ones, when that is worth a number.
+    pub fn countdown(&self) -> Option<f32> {
+        self.deadline.or_else(|| Some(PATIENCE - self.age).filter(|left| *left <= HUNGRY))
+    }
+
+    /// Whether a task in the queue needs a core now.
+    pub fn is_urgent(&self) -> bool {
+        self.deadline.is_some_and(|deadline| deadline - self.left <= LAST_CALL) || PATIENCE - self.age <= HUNGRY
+    }
 }
 
 /// Which task stands first in the queue.
@@ -100,7 +120,17 @@ impl Policy {
 
 #[cfg(test)]
 mod tests {
-    use super::{Policy, Task};
+    use super::{Policy, Task, PATIENCE};
+
+    #[test]
+    fn a_task_is_urgent_before_it_costs_anything() {
+        let real_time = |deadline| Task { left: 2.0, deadline: Some(deadline), ..Task::default() };
+        assert!(!real_time(5.0).is_urgent() && real_time(4.4).is_urgent());
+        assert_eq!(real_time(5.0).countdown(), Some(5.0));
+        let waits = |age| Task { left: 2.0, age, ..Task::default() };
+        assert!(!waits(PATIENCE - 5.0).is_urgent() && waits(PATIENCE - 3.0).is_urgent());
+        assert_eq!((waits(PATIENCE - 5.0).countdown(), waits(PATIENCE - 3.0).countdown()), (None, Some(3.0)));
+    }
 
     #[test]
     fn each_policy_has_its_own_order_and_equal_tasks_keep_theirs() {
