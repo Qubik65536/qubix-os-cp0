@@ -36,7 +36,9 @@ The work comes in three waves:
 | The whole update runs in a service of its own, and its result stays in a file. | Typed in Qubix's own Terminal, it would end with Terminal, halfway through a download or before it has tidied up. |
 | Only a version that dpkg has configured, and whose files are right, becomes the one to go back to. | A second try with a broken version would otherwise replace the package that works. |
 | Our key signs the manifest too. | A mirror hands out both the checksum and the package, so its word alone proves nothing. |
-| `--install` never installs an older version. | An old manifest of ours is signed too. Going back needs `--rollback` or `--file`, and only for these `apt` gets `--allow-downgrades`. |
+| `--install` never installs an older version. | An old manifest of ours is signed too. Going back needs `--rollback` or `--file`. Only for these `apt` gets `--allow-downgrades`, and for all others `dpkg` gets `--refuse-downgrade`. |
+| `apt` installs only what else a package needs, and `dpkg` the package itself. | `apt` takes two builds with the same version and size for the same package. It would install the one from the repository, and not the file that was checked. |
+| What is written reaches the card before anything depends on it. | After a power cut a file could otherwise have its new name, but not its contents. When the card doesn't confirm it, nothing is installed and nothing is deleted. |
 | Each run has a folder of its own for its log and its answer. | Another installation can begin as soon as the first one ends, and would otherwise replace the answer before somebody has read it. |
 | `--file` needs a file with the checksum. | A copy that was cut off shouldn't get as far as `apt`. |
 | Without the secrets the deployment fails here, and is skipped only in a fork. | A release that no device hears of has to be seen. |
@@ -111,21 +113,23 @@ Whoever controls a mirror could still show an old manifest of ours, and so hide 
 | --- | --- |
 | `current` | It is the package that was installed last and works. |
 | `previous` | It is the one that worked before. |
+| `working` | It is the installed one from before `pending`, when `apt` had put it over `current`. The line is only there until an update has ended well. |
 | `pending` | It is the one that is being installed, for an update and for a rollback. |
 | `mark` | It says which list of files dpkg had for the package before that began. |
 
 1. It takes a lock, which stays until `apt` has ended, and [settles](#after-a-run-that-was-cut-off) what a run left behind that was cut off.
 2. It asks for the newest version, and checks that there is room for everything.
-3. If Qubix OS was installed in another way, it fetches the package of the installed version from GitHub as `current`, so that `--rollback` has something to go back to. Somebody may have built the installed one with the number of a release. Then the two differ, and the one from GitHub isn't kept, as it never ran on this device.
-4. It downloads the new package, and looks at the free space and at the installed version again. If another program has installed one meanwhile, it stops with `changed`. Otherwise it writes the package down as `pending`, and starts `apt`.
-5. **Only when dpkg has configured exactly this package and finds its files right,** that one becomes `current`, and the one before becomes `previous`. After a failure both stay as they were. When the package is `current` already, both stay too. At the end every package is deleted that `kept` doesn't name, also after a failure.
+3. If Qubix OS was installed in another way, it fetches the package of the installed version from GitHub as `current`, so that `--rollback` has something to go back to. Somebody may have built the installed one with the number of a release. Then the two differ, and the one from GitHub isn't kept, as it never ran on this device. If `kept` already has a `current`, the package waits as `working`, so that `previous` isn't lost when the update fails.
+4. It downloads the new package, and looks at the free space and at the installed version again. If another program has installed one meanwhile, also another build with the same version, it stops with `changed`. Otherwise it compares the stored package with its checksum once more, and writes it down as `pending`.
+   Then `apt` says what else the package needs and installs that. **`dpkg` unpacks exactly the stored file,** while `qubix-update` holds the lock that `apt` and `dpkg` share. It waits two minutes for that lock.
+5. **Only when dpkg has configured exactly this package and finds its files right,** that one becomes `current`, and the one before becomes `previous`. After a failure both stay as they were, and `--rollback` installs `working` if there is one. When the package is `current` already, both stay too. At the end every package is deleted that `kept` doesn't name, also after a failure.
 
-**`--rollback` installs `current`** when anything else is installed than that, when only half of it is, or when its files are damaged. Otherwise it installs `previous`, and then the two change places.
+**`--rollback` installs `current`** when anything else is installed than that, when only half of it is, or when its files are damaged. Otherwise it installs `previous`, and then the two change places. When `current` is missing and `previous` is what is installed, there is nothing to go back to.
 There is one exception. `apt` may put another build with the same number in the place of `current`, such as the release over a build of your own. When that one is whole, `--rollback` installs `previous`, if it has another number. "Back to 0.1.2" would be no way back from 0.1.2. The build that `apt` installed isn't kept. So going forward again after that brings your own build back, and the release comes with `--file` or `sudo apt install --reinstall qubix-os`.
 
 #### After a Run That Was Cut Off
 
-The power may go at any moment. `kept` is always replaced whole, so it never says half of something. When it has a `pending` package, one function decides from what is installed:
+The power may go at any moment. `kept` is always replaced whole, so it never says half of something. If it is damaged all the same, such as with a `pending` without its `mark`, the tool stops with `damaged_record` and leaves every package. When it has a `pending` package, one function decides from what is installed:
 
 | What Is There | What Happens |
 | --- | --- |
@@ -134,10 +138,11 @@ The power may go at any moment. `kept` is always replaced whole, so it never say
 | Another package is installed, and its files are right. | `apt` or `dpkg` has installed it since, so nothing is left of the pending one that dpkg could finish. It is dropped. |
 | Anything else is there, such as half of it. | Nobody knows whether it works. It stays `pending` until another one is installed, and `--rollback` installs `current`. |
 
-- **`--check` uses the same function,** and only doesn't write the result down. So `rollback_version` is always what `--rollback` then installs.
+- **`--check` uses the same function,** and only doesn't write the result down. So `rollback_version` is always what `--rollback` then installs. It looks after the servers have answered, and again when `apt` has changed something meanwhile.
+- **`dpkg` needs its own lists.** Without its list of files or of checksums, `dpkg --verify` compares nothing and finds no fault. So a version whose lists are missing or empty counts as damaged.
 - **Two builds can have the same version.** So a package counts as installed only when its list `md5sums` and its scripts are those that dpkg has. If two builds differ in none of these, `mark` still says whether dpkg unpacked the second one.
 - **A file that can't be read** counts as damaged for root. `--check` without `sudo` passes over it, as a user may not read every file.
-- **It takes a moment:** `--check` lets dpkg read all files of the package. Nobody has measured that on the device yet.
+- **It takes a moment:** `--check` lets dpkg read all files of the package. On the device the whole command took 4 to 5 seconds, with the questions over the network (Dec 30, 2026).
 
 **A version that is only half installed, or has damaged files,** is repaired by `--install` with the same version or a newer one. When the servers only have an older one, it stops with `incomplete`. `--check` says so too, and changes nothing.
 
@@ -164,12 +169,14 @@ With `--json` the answer is one object on the standard output, and notes for peo
 | --- | --- |
 | `usage` | The arguments are wrong. The status is 2, and for every other error 1. |
 | `not_root`, `no_session` | It has to run as root, or as the user whose screen is meant. |
-| `busy`, `low_space` | Another one is working, or less than 256 MiB would stay free. Nothing has changed. |
+| `busy`, `low_space` | Another one is working, `apt` changes things again and again during `--check`, or less than 256 MiB would stay free. Nothing has changed. |
+| `not_saved` | The card didn't confirm what was written. Nothing has changed. |
+| `damaged_record` | The file `kept` is damaged. Nothing has changed, and all packages stay. |
 | `network`, `download`, `no_checksum`, `bad_package` | Nobody answered, the checksum was wrong or missing, or it is no package for this device. Nothing has changed. |
 | `newer_format`, `too_old` | The manifest needs a newer tool, or the installed version is older than `min_upgrade_from`. `--check` says both too. |
 | `incomplete` | The installed version is only half installed or damaged, and the servers only have an older one. Nothing has changed. |
-| `changed` | Another program installed another version during the download. This one changed nothing. |
-| `apt_failed` | The installation failed. `last-install.log` says why, and `--rollback` helps. |
+| `changed` | Another program installed another version or build during the download. This one changed nothing. |
+| `apt_failed` | The installation failed. `last-install.log` says why, and `--rollback` helps. If the version that is there now has no `qubix-update`, the message has the command for `apt`. |
 | `no_rollback`, `launcher_failed` | There is no whole package to go back to, or the screen couldn't be given back. |
 | `no_result` | Only `--last-result` says this: nothing was installed yet, or the last time was cut off. |
 | `internal` | Something happened that nobody expected. |
@@ -209,6 +216,7 @@ No script starts or stops a launcher for an update, so there are never two owner
 | --- | --- |
 | Installing | `preinst` brings back the file of the repository that a removal has put aside. `postinst` makes `/var/cache/qubix-updates`, and Qubix OS the default again for whoever had chosen it before a removal. |
 | Updating | The same, and nothing else changes. Qubix OS goes on with the old programs. |
+| Going Back to 0.1.0 | `postrm` puts the file of the repository aside, as that version has no key for it. It does so before anything can fail, as nobody is left to do it later. |
 | Unpacking Fails | dpkg brings the old files back, and the version from before is still there. `postrm` puts the file of the repository aside only if the key is missing. |
 | Configuring Fails | **The new files stay, and the package is half configured.** dpkg doesn't go back by itself. `sudo dpkg --configure -a` tries it again, `sudo qubix-update --install` does with a newer version too, and `sudo qubix-update --rollback` installs the version from before. |
 | Removing | `prerm` gives the screen back, and notes who had chosen Qubix OS for the next start. `postrm` puts the file of the repository aside. The packages for a rollback stay. |
@@ -251,9 +259,9 @@ Nobody has checked these on a CM0. [cm0-boot-probe.sh](../../../scripts/cm0-boot
 
 ## Tested
 
-- **In a Scratch Folder:** [test_updates.py](../../../scripts/test_updates.py) runs both tools, the scripts of the package, the manifest and the site with stand-ins for the system. It covers mirrors that are gone or forge an answer, with real signatures by keys of its own, wrong checksums, a full card, a version that can't be configured, the power going before, during and after `apt` and between any two steps of an update and a rollback, a build of our own with the number of a release, a file that can't be read, `qubix-update` stopped while `apt` goes on and another one starts, two builds with the same version that differ in their files, in a script or in nothing that shows, a signal after each file of a restore, a backup that changes while it is read, files that grow while they are saved, another program that takes the name of a backup, the power going before it has one, two file systems, Terminal closed during a download and during the installation, backups with many files, and damaged and crafted ones. It ran on macOS (Dec 28, 2026).
+- **In a Scratch Folder:** [test_updates.py](../../../scripts/test_updates.py) runs both tools, the scripts of the package, the manifest and the site with stand-ins for the system. It covers mirrors that are gone or forge an answer, with real signatures by keys of its own, wrong checksums, a full card, a version that can't be configured, the power going before, during and after `apt` and between any two steps of an update and a rollback, a build of our own with the number of a release, a file that can't be read, `qubix-update` stopped while `apt` goes on and another one starts, two builds with the same version that differ in their files, in a script or in nothing that shows, a card that confirms nothing, a damaged file `kept`, lists of `dpkg` that are gone, a package that changes after it was checked, `apt` at work during `--check`, a signal after each file of a restore, a backup that changes while it is read, files that grow while they are saved, another program that takes the name of a backup, the power going before it has one, two file systems, Terminal closed during a download and during the installation, backups with many files, and damaged and crafted ones. It ran on macOS and in a container of Debian 13 (Dec 30, 2026).
 - **Against GitHub:** The site was built from the real release 0.1.0, without a deployment (Dec 28, 2026).
-- **In Automatic Builds:** The [build workflow](../../../.github/workflows/build.yml) upgrades the released 0.1.0 to the new package in a container of Debian 13 on arm64, with [test-upgrade.sh](../../../scripts/test-upgrade.sh). It compares each file of the user before and after, goes back to the released package and forward again, and recovers from a version that can't be configured. While the new package still had the number 0.1.0, the test packed the same files with a higher one. That passed on Dec 29, 2026.
+- **In Automatic Builds:** The [build workflow](../../../.github/workflows/build.yml) upgrades the released 0.1.0 to the new package in a container of Debian 13 on arm64, with [test-upgrade.sh](../../../scripts/test-upgrade.sh). It compares each file of the user before and after, goes back to the released package and forward again, and recovers from a version that can't be configured. While the new package still had the number 0.1.0, the test packed the same files with a higher one. That passed on Dec 29, 2026. Since Dec 30, 2026 it also installs a build while a repository offers another one with the same version and size, and goes back to a 0.1.0 that can't be configured. That passed in such a container on a computer, and not yet in an automatic build.
 - **On the Device:** A test package of 0.1.1 was installed over 0.1.0 with `qubix-update`, went back and forward again, and was removed and installed anew (Dec 29, 2026). [Test 22](../6-hardware-tests.md#22-updates-and-backups) has the steps, and most still have no written result. A container has no systemd, so only the device shows whether the installation goes on when Terminal is closed, and whether the launcher comes back.
 
 **Next:** [The Design of the Apps](../4-apps/README.md) · **Back:** [Changing Qubix OS](../README.md)

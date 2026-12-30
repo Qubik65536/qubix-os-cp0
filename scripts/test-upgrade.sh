@@ -170,6 +170,61 @@ for file in /var/cache/qubix-updates/packages/*; do
   grep -q " $(basename "$file" .deb) " /var/cache/qubix-updates/kept || fail "A package that nobody needs was left behind."
 done
 
+step "Install the very file, and not what the repository has"
+# Two builds with the same version and the same size. apt takes them for the same package, and would install the one that it knows.
+pack() {
+  rm -rf "$mine/unpacked"
+  dpkg-deb -R "$new" "$mine/unpacked"
+  sed -i "s/^Version: .*/Version: 98.0.0/" "$mine/unpacked/DEBIAN/control"
+  printf %s "$2" >"$mine/unpacked/usr/share/doc/qubix-os/build"
+  printf '%s  usr/share/doc/qubix-os/build\n' "$(printf %s "$2" | md5sum | cut -d ' ' -f 1)" >>"$mine/unpacked/DEBIAN/md5sums"
+  dpkg-deb --root-owner-group -Znone -b "$mine/unpacked" "$1"
+  (cd "$(dirname "$1")" && sha256sum "$(basename "$1")" >"$1.sha256")
+}
+# apt reads it as a user of its own, who may not look into /root.
+repository=/srv/repository
+mkdir -p $repository
+pack "$mine/ours.deb" A
+pack $repository/theirs.deb B
+[ "$(wc -c <"$mine/ours.deb")" = "$(wc -c <$repository/theirs.deb)" ] || fail "The two builds don't have the same size."
+(
+  cd $repository
+  dpkg-deb -f theirs.deb
+  echo "Filename: ./theirs.deb"
+  echo "Size: $(wc -c <theirs.deb)"
+  echo "SHA256: $(cut -d ' ' -f 1 theirs.deb.sha256)"
+) >$repository/Packages
+echo "deb [trusted=yes] file:$repository ./" >/etc/apt/sources.list.d/test.list
+apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/test.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
+build_is() { [ "$(cat /usr/share/doc/qubix-os/build)" = "$1" ] || fail "$2 installed the build of the repository."; }
+qubix-update --file "$mine/ours.deb" --json | tee /tmp/said
+json_has rollback_version "\"$(version_of "$new")\"" </tmp/said
+build_is A "qubix-update --file"
+qubix-update --rollback
+qubix-update --rollback
+build_is A "The second rollback"
+rm /etc/apt/sources.list.d/test.list
+qubix-update --rollback
+is_installed "$new" "Going back from that build"
+
+step "Go back to a version that has neither the key nor this program, and can't be configured"
+if [ "$(version_of "$older")" = 0.1.0 ]; then
+  rm -rf "$mine/unpacked"
+  dpkg-deb -R "$older" "$mine/unpacked"
+  printf '#!/bin/sh\nexit 1\n' >"$mine/unpacked/DEBIAN/postinst"
+  chmod 755 "$mine/unpacked/DEBIAN/postinst"
+  dpkg-deb --root-owner-group -b "$mine/unpacked" "$mine/broken.deb"
+  (cd "$mine" && sha256sum broken.deb >broken.deb.sha256)
+  if "$tool" --file "$mine/broken.deb" --json >/tmp/said; then fail "A version that can't be configured has to fail."; fi
+  [ ! -e $apt_source ] || fail "apt still reads the repository, and this version has no key for it."
+  # The answer says what to type, and that has to help.
+  type=$(python3 -c 'import json, re, sys; print(re.search("type sudo (apt install .*[.]deb) for", json.load(sys.stdin)["message"])[1])' </tmp/said)
+  $type -y
+  is_installed "$new" "What the answer says"
+  package_is_whole "What the answer says"
+  [ -f $apt_source ] || fail "The file of the repository didn't come back."
+fi
+
 step "Keep what the administrator changed"
 echo 'Enabled: no' >>$apt_source
 install "$new"

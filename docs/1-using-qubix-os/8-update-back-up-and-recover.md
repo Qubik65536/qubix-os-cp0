@@ -141,7 +141,7 @@ Over ADB you are root, so add `--user ada` with the name of your user to `qubix-
 | `Neither the mirrors nor GitHub answered.` | Check the network, and try again. |
 | `… is missing or has no checksum` | `--file` needs the package and its `.sha256` file in the same folder. Download both. |
 | `Version … is only half installed or damaged` | Type `sudo qubix-update --install`. If it says that the servers have no newer one, type `sudo qubix-update --rollback`. |
-| `Another program changed Qubix OS meanwhile` | `apt` or Settings installed a version during the download. Type `qubix-update --check` to see which one is there. |
+| `Another program changed Qubix OS meanwhile` | `apt` or Settings installed something during the download, perhaps the same version once more. Type `qubix-update --check` to see which one is there. |
 | `Your files grew while the backup was written` | Something was recorded or copied meanwhile. Stop that, and type `qubix-backup --export` again. |
 | `The backup is in …, but nobody knows whether it would survive a power cut now` | The card had a problem at the very end. Type `sync`, and then `qubix-backup --verify <file>`. Copy the backup to a computer. |
 | The power went while a backup was made. | There is no backup yet, only a hidden file. Type `rm ~/.qubix-backup-*`, or use the folder that you chose. Then type `qubix-backup --export` again. |
@@ -149,7 +149,10 @@ Over ADB you are root, so add `--user ada` with the name of your user to `qubix-
 | `… was changed while it was read` | Something wrote into the backup while it was restored, such as a copy that wasn't finished. Nothing was restored. Wait for it, and try again. |
 | `Version … needs at least …` | Your version is too old to go straight to the newest one. Install the version that it names first, with `--file`. |
 | `… files couldn't go back` | Restoring a backup stopped halfway. The files from before are in the folder `qubix-replaced-…` that it names. Don't delete it, and copy them back by hand. |
-| `apt couldn't install` | The whole story is in `/var/cache/qubix-updates/last-install.log`. Type `sudo qubix-update --rollback`. |
+| `apt couldn't install` | The whole story is in `/var/cache/qubix-updates/last-install.log`. Type `sudo qubix-update --rollback`. After going back to 0.1.0 there is no `qubix-update`, so the message has the command for `apt` that you type instead. |
+| `The card didn't confirm what was written` | The card is full or has a fault. Nothing was installed. Look at Settings, Device, Storage, and save your files. Then try again. |
+| `… is damaged, so nobody knows what the packages in … are for` | Nothing was changed. Type `sudo rm /var/cache/qubix-updates/kept` to go on. The version from before can't come back with `--rollback` then, so copy its package from the folder `packages` first if you want it. |
+| `Another program is changing Qubix OS` | `apt` is at work. Wait until it has ended, and type `qubix-update --check` again. |
 
 ### Go Back to 0.1.0 by Hand
 

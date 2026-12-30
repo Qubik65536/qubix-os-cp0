@@ -16,6 +16,7 @@ This page says what changed for people who use Qubix OS. The newest version is a
 - **Christmas Tree and Firework:** A key that is still held no longer changes the colours again and again, ends a pause or closes the list of keys. In Christmas Tree the title of that list says `Not Saved` when a change could not be saved.
 - **After Removing and Installing Again** Qubix OS starts with the device again if you had chosen that. It used to stay away after the restart. This counts from the first removal of this version on.
 - **Going Back:** After `apt` had replaced a build of your own with the release of the same number, `qubix-update` offered that number to go back to. Now it offers the version before.
+- **Safer Updates:** `qubix-update` installs exactly the package that it has checked, also when the repository has another build with the same number. The version to go back to stays until the new one works. When the card has a fault, it stops before it changes anything. After a failed step back to 0.1.0 it says what to type.
 
 ## 0.1.1
 

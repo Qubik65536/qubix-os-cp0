@@ -18,6 +18,10 @@ unit=qubix-update-apply.service
 kept="$folder/kept"
 # dpkg writes this list anew whenever it unpacks the package.
 unpacked_list=/var/lib/dpkg/info/qubix-os.list
+# The checksums of the unpacked files.
+unpacked_sums=/var/lib/dpkg/info/qubix-os.md5sums
+# Whoever has this lock is the only one who installs packages, with apt or with dpkg.
+dpkg_lock=/var/lib/dpkg/lock-frontend
 keyring=/usr/share/keyrings/qubix-os-archive-keyring.gpg
 apt_source=/etc/apt/sources.list.d/qubix-os.sources
 # 256 MiB stay free beside everything that an update needs, as a full card breaks more than the update.
@@ -56,6 +60,8 @@ answer_file=
 is_owner=no
 installed=
 state=
+# What installed_now said when these two were read.
+seen=
 # Whether dpkg finds the files right: yes, no, or nothing when nobody has looked yet.
 health=
 available=no
@@ -74,14 +80,18 @@ sum=
 url=
 path=
 # The packages in the file "kept", each by its checksum. "current" was installed last and worked, "previous" worked before that, and
-# "pending" is being installed. "mark" says what dpkg had unpacked before that began.
+# "pending" is being installed. "mark" says what dpkg had unpacked before that began. "working" is the installed one from before "pending",
+# if something else than this program had installed it over "current". It is there so that "previous" stays until the new one works.
 current=
 previous=
+working=
 pending=
 mark=
 # The one that --rollback installs, and the one that keep has stored last.
 back=
 stored=
+# Whether the answer is decided already, so that report doesn't look again.
+is_settled=no
 # Whether apt is at work. When this program is stopped then, apt may still go on and read its package.
 is_installing=no
 # What dpkg had before that.
@@ -102,39 +112,65 @@ is_whole() { [ -n "$1" ] && echo "$1  $(package_of "$1")" | sha256sum --check --
 deb_field() { dpkg-deb -f "$1" "$2" 2>/dev/null || true; }
 version_in() { deb_field "$(package_of "$1")" Version; }
 
-# Writes the text $1 into the file $2, which has either all of it or what it had before.
-publish() { printf '%s\n' "$1" >"$2.new" && mv -f "$2.new" "$2"; }
+# Writes the text $1 into the file $2, which has either all of it or what it had before, also after the power went. It fails when the card
+# doesn't confirm that. "return" needs its number in whatever finish calls: in a trap bash takes the status from before the trap otherwise.
+publish() {
+  if printf '%s\n' "$1" >"$2.new" && sync "$2.new" && mv -f "$2.new" "$2" && sync "${2%/*}"; then return 0; fi
+  rm -f "$2.new"
+  return 1
+}
 
+# Fails when a line is damaged, or when only one of "pending" and "mark" is there. Then nobody knows what the packages are for.
 read_kept() {
-  local role which
+  local role which is_right=yes
   current=
   previous=
+  working=
   pending=
   mark=
-  if [ ! -f "$kept" ]; then return; fi
-  while read -r role which _; do
+  if [ ! -f "$kept" ]; then return 0; fi
+  # The last line counts without a line feed at its end too.
+  while read -r role which _ || [ -n "$role" ]; do
+    case $role in
+    current | previous | working | pending) if ! [[ $which =~ ^[0-9a-f]{64}$ ]]; then is_right=no; fi ;;
+    esac
     case $role in
     current) current=$which ;;
     previous) previous=$which ;;
+    working) working=$which ;;
     pending) pending=$which ;;
     mark) mark=$which ;;
     esac
   done <"$kept"
+  if [ $is_right = yes ] && [ "${pending:+there}" = "${mark:+there}" ]; then return 0; fi
+  current=
+  previous=
+  working=
+  pending=
+  mark=
+  return 1
 }
 
-# The versions in it are only for people who read it.
+# The versions in it are only for people who read it. It fails as publish does.
 write_kept() {
   local lines=
   if [ -n "$current" ]; then lines+="current $current $(version_in "$current")"$'\n'; fi
   if [ -n "$previous" ]; then lines+="previous $previous $(version_in "$previous")"$'\n'; fi
+  if [ -n "$working" ]; then lines+="working $working $(version_in "$working")"$'\n'; fi
   if [ -n "$pending" ]; then lines+="pending $pending $(version_in "$pending")"$'\n'"mark $mark"$'\n'; fi
   publish "${lines%$'\n'}" "$kept"
-  sync -f "$kept" 2>/dev/null || true
 }
+
+# What dpkg unpacked last. It is another text after every unpacking, also of the same package.
+unpack_mark() { stat -c '%i:%Y:%s' "$unpacked_list" 2>/dev/null || echo none; }
+
+# That mark, the state and the version. Two answers only are the same when nobody has installed anything in between.
+installed_now() { echo "$(unpack_mark) $(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package" 2>/dev/null || true)"; }
 
 read_installed() {
   local line
-  line=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package" 2>/dev/null) || line=
+  seen=$(installed_now)
+  line=${seen#* }
   state=${line%% *}
   installed=${line#* }
   health=
@@ -143,9 +179,10 @@ read_installed() {
 
 # Whether dpkg finds every file of the package as it was unpacked. Settings files, which it marks with a c, may differ, and somebody who
 # excludes documentation may lack that. A line of question marks is a file that can't be read. For a user that is no wonder, but root reads
-# every file of a card that works.
+# every file of a card that works. Without its own lists dpkg would compare nothing, and say that all is well.
 files_are_right() {
   local said unread='^[?]{9} '
+  if [ ! -r "$unpacked_list" ] || [ ! -s "$unpacked_list" ] || [ ! -r "$unpacked_sums" ] || [ ! -s "$unpacked_sums" ]; then return 1; fi
   said=$(dpkg --verify "$package" 2>/dev/null) || return 1
   if [ "$(id -u)" = 0 ] && grep -qE "$unread" <<<"$said"; then return 1; fi
   ! grep -qvE "$unread"'|^.{9} c |^.{9}   /usr/share/doc/|^$' <<<"$said"
@@ -171,17 +208,27 @@ is_installed() {
   done
 }
 
-# What dpkg unpacked last. It is another text after every unpacking, also of the same package.
-unpack_mark() { stat -c '%i:%Y:%s' "$unpacked_list" 2>/dev/null || echo none; }
-
 # A package works, so it is the current one now, and the one that worked before is for --rollback.
 become_current() {
   if [ "$1" != "$current" ]; then
     if is_whole "$current"; then previous=$current; elif [ "$previous" = "$1" ]; then previous=; fi
     current=$1
   fi
+  working=
   pending=
   mark=
+}
+
+# The package that was pending works. After going back to what was there before the update, the others are for the same as before it.
+arrive() {
+  if [ "$1" = "$working" ]; then
+    working=
+    pending=
+    mark=
+    return 0
+  fi
+  if [ "$1" != "$current" ] && is_whole "$working"; then become_current "$working"; fi
+  become_current "$1"
 }
 
 # Decides what the kept packages are for, from what is installed. Also after a run that was cut off. It only sets variables, so --check
@@ -194,7 +241,7 @@ settle() {
       pending=
       mark=
     elif is_whole "$pending" && is_installed "$pending" && is_healthy; then
-      become_current "$pending"
+      arrive "$pending"
     elif is_healthy; then
       # apt or dpkg has installed another package whole since then, so there is nothing left of the pending one that dpkg could finish.
       pending=
@@ -202,8 +249,11 @@ settle() {
     fi
     # Otherwise nobody knows whether it works, and it stays pending until another package is installed.
   fi
+  if is_healthy; then working=; fi
   # When something else is installed than what worked last, or that is damaged, one goes back to that.
-  if is_whole "$current" && ! { is_installed "$current" && is_healthy; }; then
+  if is_whole "$working"; then
+    back=$working
+  elif is_whole "$current" && ! { is_installed "$current" && is_healthy; }; then
     back=$current
     # apt put another build with the same number in its place, such as the release over a build of our own. That number is no way back, so
     # the version before it is.
@@ -211,8 +261,30 @@ settle() {
       back=$previous
     fi
   elif is_whole "$previous"; then
-    back=$previous
+    # Without a current one, the previous one may be what is installed, and then it is no way back.
+    if is_whole "$current" || ! { is_installed "$previous" && is_healthy; }; then back=$previous; fi
   fi
+}
+
+kept_now() { cat "$kept" 2>/dev/null || true; }
+
+# Reads and settles everything without the lock, until nobody has changed anything in between. dpkg needs a while to read all files, and apt
+# may install something meanwhile. It fails when that never ends, or when the file "kept" is damaged.
+look() {
+  local before round
+  for round in 1 2 3 4 5; do
+    before="$(installed_now) $(kept_now)"
+    read_installed
+    read_kept || return 1
+    settle
+    is_healthy || true
+    if [ "$before" = "$(installed_now) $(kept_now)" ]; then
+      is_settled=yes
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
 }
 
 # The result as one JSON object. Its argument is a sentence.
@@ -241,7 +313,8 @@ print(json.dumps({
 report() {
   local said
   is_reported=yes
-  settle
+  # The network may have taken long, so --check looks again.
+  if [ $is_settled = no ] && { [ "$action" != check ] || ! look; }; then settle; fi
   if [ $is_json = yes ] || [ $is_owner = yes ] || [ -n "$answer_file" ]; then said=$(result_json "$1"); fi
   if [ $is_owner = yes ]; then publish "$said" "$result" || true; fi
   if [ -n "$answer_file" ]; then publish "$said" "$answer_file" || true; fi
@@ -271,11 +344,20 @@ fail() {
   exit "${3:-1}"
 }
 
+need_kept() {
+  if ! read_kept; then
+    fail damaged_record "$kept is damaged, so nobody knows what the packages in $folder/packages are for. They stay there. Delete $kept to go on without them. Nothing has changed."
+  fi
+}
+
+# Stops before anything is installed when the card doesn't confirm what was written.
+not_saved() { fail not_saved "The card didn't confirm what was written to $folder. It may be full or have a fault. Nothing has changed."; }
+
 # Deletes what a run left behind, and packages that the file "kept" doesn't name. Only whoever has the lock may do this, after read_kept.
 clean_up() {
   local file
   for file in "$folder"/packages/*; do
-    case ${file##*/} in "$current.deb" | "$previous.deb" | "$pending.deb") ;; *) rm -rf "$file" ;; esac
+    case ${file##*/} in "$current.deb" | "$previous.deb" | "$working.deb" | "$pending.deb") ;; *) rm -rf "$file" ;; esac
   done
   rm -rf "$folder"/staging.* "$folder"/*.new
   # Whoever waited for these was closed. A younger one may still be read.
@@ -284,17 +366,17 @@ clean_up() {
 
 # Leaves only what is needed, also after a failure. A download that was never installed would take up to 200 MiB until the next update.
 tidy() {
-  read_kept || return
+  read_kept || return 1
   settle
-  write_kept || true
-  # What the card really has is what counts, also when it was too full to write this.
-  if read_kept; then clean_up; fi
+  # Without that nobody knows which of two lists the card has after the power went, so every package stays.
+  write_kept || return 1
+  clean_up
 }
 
 # Whether dpkg has something else than before apt began. That can also be so after a failure. The programs that run are still the old ones.
 look_for_changes() {
   read_installed
-  if [ "$began" = "$state $installed $(unpack_mark)" ]; then return; fi
+  if [ "$began" = "$seen" ]; then return 0; fi
   changed=yes
   if pgrep -x qubix-system >/dev/null 2>&1; then restart=yes; fi
 }
@@ -338,9 +420,9 @@ take_folder() {
   # The same file under its lasting name. The folder of this run is deleted at the end.
   ln -f "$run/log" "$log"
   read_installed
-  read_kept
+  need_kept
   settle
-  write_kept
+  write_kept || not_saved
   clean_up
   work=$(mktemp -d "$folder/staging.XXXXXX")
 }
@@ -498,19 +580,22 @@ unpacked_size() {
   echo $((size * 1024))
 }
 
-# Moves a package file to the kept ones, under its checksum. [stored] is that name.
+# Moves the package file $1 to the kept ones, under the checksum $2 that it has to have. [stored] is that name.
 keep() {
-  stored=$(sha256sum <"$1" | cut -d ' ' -f 1)
   mkdir -p "$folder/packages"
-  sync -f "$1" 2>/dev/null || true
-  mv "$1" "$(package_of "$stored")"
+  if ! is_whole "$2"; then
+    { sync "$1" && mv -f "$1" "$(package_of "$2")" && sync "$folder/packages" "$folder"; } || not_saved
+    # It was checked before, and somebody may have written into it since.
+    if ! is_whole "$2"; then fail download "The package changed after its checksum was compared. Try again. Nothing has changed."; fi
+  fi
+  stored=$2
 }
 
-# Writes down which package comes next, before apt gets it.
+# Writes down which package comes next, and what dpkg had when this program looked last, before dpkg gets it.
 propose() {
   pending=$1
-  mark=$(unpack_mark)
-  write_kept
+  mark=${seen%% *}
+  write_kept || not_saved
 }
 
 # Whether the package of the installed version has to be fetched, so that --rollback can go back to it. Then the variables of the caller
@@ -523,7 +608,7 @@ find_working() {
   fi
   if is_whole "$previous" && is_installed "$previous"; then
     become_current "$previous"
-    write_kept
+    write_kept || not_saved
     return 1
   fi
   if ! ask_github "tags/v$installed" || [ "$latest" != "$installed" ]; then
@@ -539,61 +624,113 @@ keep_working() {
   need_space $(($1 + size))
   say "Downloading $installed too, for --rollback."
   if download "$work/old.deb" && is_ours "$work/old.deb" && [ "$(deb_field "$work/old.deb" Version)" = "$installed" ]; then
-    keep "$work/old.deb"
+    keep "$work/old.deb" "$sum"
     # Somebody may have built the installed one, with the number of a release. That release never ran here, so it is nothing to go back to.
-    if is_installed "$stored"; then
-      become_current "$stored"
-      write_kept
-    else
+    if ! is_installed "$stored"; then
       say "The installed $installed isn't the released one, so its package isn't kept for --rollback."
+    elif is_whole "$current"; then
+      # The older two stay for what they are until the new version works.
+      working=$stored
+    else
+      become_current "$stored"
+      write_kept || not_saved
     fi
   else
     say "The package of the installed version $installed couldn't be downloaded, so --rollback can't go back to it."
   fi
 }
 
+# Installs the package file $1, and with apt whatever else it needs.
 run_apt() {
-  # Going back is only for whoever asks for it. Otherwise apt refuses when a newer version came while this one was waiting for it.
-  local downgrades=
-  if [ "$action" != install ]; then downgrades=--allow-downgrades; fi
+  # Going back is only for whoever asks for it. Otherwise both refuse when a newer version came while this one was waiting for them.
+  local downgrades=--allow-downgrades refuse= script locked
+  if [ "$action" = install ]; then
+    downgrades=
+    refuse=--refuse-downgrade
+  fi
+  # apt waits for the lock by itself, and dpkg doesn't. So this has the lock while dpkg works, and tells it so.
+  locked='
+import fcntl, os, subprocess, sys, time
+with open(sys.argv[1], "a") as lock:
+    for _ in range(120):
+        try:
+            fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            time.sleep(1)
+    else:
+        sys.exit("Another program has been installing packages for two minutes.")
+    sys.exit(subprocess.call(sys.argv[2:], env={**os.environ, "DPKG_FRONTEND_LOCKED": "1"}))'
   # An interrupted dpkg is finished first. If that fails, installing another version is what repairs it.
-  # This shell has the lock too, and waits for apt whatever happens to the program that started it. Otherwise the next one could delete the
-  # package that apt still reads. The programs in it don't get the lock, as something that a package starts could keep it for ever.
-  local script='trap : HUP INT TERM
-dpkg --force-confdef --force-confold --configure -a 9>&- || true
-apt-get install -y --reinstall $2 --no-remove -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$1" 9>&-'
-  DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 /bin/sh -c "$script" sh "$1" "$downgrades" </dev/null >>"$run/log" 2>&1
+  # apt says what else is needed and installs that, but never gets the package itself: from a repository it would take another build with the
+  # same version and size in its place. dpkg unpacks exactly the file that it is given.
+  # This shell has the lock of qubix-update too, and waits whatever happens to the program that started it. Otherwise the next one could
+  # delete the package that dpkg still reads. The programs in it don't get that lock, as something that a package starts could keep it for ever.
+  script='trap : HUP INT TERM
+file=$1 downgrades=$2 refuse=$3 locked=$4 lock=$5 name=$6
+run_dpkg() { python3 -I -c "$locked" "$lock" dpkg --force-confdef --force-confold "$@" 9>&-; }
+look_for_needed() {
+  plan=$(apt-get install -y --reinstall $downgrades --no-remove --simulate "$file" 2>&1 9>&-) || { echo "$plan"; return 100; }
+  needed=$(echo "$plan" | sed -n "s/^Inst \([^ ]*\) .*/\1/p" | grep -vx "$name" || true)
+}
+run_dpkg --configure -a || true
+look_for_needed || exit
+if [ -n "$needed" ]; then
+  apt-get install -y --mark-auto --no-remove -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $needed 9>&-
+  look_for_needed || exit
+  if [ -n "$needed" ]; then echo "These are still missing:" $needed; exit 100; fi
+fi
+run_dpkg $refuse --install "$file"'
+  DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 /bin/sh -c "$script" sh "$1" "$downgrades" "$refuse" "$locked" "$dpkg_lock" "$package" </dev/null >>"$run/log" 2>&1
+}
+
+# A version from before the APT repository has no key for it, and apt update would fail with every try. preinst brings the file back.
+put_source_aside() {
+  if [ ! -e "$keyring" ] && [ -f "$apt_source" ]; then mv -f "$apt_source" "$apt_source.dpkg-removed"; fi
+}
+
+# What to type after an installation that failed. What was unpacked may be a version without this program.
+way_back() {
+  settle
+  if [ -e /usr/bin/qubix-update ]; then
+    echo "Type sudo qubix-update --rollback for the version from before."
+  elif [ -n "$back" ]; then
+    echo "This version has no qubix-update, so type sudo apt install --reinstall --allow-downgrades $(package_of "$back") for the version from before."
+  else
+    echo "This version has no qubix-update, so download a package from the releases and install it with apt."
+  fi
 }
 
 # Installs a kept package, by its checksum, and looks whether it is really there.
 apply() {
-  local deb wanted before="$state $installed" status=0
+  local deb wanted before=$seen status=0
   deb=$(package_of "$1")
   wanted=$(version_in "$1")
   unpacked=$(unpacked_size "$deb")
   # The downloads are on the card by now, and something else may have filled it meanwhile.
   need_space "${unpacked:-0}"
-  # Settings or apt may have installed another version during the download.
+  # Settings or apt may have installed something during the download, also another build with the same version.
   read_installed
-  if [ "$before" != "$state $installed" ]; then
+  if [ "$before" != "$seen" ]; then
     fail changed "Another program changed Qubix OS meanwhile. The installed version is now ${installed:-none}, and this one changed nothing. Try again."
   fi
   propose "$1"
   say "Installing $wanted. Don't turn the device off."
-  began="$state $installed $mark"
+  began=$seen
   is_installing=yes
   run_apt "$deb" || status=$?
   is_installing=no
   look_for_changes
+  # Also after a failure, as the key may be gone then too.
+  put_source_aside
   if [ $status != 0 ] || ! is_installed "$1" || ! is_healthy; then
     if [ $is_json = no ] && [ $is_service = no ]; then tail -n 15 "$run/log" >&2 || true; fi
     if { [ $changed = no ] || [ "$installed" != "$wanted" ]; } && is_healthy; then fail apt_failed "apt couldn't install $wanted, and $installed is still there. The whole story is in $log."; fi
-    fail apt_failed "apt couldn't install $wanted. The whole story is in $log. Type sudo qubix-update --rollback for the version from before."
+    fail apt_failed "apt couldn't install $wanted. The whole story is in $log. $(way_back)"
   fi
-  become_current "$1"
-  write_kept
-  # A version from before the APT repository has no key for it, and apt update would fail with every try. preinst brings the file back.
-  if [ ! -e "$keyring" ] && [ -f "$apt_source" ]; then mv -f "$apt_source" "$apt_source.dpkg-removed"; fi
+  arrive "$1"
+  # It is installed all the same. "kept" has it as pending then, and the next run finds that it works.
+  write_kept || say "The card didn't confirm which packages are kept. The next qubix-update looks at that again."
 }
 
 restart_hint() {
@@ -602,8 +739,13 @@ restart_hint() {
 
 check() {
   read_installed
-  read_kept
+  need_kept
   find_latest
+  # That may have taken minutes.
+  if ! look; then
+    need_kept
+    fail busy "Another program is changing Qubix OS. Try again when it has ended."
+  fi
   if is_newer; then
     need_minimum
     available=yes
@@ -636,7 +778,7 @@ install_latest() {
   if ! is_ours "$work/new.deb" || [ "$(deb_field "$work/new.deb" Version)" != "$latest" ]; then
     fail bad_package "The download isn't Qubix OS $latest for this device. Nothing has changed."
   fi
-  keep "$work/new.deb"
+  keep "$work/new.deb" "$sum"
   apply "$stored"
   report "Qubix OS $installed is installed.$(restart_hint)"
 }
@@ -661,7 +803,7 @@ install_file() {
     fail download "$file doesn't have the checksum of $file.sha256. Copy it again. Nothing has changed."
   fi
   keep_working "$needed"
-  keep "$work/new.deb"
+  keep "$work/new.deb" "$given"
   apply "$stored"
   report "Qubix OS $installed is installed.$(restart_hint)"
 }
@@ -670,7 +812,7 @@ roll_back() {
   local note=
   take_folder
   if [ -z "$back" ]; then
-    if [ -n "$previous" ] || { [ -n "$current" ] && ! is_whole "$current"; }; then fail no_rollback "The package from before is damaged. Install one with --file."; fi
+    if { [ -n "$previous" ] && ! is_whole "$previous"; } || { [ -n "$current" ] && ! is_whole "$current"; }; then fail no_rollback "The package from before is damaged. Install one with --file."; fi
     fail no_rollback "There is no package from before the last update. Install one with --file."
   fi
   # Another rollback goes forward again.
@@ -803,7 +945,8 @@ restore_launcher() {
   fi
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   read_installed
-  read_kept
+  # Only the answer names the version to go back to, so a damaged file doesn't matter here.
+  read_kept || true
   if [ ! -f /usr/lib/systemd/user/APPLaunch.service.d/50-qubix.conf ] || [ ! -f /usr/lib/systemd/user/qubix.service ]; then
     fail launcher_failed "Files of Qubix OS are missing. Install its package again."
   fi

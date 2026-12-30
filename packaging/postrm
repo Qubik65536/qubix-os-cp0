@@ -1,6 +1,7 @@
 #!/bin/sh
 # After removing: Wi-Fi has its own settings again from the next restart on, sessions forget the services,
-# and the stock launcher starts if nothing has the screen. Files in home folders stay, also after purging. Before an update it does nothing.
+# and the stock launcher starts if nothing has the screen. Files in home folders stay, also after purging.
+# For an update it does nothing, except before 0.1.0, which can't use the APT repository.
 set -e
 root=${DPKG_ROOT:-}
 # postinst and postrm have the same function. A test compares them.
@@ -24,6 +25,10 @@ remove | abort-install | abort-upgrade)
   # The key of the APT repository is gone with the package, and without it every apt update would fail. dpkg leaves the file that names
   # the repository, as somebody may have changed it. So it waits under a name that apt doesn't read, and preinst brings it back.
   if [ -f "$source" ] && [ ! -e "$root/usr/share/keyrings/qubix-os-archive-keyring.gpg" ]; then mv -f "$source" "$source.dpkg-removed"; fi
+  ;;
+upgrade)
+  # 0.1.0 has no key either, and dpkg is about to delete ours. Later nobody may be left to do this, as that version has no qubix-update.
+  if [ "${2:-}" = 0.1.0 ] && [ -f "$source" ]; then mv -f "$source" "$source.dpkg-removed"; fi
   ;;
 purge)
   rm -f "$source.dpkg-removed"

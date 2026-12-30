@@ -282,7 +282,8 @@ class Update(Scratch):
         self.cache = self.at / "cache"
         script = (PACKAGING / "qubix-update").read_text(encoding="utf-8")
         for path, stand_in in [("/var/cache/qubix-updates", self.cache), ("/usr/share/keyrings/", f"{self.at}/keyrings/"), ("/etc/apt/sources.list.d/", f"{self.at}/sources/"),
-                               ("/run/systemd/system", f"{self.at}/systemd"), ("/var/lib/dpkg/info/qubix-os.list", self.at / "list"), ("/usr/bin/qubix-update", f"{self.at}/bin/qubix-update"), ("/usr/lib/systemd/user", f"{self.at}/units")]:
+                               ("/run/systemd/system", f"{self.at}/systemd"), ("/var/lib/dpkg/info/qubix-os.list", self.at / "list"), ("/var/lib/dpkg/info/qubix-os.md5sums", self.at / "md5sums"),
+                               ("/var/lib/dpkg/lock-frontend", self.at / "dpkg-lock"), ("/usr/bin/qubix-update", f"{self.at}/bin/qubix-update"), ("/usr/lib/systemd/user", f"{self.at}/units")]:
             self.assertIn(path, script)
             script = script.replace(path, str(stand_in))
         self.stand_in("qubix-update", "")
@@ -297,7 +298,10 @@ class Update(Scratch):
         flock = shutil.which("flock") or f"{sys.executable} -I -S -c 'import fcntl, sys; fcntl.flock(int(sys.argv[2]), fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null"
         self.stand_in("flock", f'[ ! -e "$FAKE/locked" ] && {flock} "$@"')
         self.stand_in("df", 'echo Head; echo "disk 1 1 $(cat "$FAKE/free") 1% /"')
-        self.stand_in("sync", ":")
+        # The file "unsaved" has a pattern for the paths that the card doesn't confirm. The files "then-…" are what happens at some moment, once.
+        self.stand_in("moment", 'if [ -e "$FAKE/then-$1" ]; then /bin/mv "$FAKE/then-$1" "$FAKE/now"; . "$FAKE/now"; fi')
+        self.stand_in("sync", """for path; do if [ -e "$FAKE/unsaved" ] && grep -qE "$(cat "$FAKE/unsaved")" <<<"$path"; then echo "sync: error" >&2; exit 1; fi; done
+printf '%s\\n' "$@" >>"$FAKE/synced\"""")
         if sys.platform == "darwin":
             # The sha256sum of macOS has no --check.
             self.stand_in("sha256sum", 'exec shasum -a 256 "$@"')
@@ -311,37 +315,58 @@ class Update(Scratch):
         show = 'case $part in md5sums) grep -v "^postinst: \\|^hidden: " "$file" ;; *) sed -n "s/^$part: //p" "$file" ;; esac'
         self.stand_in("dpkg-query", f'if [ "$1" = --control-show ]; then file="$FAKE/build" part=$3; {show}; exit; fi; printf "%s %s" "$(cat "$FAKE/state")" "$(cat "$FAKE/installed")"')
         self.stand_in("dpkg-deb", f'if [ "$1" = -I ]; then file=$2 part=$3; {show}; else sed -n "s/^$3: //p" "$2"; fi')
-        self.stand_in("dpkg", '''if [ "$1" = --verify ]; then if [ ! -e "$FAKE/verify-only" ] || grep -q "$(cat "$FAKE/verify-only")" "$FAKE/build"; then cat "$FAKE/verify" 2>/dev/null; fi; exit 0; fi
-[ "$1" = --compare-versions ] || exit 0
-[ "$2" != "$4" ] || exit 1
-first=$(printf '%s\\n' "$2" "$4" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)
-case $3 in lt) [ "$first" = "$2" ] ;; gt) [ "$first" = "$4" ] ;; esac''')
-        # "die" says when the power goes, "refuse" that apt changes nothing, "configure" that a version can't be configured, and "wait" that
-        # it takes until that file is gone.
-        self.stand_in("apt-get", '''echo "$*" >>"$FAKE/apt"
+        # "die" says when the power goes, "refuse" that apt changes nothing, "configure" that a version can't be configured, "wait" that it takes
+        # until that file is gone, and "race" what somebody else installed right before dpkg got its lock.
+        self.stand_in("dpkg", '''case " $* " in
+" --verify "*) moment verify; if [ ! -e "$FAKE/verify-only" ] || grep -q "$(cat "$FAKE/verify-only")" "$FAKE/build"; then cat "$FAKE/verify" 2>/dev/null; fi; exit 0 ;;
+" --compare-versions "*)
+  [ "$2" != "$4" ] || exit 1
+  first=$(printf '%s\\n' "$2" "$4" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)
+  case $3 in lt) [ "$first" = "$2" ] ;; gt) [ "$first" = "$4" ] ;; esac
+  exit ;;
+*" --install "*) ;;
+*) exit 0 ;;
+esac
+echo "$*" >>"$FAKE/dpkg"
+[ "$DPKG_FRONTEND_LOCKED" = 1 ] || echo "dpkg didn't have the lock." >>"$FAKE/leak"
+if (: >&9) 2>/dev/null; then echo "The lock got as far as dpkg." >>"$FAKE/leak"; fi
 when=$(cat "$FAKE/die" 2>/dev/null)
-# This shell is a child of the one that waits for apt, and that one of qubix-update.
-power_goes() { kill -9 $(ps -o ppid= -p $PPID) $PPID; }
-if (: >&9) 2>/dev/null; then echo "The lock got as far as apt." >>"$FAKE/leak"; fi
+# The parent is the program with the lock of dpkg, then come the shell that waits for both, and qubix-update.
+power_goes() { local shell; shell=$(ps -o ppid= -p $PPID); kill -9 $(ps -o ppid= -p $shell) $shell $PPID; }
 for file; do :; done
 if [ "$when" = before ]; then power_goes; exit 1; fi
-if [ -e "$FAKE/refuse" ]; then echo "E: held"; exit 100; fi
 # Not for ever, as a test that fails has to end too.
 for _ in $(seq 400); do [ -e "$FAKE/wait" ] || break; sleep 0.05; done
 number=$(sed -n "s/^Version: //p" "$file")
 # Somebody else was faster, and installed another version.
 if [ -e "$FAKE/race" ]; then cat "$FAKE/race" >"$FAKE/installed"; fi
-case " $* " in *" --allow-downgrades "*) ;; *) if dpkg --compare-versions "$number" lt "$(cat "$FAKE/installed")"; then echo "E: Packages were downgraded"; exit 100; fi ;; esac
+case " $* " in *" --refuse-downgrade "*) if dpkg --compare-versions "$number" lt "$(cat "$FAKE/installed")"; then echo "dpkg: will not downgrade"; exit 0; fi ;; esac
 echo "$number" >"$FAKE/installed"
 cat "$file" >"$FAKE/build"
 if [ -e "$FAKE/other" ]; then cat "$FAKE/other" >"$FAKE/build"; fi
-echo x >"$FAKE/list.new"; /bin/mv "$FAKE/list.new" "$FAKE/list"
+echo x >"$FAKE/list.new"; /bin/mv "$FAKE/list.new" "$FAKE/list"; echo x >"$FAKE/md5sums"
+moment unpacked
 echo half-configured >"$FAKE/state"
 if [ "$when" = during ]; then power_goes; exit 1; fi
-if [ "$(cat "$FAKE/configure" 2>/dev/null)" = "$number" ]; then echo "E: postinst"; exit 100; fi
+if [ "$(cat "$FAKE/configure" 2>/dev/null)" = "$number" ]; then echo "dpkg: error: postinst"; exit 1; fi
 echo installed >"$FAKE/state"
 if [ "$when" = after ]; then power_goes; fi
 exit 0''')
+        # As the real one, it would take the package "indexed" of a repository in place of a file with the same version. The file "needs" names
+        # what else the package needs.
+        self.stand_in("apt-get", '''echo "$*" >>"$FAKE/apt"
+if (: >&9) 2>/dev/null; then echo "The lock got as far as apt." >>"$FAKE/leak"; fi
+if [ -e "$FAKE/refuse" ]; then echo "E: held"; exit 100; fi
+for file; do :; done
+case " $* " in
+*" --simulate "*)
+  number=$(sed -n "s/^Version: //p" "$file")
+  case " $* " in *" --allow-downgrades "*) ;; *) if dpkg --compare-versions "$number" lt "$(cat "$FAKE/installed")"; then echo "E: Packages were downgraded"; exit 100; fi ;; esac
+  for one in $(cat "$FAKE/needs" 2>/dev/null); do echo "Inst $one (1.0 Debian:13/stable [arm64])"; done
+  echo "Inst qubix-os [0] ($number local-deb [arm64])" ;;
+*" $(cat "$FAKE/needs" 2>/dev/null) ") if [ ! -e "$FAKE/offline" ]; then rm -f "$FAKE/needs"; fi ;;
+*) if [ -e "$FAKE/indexed" ]; then cat "$FAKE/indexed" >"$FAKE/build"; fi ;;
+esac''')
         # An address is a file in the folder web, without its https://.
         self.stand_in("curl", '''for url; do :; done
 echo "$url" >>"$FAKE/asked"
@@ -349,7 +374,8 @@ output=/dev/stdout
 while [ $# -gt 0 ]; do if [ "$1" = --output ]; then output=$2; fi; shift; done
 [ -f "$FAKE/web/${url#https://}" ] || exit 22
 case $url in *.deb) while [ -e "$FAKE/slow" ]; do sleep 0.05; done; if [ -e "$FAKE/meanwhile" ]; then cat "$FAKE/meanwhile" >"$FAKE/installed"; fi ;; esac
-cat "$FAKE/web/${url#https://}" >"$output"''')
+cat "$FAKE/web/${url#https://}" >"$output"
+case $url in *.deb) moment package ;; *.json) moment manifest ;; esac''')
         self.put("uid", "0")
         self.put("free", "1000000")
         self.put("installed", "0.1.0")
@@ -358,6 +384,7 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
     def put(self, path, data):
         if path == "installed":
             self.put("build", self.fake_deb(data))
+            self.put("md5sums", "x")
             self.put("list.new", "x")
             os.replace(self.at / "list.new", self.at / "list")
         path = self.at / path
@@ -527,7 +554,7 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
         self.put("runs", "")
         said = self.update("--install")
         self.assertEqual((said["installed_version"], said["rollback_version"], said["changed"], said["restart_required"]), ("0.2.0", "0.1.0", True, True))
-        self.assertIn(f"{self.cache}/packages/{hashlib.sha256(self.fake_deb('0.2.0')).hexdigest()}.deb", (self.at / "apt").read_text(encoding="utf-8"))
+        self.assertIn(f"{self.cache}/packages/{hashlib.sha256(self.fake_deb('0.2.0')).hexdigest()}.deb", (self.at / "dpkg").read_text(encoding="utf-8"))
         self.publish("0.3.0")
         self.assertEqual(self.update("--install")["rollback_version"], "0.2.0")
         self.assertFalse(self.update("--install")["changed"])
@@ -584,6 +611,7 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
         self.assertEqual((said["error"]["code"], said["changed"], said["installed_version"]), ("apt_failed", False, "0.1.0"))
         self.assertIn("0.1.0 is still there", said["message"])
         self.assertIn("E: held", (self.cache / "last-install.log").read_text(encoding="utf-8"))
+        self.assertFalse((self.at / "dpkg").exists())
         self.assertEqual(self.slots(), {"current": "0.1.0"})
         (self.at / "refuse").unlink()
         self.assertEqual(self.update("--install")["rollback_version"], "0.1.0")
@@ -823,7 +851,7 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
         for end in (signal.SIGTERM, signal.SIGKILL):
             with self.subTest(end=end):
                 shutil.rmtree(self.cache, ignore_errors=True)
-                (self.at / "apt").unlink(missing_ok=True)
+                (self.at / "dpkg").unlink(missing_ok=True)
                 self.put("installed", "0.1.0")
                 self.stop_while_apt_goes_on(end)
 
@@ -833,7 +861,7 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
         self.put("wait", "")
         running = subprocess.Popen([self.at / "bin/qubix-update", "--install", "--json"], env=self.environment, cwd=self.at, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
-            self.wait_for((self.at / "apt").exists)
+            self.wait_for((self.at / "dpkg").exists)
             running.send_signal(end)
             said = running.communicate(timeout=20)[0]
             if end == signal.SIGTERM:
@@ -844,7 +872,7 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
             for action in ("--install", "--rollback"):
                 self.assertEqual(self.update(action, status=1)["error"]["code"], "busy")
             self.assertEqual(self.slots(), {"current": "0.1.0", "pending": "0.2.0"})
-            self.assertEqual(len((self.at / "apt").read_text(encoding="utf-8").splitlines()), 1)
+            self.assertEqual(len((self.at / "dpkg").read_text(encoding="utf-8").splitlines()), 1)
         finally:
             (self.at / "wait").unlink()
         self.wait_for(lambda: (self.at / "state").read_text(encoding="utf-8") == "installed\n" and self.installed() == "0.2.0")
@@ -890,6 +918,171 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
         self.update("--install")
         self.assertEqual(self.packages(), {"current": self.fake_deb("0.3.0"), "previous": own})
 
+    # What a program does that installs the package in the file "theirs" meanwhile.
+    THEIRS = 'cat "$FAKE/theirs" >"$FAKE/build"; sed -n "s/^Version: //p" "$FAKE/theirs" >"$FAKE/installed"; echo theirs >"$FAKE/list.new"; /bin/mv "$FAKE/list.new" "$FAKE/list"'
+
+    def test_the_very_file_is_installed(self):
+        """The repository has another build with the same version and size, and apt would take that one."""
+        own, older = self.fake_deb("0.2.0") + b"our own\n", self.fake_deb("0.1.0")
+        self.put("indexed", self.fake_deb("0.2.0") + b"release\n")
+        self.keep(current=older)
+        self.assertEqual(self.update("--file", self.put_file("own.deb", own))["rollback_version"], "0.1.0")
+        self.assertEqual((self.at / "build").read_bytes(), own)
+        self.update("--rollback")
+        self.assertEqual(self.update("--rollback")["installed_version"], "0.2.0")
+        self.assertEqual(((self.at / "build").read_bytes(), self.packages()), (own, {"current": own, "previous": older}))
+        self.assertFalse((self.at / "leak").exists())
+
+    def test_what_else_a_package_needs(self):
+        self.publish("0.1.0")
+        self.publish("0.2.0")
+        self.put("needs", "hello librime")
+        self.put("offline", "")
+        said = self.update("--install", status=1)
+        self.assertEqual((said["error"]["code"], said["changed"], said["installed_version"]), ("apt_failed", False, "0.1.0"))
+        self.assertIn("still missing: hello librime", (self.cache / "last-install.log").read_text(encoding="utf-8"))
+        self.assertFalse((self.at / "dpkg").exists())
+        (self.at / "offline").unlink()
+        self.assertEqual(self.update("--install")["installed_version"], "0.2.0")
+        self.assertRegex((self.at / "apt").read_text(encoding="utf-8"), "--mark-auto .* hello librime\n")
+
+    def test_the_older_package_stays_until_the_new_one_works(self):
+        """apt put the release in the place of our own build, and then the update fails."""
+        own, release, older = self.fake_deb("0.2.0") + b"our own\n", self.fake_deb("0.2.0"), self.fake_deb("0.1.0")
+        self.publish("0.2.0")
+        self.publish("0.3.0")
+        self.put("installed", "0.2.0")
+        self.keep(current=own, previous=older)
+        download = "web/github.com/Qubik65536/qubix-os-cp0/releases/download/v0.3.0/qubix-os_0.3.0_arm64.deb"
+        self.put(download, "damaged")
+        said = self.update("--install", status=1)
+        self.assertEqual((said["error"]["code"], said["rollback_version"], self.packages()), ("download", "0.1.0", {"current": own, "previous": older}))
+        # Now it is unpacked and can't be configured. What ran before is the way back, and then all is as it was.
+        self.put(download, self.fake_deb("0.3.0"))
+        self.put("configure", "0.3.0")
+        for _ in range(2):
+            self.assertEqual(self.update("--install", status=1)["rollback_version"], "0.2.0")
+            self.assertEqual(self.packages(), {"current": own, "previous": older, "working": release, "pending": self.fake_deb("0.3.0")})
+        self.assertEqual(self.update("--check")["rollback_version"], "0.2.0")
+        self.assertEqual(self.update("--rollback")["rollback_version"], "0.1.0")
+        self.assertEqual(((self.at / "build").read_bytes(), self.packages()), (release, {"current": own, "previous": older}))
+        # Or a later one works.
+        self.update("--install", status=1)
+        self.publish("0.4.0")
+        self.assertEqual(self.update("--install")["rollback_version"], "0.2.0")
+        self.assertEqual(self.packages(), {"current": self.fake_deb("0.4.0"), "previous": release})
+
+    def test_the_card_confirms_nothing(self):
+        self.publish("0.2.0")
+        self.publish("0.3.0")
+        self.put("installed", "0.2.0")
+        for unsaved in ("/kept[.]new$", "/cache$", "/packages$", "/staging[.].*/new[.]deb$"):
+            with self.subTest(unsaved=unsaved):
+                kept = {"current": self.fake_deb("0.2.0"), "previous": self.fake_deb("0.1.0")}
+                self.keep(**kept)
+                self.put("cache/packages/other.deb", "other")
+                self.put("unsaved", unsaved)
+                said = self.update("--install", status=1)
+                (self.at / "unsaved").unlink()
+                self.assertEqual((said["error"]["code"], said["changed"], said["rollback_version"]), ("not_saved", False, "0.1.0"))
+                self.assertFalse((self.at / "dpkg").exists())
+                # Without a list that counts nothing is deleted.
+                self.assertEqual((self.cache / "packages/other.deb").exists(), unsaved in ("/kept[.]new$", "/cache$"))
+                self.assertEqual(self.update("--check")["rollback_version"], "0.1.0")
+                self.assertEqual(self.update("--file", self.at / "nothing.deb", status=1)["error"]["code"], "bad_package")
+        # First the text, and then its name.
+        self.put("synced", "")
+        self.update("--install")
+        synced = (self.at / "synced").read_text(encoding="utf-8").split()
+        first = synced.index(f"{self.cache}/kept.new")
+        self.assertEqual(synced[first + 1], str(self.cache))
+        # Only the last list isn't confirmed. The version is installed, all packages stay, and the next run knows what they are.
+        self.put("then-unpacked", 'echo "/kept[.]new$" >"$FAKE/unsaved"')
+        said = self.update("--rollback")
+        (self.at / "unsaved").unlink()
+        self.assertEqual((said["ok"], self.installed()), (True, "0.2.0"))
+        self.assertEqual(self.slots(), {"current": "0.3.0", "previous": "0.2.0", "pending": "0.2.0"})
+        self.assertEqual(self.update("--rollback")["rollback_version"], "0.2.0")
+
+    def test_dpkg_has_lost_its_lists(self):
+        """Then dpkg --verify finds nothing wrong, as it compares nothing."""
+        for name in ("list", "md5sums"):
+            for lose in (lambda path: path.unlink(), lambda path: path.write_bytes(b"")):
+                self.publish("0.3.0")
+                self.put("installed", "0.3.0")
+                self.keep("1:1:1", current=self.fake_deb("0.2.0"), pending=self.fake_deb("0.3.0"))
+                lose(self.at / name)
+                said = self.update("--check")
+                self.assertEqual((said["installation_complete"], said["rollback_version"]), (False, "0.2.0"))
+                self.assertTrue(self.update("--install")["installation_complete"])
+                self.assertEqual(self.slots(), {"current": "0.3.0", "previous": "0.2.0"})
+
+    def test_a_damaged_list_of_packages(self):
+        current, previous = self.fake_deb("0.2.0"), self.fake_deb("0.1.0")
+        self.publish("0.2.0")
+        self.put("installed", "0.2.0")
+        self.keep(current=current, previous=previous)
+        kept = self.cache / "kept"
+        # Only the line feed at its end is missing.
+        kept.write_bytes(kept.read_bytes().rstrip(b"\n"))
+        self.assertEqual(self.update("--check")["rollback_version"], "0.1.0")
+        self.update("--install")
+        self.assertEqual(self.packages(), {"current": current, "previous": previous})
+        whole = kept.read_text(encoding="utf-8")
+        for text in (f"{whole}pending {'0' * 64} 0.3.0\n", f"{whole}pending {'0' * 64} 0.3.0\nmark", f"{whole}mark 1:1:1\n", whole[:20]):
+            with self.subTest(text=text[len(whole):]):
+                kept.write_text(text, encoding="utf-8")
+                for action in ("--check", "--install", "--rollback"):
+                    self.assertEqual(self.update(action, status=1)["error"]["code"], "damaged_record")
+                self.assertEqual((kept.read_text(encoding="utf-8"), len(list((self.cache / "packages").iterdir()))), (text, 2))
+
+    def test_the_package_changes_after_it_was_checked(self):
+        self.publish("0.2.0")
+        self.keep(current=self.fake_deb("0.1.0"))
+        self.stand_in("sync", 'case $1 in */new.deb) echo x >>"$1" ;; esac')
+        said = self.update("--install", status=1)
+        self.assertEqual((said["error"]["code"], said["changed"]), ("download", False))
+        self.assertFalse((self.at / "dpkg").exists())
+        self.assertEqual(self.slots(), {"current": "0.1.0"})
+
+    def test_another_build_of_the_same_version_meanwhile(self):
+        own, older = self.fake_deb("0.2.0") + b"our own\n", self.fake_deb("0.1.0")
+        self.publish("0.3.0")
+        self.put("installed", "0.2.0")
+        self.put("build", own)
+        self.keep(current=own, previous=older)
+        self.put("theirs", self.fake_deb("0.2.0"))
+        self.put("then-package", self.THEIRS)
+        said = self.update("--install", status=1)
+        self.assertEqual((said["error"]["code"], said["rollback_version"]), ("changed", "0.1.0"))
+        self.assertFalse((self.at / "dpkg").exists())
+        self.assertEqual(self.packages(), {"current": own, "previous": older})
+
+    def test_check_looks_again_after_the_network(self):
+        self.publish("0.3.0")
+        self.put("theirs", self.fake_deb("0.3.0"))
+        # During the question, and while dpkg reads the files.
+        for moment in ("manifest", "verify"):
+            with self.subTest(moment=moment):
+                self.put("installed", "0.2.0")
+                self.keep(current=self.fake_deb("0.2.0"), previous=self.fake_deb("0.1.0"))
+                self.put(f"then-{moment}", self.THEIRS)
+                said = self.update("--check")
+                self.assertEqual((said["installed_version"], said["update_available"], said["rollback_version"]), ("0.3.0", False, "0.2.0"))
+                self.assertEqual(self.update("--rollback")["installed_version"], "0.2.0")
+
+    def test_the_previous_one_is_what_is_installed(self):
+        self.publish("0.2.0")
+        self.put("installed", "0.2.0")
+        self.keep(previous=self.fake_deb("0.2.0"))
+        self.assertIsNone(self.update("--check")["rollback_version"])
+        said = self.update("--rollback", status=1)
+        self.assertEqual((said["error"]["code"], said["message"]), ("no_rollback", "There is no package from before the last update. Install one with --file."))
+        self.assertFalse((self.at / "dpkg").exists())
+        # A damaged one is repaired with it.
+        self.put("verify", "??5??????   /usr/lib/qubix/qubix-system\n")
+        self.assertEqual(self.update("--check")["rollback_version"], "0.2.0")
+
     def test_what_a_failure_has_changed(self):
         self.publish("0.1.0")
         self.publish("0.2.0")
@@ -932,6 +1125,7 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
         self.assertEqual((said["error"]["code"], said["installed_version"], self.installed()), ("apt_failed", "0.3.0", "0.3.0"))
         self.assertIn("0.3.0 is still there", said["message"])
         self.assertNotIn("--allow-downgrades", (self.at / "apt").read_text(encoding="utf-8"))
+        self.assertIn("--refuse-downgrade", (self.at / "dpkg").read_text(encoding="utf-8"))
         (self.at / "race").unlink()
         self.update("--file", self.put_file("old.deb", self.fake_deb("0.1.0")))
         self.assertIn("--allow-downgrades", (self.at / "apt").read_text(encoding="utf-8"))
@@ -950,7 +1144,7 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
         """A local variable of bash is also seen by every function that is called from there, such as fail and report."""
         script = (PACKAGING / "qubix-update").read_text(encoding="utf-8")
         functions = dict(re.findall(r"^(\w+)\(\) \{\n(.*?)^\}", script, re.MULTILINE | re.DOTALL))
-        used = set(re.findall(r"\$\{?(\w+)", "".join(functions[name] for name in ("report", "result_json", "finish", "settle", "become_current", "is_healthy")))) - {"said", "ok", "rollback", "complete", "status"}
+        used = set(re.findall(r"\$\{?(\w+)", "".join(functions[name] for name in ("report", "result_json", "finish", "settle", "become_current", "arrive", "look", "is_healthy")))) - {"before", "round", "said", "ok", "rollback", "complete", "status"}
         self.assertLessEqual({"answer_file", "newest", "installed", "code", "is_owner", "back", "pending", "health"}, used)
         for name, body in functions.items():
             for line in re.findall(r"\blocal (.*)", body):
@@ -1033,7 +1227,7 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
     def test_terminal_is_closed(self):
         self.publish("0.1.0")
         self.publish("0.2.0")
-        asked, apt, unit = self.at / "asked", self.at / "apt", self.at / "unit"
+        asked, apt, unit = self.at / "asked", self.at / "dpkg", self.at / "unit"
         moments = {
             "slow": lambda: asked.exists() and ".deb" in asked.read_text(encoding="utf-8"),
             "wait": lambda: apt.exists(),
@@ -1080,7 +1274,7 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
         os.set_blocking(program.stderr.fileno(), False)
         time.sleep(1)
         self.assertFalse(program.stderr.read())
-        self.wait_for(lambda: (self.at / "apt").exists())
+        self.wait_for(lambda: (self.at / "dpkg").exists())
         self.assertIn(b"You may close this now", program.stderr.read())
         (self.at / "wait").unlink()
         os.set_blocking(program.stderr.fileno(), True)
@@ -1156,6 +1350,21 @@ exit $status""")
         (self.at / "keyrings/qubix-os-archive-keyring.gpg").unlink()
         self.update("--rollback")
         self.assertEqual([path.name for path in (self.at / "sources").iterdir()], ["qubix-os.sources.dpkg-removed"])
+
+    def test_going_back_to_a_version_without_a_key_fails(self):
+        """dpkg has unpacked 0.1.0, which has neither the key nor qubix-update, and can't configure it."""
+        self.publish("0.1.0")
+        self.publish("0.2.0")
+        self.update("--install")
+        self.put("sources/qubix-os.sources", "Types: deb\n")
+        self.put("then-unpacked", 'rm "$FAKE/keyrings/qubix-os-archive-keyring.gpg" "$FAKE/bin/qubix-update"')
+        self.put("configure", "0.1.0")
+        said = self.update("--rollback", status=1)
+        path = self.cache / f"packages/{hashlib.sha256(self.fake_deb('0.2.0')).hexdigest()}.deb"
+        self.assertTrue(path.exists())
+        self.assertIn(f"type sudo apt install --reinstall --allow-downgrades {path} for", said["message"])
+        self.assertNotIn("sudo qubix-update", said["message"])
+        self.assertEqual([one.name for one in (self.at / "sources").iterdir()], ["qubix-os.sources.dpkg-removed"])
 
     def test_wrong_arguments(self):
         for arguments in [("--check", "--install"), ("--file",), ("--other",), ()]:
@@ -1835,6 +2044,11 @@ class Maintainer(Scratch):
             self.script(name, *arguments)
             self.assertEqual((self.source.read_text(encoding="utf-8"), self.aside.exists()), ("mine", False))
         self.assertEqual(self.updates.stat().st_mode & 0o777, 0o755)
+        # Only 0.1.0 has no key, and the key of the version that goes is still there at this moment.
+        self.script("postrm", "upgrade", "0.1.0")
+        self.assertEqual((self.source.exists(), self.aside.read_text(encoding="utf-8"), self.key.exists()), (False, "mine", True))
+        self.script("preinst", "upgrade", "0.1.0")
+        self.assertEqual((self.source.read_text(encoding="utf-8"), self.aside.exists()), ("mine", False))
 
     def test_removing_and_coming_back(self):
         self.script("postinst", "configure", "")
