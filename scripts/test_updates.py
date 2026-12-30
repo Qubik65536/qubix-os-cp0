@@ -806,6 +806,34 @@ case $url in *.deb) moment package ;; *.json) moment manifest ;; esac''')
         self.keep(current=own, previous=older)
         self.assertEqual(self.update("--check")["rollback_version"], "0.2.0")
 
+    def test_what_an_older_run_left_is_put_right(self):
+        """As on a real device: the same build of ours was installed again and that run was cut off, then apt installed the release. Its mark is
+        old, two runs and a folder for a download are left, and there is no last result."""
+        own, release, older = self.fake_deb("0.2.0") + b"our own\n", self.fake_deb("0.2.0"), self.fake_deb("0.1.0")
+        self.publish("0.2.0")
+        self.put("installed", "0.2.0")
+        self.put("build", release)
+        self.keep("1:1:1", current=own, previous=older, pending=own)
+        for name, files in (("run.abcdef", ("log", "problem", "started", "result.json")), ("run.ghijkl", ("log", "problem", "started")), ("staging.abcdef", ())):
+            (self.cache / name).mkdir(mode=0o700)
+            for file in files:
+                self.put(f"cache/{name}/{file}", "x")
+            os.utime(self.cache / name, (time.time() - 90000,) * 2)
+        os.link(self.cache / "run.ghijkl/log", self.cache / "last-install.log")
+        before = {path: path.read_bytes() for path in self.cache.rglob("*") if path.is_file()}
+        self.assertEqual(self.update("--last-result", status=1)["error"]["code"], "no_result")
+        self.assertEqual(self.update("--check")["rollback_version"], "0.1.0")
+        # Whoever only looks changes nothing.
+        self.assertEqual({path: path.read_bytes() for path in self.cache.rglob("*") if path.is_file()}, before)
+        self.assertTrue((self.cache / "staging.abcdef").exists())
+        said = self.update("--install")
+        self.assertEqual((said["changed"], said["rollback_version"]), (False, "0.1.0"))
+        self.assertEqual(self.packages(), {"current": own, "previous": older})
+        self.assertEqual({path.name for path in self.cache.iterdir()}, {".lock", "kept", "last-install.log", "last-result.json", "packages"})
+        self.assertNotIn("mark", (self.cache / "kept").read_text(encoding="utf-8"))
+        self.assertEqual(self.update("--last-result")["rollback_version"], "0.1.0")
+        self.assertEqual(self.update("--rollback")["installed_version"], "0.1.0")
+
     def test_a_damaged_build_of_the_same_version(self):
         first, second = self.fake_deb("0.2.0"), self.fake_deb("0.2.0") + b"second\n"
         self.put("verify", "??5??????   /usr/lib/qubix/qubix-system\n")
