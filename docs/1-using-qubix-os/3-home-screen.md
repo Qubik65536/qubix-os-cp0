@@ -29,7 +29,7 @@ there are eight pages, in this order: system, radio and hardware, media, tools, 
 [official apps](6-apps/08-official-apps.md) that you installed since you have Qubix OS, get pages before the last one. A name too long for its tile scrolls.
 
 **A copy without the apps in Rust has seven pages.** On a computer, Qubix OS for Windows is such a copy, and so is one that was built without Rust.
-The page of arcade games is missing there, and the page of games has only Trace, Bank Shot and Key Lab. The CardputerZero has all eight.
+The page of arcade games is missing there, and the page of games has only Trace, Bank Shot and Key Lab. The [official package](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) for the CardputerZero has all eight.
 
 ### The Last Page
 

@@ -671,9 +671,12 @@ look_for_needed() {
   needed=$(echo "$plan" | sed -n 's/^Inst \([^ ]*\) .*/\1/p' | grep -vx qubix-os || true)
 }
 install() {
+  # What an installation from before left half done is finished first, as apt doesn't name it.
+  dpkg --force-confdef --force-confold --configure -a || true
   look_for_needed "$1" || return
   if [ -n "$needed" ]; then
-    apt-get install -y --mark-auto --no-remove $needed || return
+    # A settings file that the user changed stays. Nobody can answer the question about it here.
+    apt-get install -y --mark-auto --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $needed || return
     look_for_needed "$1" || return
     if [ -n "$needed" ]; then echo "These are still missing:" $needed; return 100; fi
   fi

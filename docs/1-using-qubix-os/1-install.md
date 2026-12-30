@@ -72,7 +72,17 @@ programs that some apps use, such as `rpicam-apps` for Camera. To leave out the 
 | Command | What It Does |
 | --- | --- |
 | `./qubix package --install` | It builds the package and installs it over USB in one step. |
-| `./qubix package` | It builds the package as `zig-out/package/qubix-os_0.1.1_arm64.deb`. Install it as above. |
+| `./qubix package` | It builds the package as `zig-out/package/qubix-os_0.1.1_arm64.deb`, with its checksum in a file beside it. |
+
+**Don't install your own package with `apt`.** Our repository may have a package with the same number and size. `apt` then installs that one instead, also with `--reinstall`.
+`./qubix package --install` installs exactly your build.
+
+**Without USB,** use the `qubix-update` of the same source. It compares the checksum and installs exactly your file. The one of the release 0.1.1 still leaves the choice to `apt`. In the folder of the repository, type:
+
+```sh
+scp zig-out/package/qubix-os_0.1.1_arm64.deb* packaging/qubix-update ada@192.0.2.7:
+ssh -t ada@192.0.2.7 "sudo apt update && sudo ./qubix-update --file ./qubix-os_0.1.1_arm64.deb"
+```
 
 ## Open It
 
@@ -119,7 +129,7 @@ Install the newer package [in the same way](#install). Your apps, settings and f
 the releases after 0.1.0, and says how to save your files and how to go back to the version before.
 
 - **Over Wi-Fi:** Add `--reinstall` after `apt install` if the version number is still the same, or `apt` keeps the old
-  one. The commands for USB have it already.
+  one. The commands for USB have it already. A package that you built yourself needs [another way](#build-the-package-yourself).
 - **A running Qubix OS** goes on with the version before, so nothing that you have open is lost. The new one starts with
   the device, or after `systemctl --user restart qubix.service`, which closes your apps.
 - **An update of the stock launcher** doesn't take the screen from Qubix OS.

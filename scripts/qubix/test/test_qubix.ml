@@ -874,7 +874,8 @@ case " $* " in
 *" $(cat "$FAKE/needs" 2>/dev/null) ") if [ -e "$FAKE/hook" ]; then echo "E: hook" >&2; exit 100; fi; rm "$FAKE/needs" ;;
 *) echo "of the repository" >"$FAKE/unpacked" ;;
 esac|} );
-    ("dpkg", {|for file; do :; done; cat "$file" >"$FAKE/unpacked"; cat >>"$FAKE/unpacked"; echo "Setting up"; echo "Restart the device once, so that it works."|});
+    ("dpkg", {|case "$*" in *"--force-confold --configure -a") : >"$FAKE/configured"; exit 1 ;; esac
+for file; do :; done; cat "$file" >"$FAKE/unpacked"; cat >>"$FAKE/unpacked"; echo "Setting up"; echo "Restart the device once, so that it works."|});
     ("journalctl", {|echo "the log of the installed one"|});
     ("systemd-run", {|echo "$*" >"$FAKE/started"; : >"$FAKE/running"|});
     ("pkill", {|if [ -e "$FAKE/pkill-status" ]; then exit "$(cat "$FAKE/pkill-status")"; fi
@@ -1312,6 +1313,7 @@ let device_apps () =
   let deb = at [ Printf.sprintf "qubix-test-%d.deb" (Unix.getpid ()) ] in
   Files.write deb "package";
   is "a package" "when it starts next.\nRestart the device once, so that it works." (Device.install_package ~serial deb);
+  check "what was half done is finished first, and a failure there stops nothing" (Sys.file_exists (at [ "configured" ]));
   check "also of the same version" (Str_find.contains (Files.read (at [ "apt" ])) "--reinstall");
   check "exactly that file, and nothing of the script" (Files.read (at [ "unpacked" ]) = "package");
   Files.write (at [ "needs" ]) "hello librime";
@@ -1321,7 +1323,7 @@ let device_apps () =
   check "then it isn't unpacked" (not (Sys.file_exists (at [ "unpacked" ])));
   Sys.remove (at [ "hook" ]);
   is "a package that needs more" "when it starts next." (Device.install_package ~serial deb);
-  check "apt installs only that" (Str_find.contains (Files.read (at [ "apt" ])) "--mark-auto --no-remove hello librime\n" && Files.read (at [ "unpacked" ]) = "package");
+  check "apt installs only that" (Str_find.contains (Files.read (at [ "apt" ])) "--mark-auto --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold hello librime\n" && Files.read (at [ "unpacked" ]) = "package");
   check "its copy on the device is gone" (not (Array.exists (fun name -> String.starts_with ~prefix:"qubix-package." name && Sys.file_exists ("/var/tmp/" ^ name ^ "/" ^ Filename.basename deb)) (Sys.readdir "/var/tmp")));
   Files.write (at [ "refuse" ]) "";
   is "a package that apt refuses" "E: held" (Device.install_package ~serial deb);

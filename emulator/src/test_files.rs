@@ -20,7 +20,8 @@ struct Own {
 
 impl Drop for Own {
     /// A thread waits for each app that ends, and removes its files. The test program waits for no such thread, but it does
-    /// for that of the test, which this is.
+    /// for that of the test, which this is. On Windows no thread of the program can start or end while this runs, so waiting
+    /// here would hold up every other test. There an app has ended when it is dropped, and this finds nothing to wait for.
     fn drop(&mut self) {
         let start = Instant::now();
         while start.elapsed() < LONGEST_END && !self.ends.iter().all(|has_ended| has_ended.load(Ordering::SeqCst)) {

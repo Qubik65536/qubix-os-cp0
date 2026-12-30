@@ -190,6 +190,7 @@ Rust stay. There are two cases in which the paths stay too, both from a file of 
 
 `./qubix package --install` copies the package to a new folder in `/var/tmp` on the device and installs it there, as root over
 [ADB](../../glossary.md). `apt` only says what else the package needs and installs that, and `dpkg` unpacks exactly this file, as in [qubix-update](21-updates-and-images.md#qubix-update). From the repository `apt` would take another build with the same version and size in its place.
+First it finishes what an installation from before left half done. A settings file of another package that the user changed stays as it is, as nobody can answer the question about it over ADB.
 
 ### The Test Copy
 

@@ -469,11 +469,17 @@ impl Drop for AppProcess {
         let Some(running) = self.running.take() else { return };
         let has_ended = self.has_ended.clone();
         ENDING.fetch_add(1, Ordering::SeqCst);
-        thread::spawn(move || {
+        let finish = move || {
             running.finish();
             has_ended.store(true, Ordering::SeqCst);
             ENDING.fetch_sub(1, Ordering::SeqCst);
-        });
+        };
+        // The tests on Windows wait here, while their thread still runs. See test_files.rs.
+        if cfg!(all(test, windows)) {
+            finish();
+        } else {
+            thread::spawn(finish);
+        }
     }
 }
 

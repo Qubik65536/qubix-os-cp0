@@ -248,11 +248,11 @@ Without `--install` you get only the file, and need no device:
 ```console
 $ ./qubix package
 /home/ada/qubix-os/zig-out/package/qubix-os_0.1.1_arm64.deb has 4 MB.
-On the device, sudo apt install ./qubix-os_0.1.1_arm64.deb installs it.
 Over USB, ./qubix package --install builds and installs it in one go.
+Without USB, copy it, its .sha256 file and packaging/qubix-update to the device, and type there: sudo ./qubix-update --file ./qubix-os_0.1.1_arm64.deb
 ```
 
-A file with the checksum of the package lies beside it, `….deb.sha256`. Copy both to the device if you install it with [`qubix-update --file`](../1-using-qubix-os/8-update-back-up-and-recover.md#update-with-qubix-update).
+The file with the checksum lies beside the package, `….deb.sha256`. Don't install your own package with `apt`, as that may take the one of our repository instead. [Build the Package Yourself](../1-using-qubix-os/1-install.md#build-the-package-yourself) has the commands for Wi-Fi.
 
 This package has all apps. On a computer without Rust for the device, the ten apps in Rust are left out and the package is smaller.
 

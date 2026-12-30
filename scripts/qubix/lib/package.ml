@@ -214,4 +214,4 @@ let make ~root =
 let build ~root =
   let* path = make ~root in
   let size = (Unix.stat path).st_size in
-  Ok (Printf.sprintf "%s has %d MB.\nOn the device, sudo apt install ./%s installs it.\nOver USB, ./qubix package --install builds and installs it in one go." path ((size + 524288) / 1048576) (Filename.basename path))
+  Ok (Printf.sprintf "%s has %d MB.\nOver USB, ./qubix package --install builds and installs it in one go.\nWithout USB, copy it, its .sha256 file and packaging/qubix-update to the device, and type there: sudo ./qubix-update --file ./%s" path ((size + 524288) / 1048576) (Filename.basename path))
