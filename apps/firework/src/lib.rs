@@ -598,7 +598,7 @@ mod tests {
         }
         assert_eq!(app.settings.pace, 0);
         press(&mut app, Key::typed('p'));
-        assert_eq!(app.notice, Notice::Changed("Colour", format!("Festival 2/{}", palette::COUNT)));
+        assert_eq!(app.notice, Notice::Changed("Colour", format!("Red-Gold 2/{}", palette::COUNT)));
         press(&mut app, Key::typed('A'));
         press(&mut app, Key::typed('m'));
         assert!(!app.settings.automatic && app.settings.sound && app.sound.is_on);

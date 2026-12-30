@@ -61,19 +61,23 @@ const fn fixed(name: &'static str, tree: Paint, lights: &'static [Rgb], glow: f3
 
 const FIXED_COUNT: usize = 6;
 
-/// The palettes with fixed colours, in the order Enter goes through them. Dusk comes first.
+/// The palettes with fixed colours, in the order Enter goes through them. Each has the names of the two colours that you see
+/// most: first that of the tree, then its other end or the white of the snow. Firework names its palettes in the same way.
 pub static FIXED: [Palette; FIXED_COUNT] = [
     // The slate blue of the ground fading into the orange of the evening sky.
-    fixed("Dusk", Paint::Gradient(hex(0x56728B), hex(0xFF7E30)), ALL_LIGHTS, 1.15),
-    fixed("Lavender", Paint::Solid(hex(0xC496FF)), ALL_LIGHTS, 1.0),
-    fixed("Gold", Paint::Solid(hex(0xFFC464)), &[RED, GREEN, BLUE, WARM_WHITE], 0.95),
-    fixed("Ice", Paint::Solid(hex(0x82C4FF)), &[RED, GOLD, GREEN, WARM_WHITE], 1.0),
-    fixed("Rose", Paint::Solid(hex(0xFF82BE)), ALL_LIGHTS, 1.0),
-    fixed("Mint", Paint::Solid(hex(0x78F0B4)), &[RED, GOLD, BLUE, WARM_WHITE], 0.9),
+    fixed("Slate-Orange", Paint::Gradient(hex(0x56728B), hex(0xFF7E30)), ALL_LIGHTS, 1.15),
+    fixed("Lavender-White", Paint::Solid(hex(0xC496FF)), ALL_LIGHTS, 1.0),
+    fixed("Gold-White", Paint::Solid(hex(0xFFC464)), &[RED, GREEN, BLUE, WARM_WHITE], 0.95),
+    fixed("Blue-White", Paint::Solid(hex(0x82C4FF)), &[RED, GOLD, GREEN, WARM_WHITE], 1.0),
+    fixed("Pink-White", Paint::Solid(hex(0xFF82BE)), ALL_LIGHTS, 1.0),
+    fixed("Mint-White", Paint::Solid(hex(0x78F0B4)), &[RED, GOLD, BLUE, WARM_WHITE], 0.9),
 ];
 
 /// How many palettes there are: the fixed ones and Theme.
 pub const COUNT: usize = FIXED_COUNT + 1;
+
+/// What the fixed palettes were called up to 0.1.1, in the same order. A saved choice with such a name still counts.
+const OLD_NAMES: [&str; FIXED_COUNT] = ["Dusk", "Lavender", "Gold", "Ice", "Rose", "Mint"];
 
 fn rgb(color: Color) -> Rgb {
     (color.r as f32, color.g as f32, color.b as f32)
@@ -94,19 +98,21 @@ fn from_theme(theme: &Theme) -> Palette {
     }
 }
 
-/// Palette number `index` (0 is Dusk, the last is Theme).
+/// Palette number `index` (0 is Slate-Orange, the last is Theme).
 pub fn palette(index: usize, theme: &Theme) -> Palette {
     FIXED.get(index).cloned().unwrap_or_else(|| from_theme(theme))
-}
-
-/// The palette whose name is `name`, in any case.
-pub fn find(name: &str) -> Option<usize> {
-    (0..COUNT).find(|&index| name_of(index).eq_ignore_ascii_case(name))
 }
 
 /// The name of palette `index`, without making it.
 pub fn name_of(index: usize) -> &'static str {
     FIXED.get(index).map_or("Theme", |palette| palette.name)
+}
+
+/// The palette whose name is `name`, or was up to 0.1.1, in any case.
+pub fn find(name: &str) -> Option<usize> {
+    (0..COUNT)
+        .find(|&index| name_of(index).eq_ignore_ascii_case(name))
+        .or_else(|| OLD_NAMES.iter().position(|old| old.eq_ignore_ascii_case(name)))
 }
 
 pub fn mix(from: Rgb, to: Rgb, amount: f32) -> Rgb {
@@ -123,7 +129,7 @@ pub fn color_at(paint: Paint, t: f32) -> Rgb {
 
 #[cfg(test)]
 pub mod tests {
-    use super::{color_at, find, name_of, palette, Paint, COUNT, FIXED};
+    use super::{color_at, find, hex, name_of, palette, Paint, Rgb, COUNT, FIXED, OLD_NAMES};
     use qubix::{Color, Theme};
 
     /// The two built-in themes, as kit/assets/themes has them.
@@ -156,13 +162,13 @@ pub mod tests {
     }
 
     #[test]
-    fn dusk_runs_from_56728b_at_the_ground_to_ff7e30_at_the_top_in_every_theme() {
+    fn slate_orange_runs_from_56728b_at_the_ground_to_ff7e30_at_the_top_in_every_theme() {
         for theme in &themes() {
-            let dusk = palette(0, theme);
-            assert_eq!(dusk.name, "Dusk");
-            assert_eq!(color_at(dusk.tree, 0.0), (86.0, 114.0, 139.0)); // #56728B
-            assert_eq!(color_at(dusk.tree, 1.0), (255.0, 126.0, 48.0)); // #FF7E30
-            assert_eq!(color_at(dusk.tree, 2.0), color_at(dusk.tree, 1.0)); // above the top: still the top colour
+            let first = palette(0, theme);
+            assert_eq!(first.name, "Slate-Orange");
+            assert_eq!(color_at(first.tree, 0.0), (86.0, 114.0, 139.0)); // #56728B
+            assert_eq!(color_at(first.tree, 1.0), (255.0, 126.0, 48.0)); // #FF7E30
+            assert_eq!(color_at(first.tree, 2.0), color_at(first.tree, 1.0)); // above the top: still the top colour
         }
     }
 
@@ -185,6 +191,41 @@ pub mod tests {
             assert_eq!(find(&name_of(index).to_uppercase()), Some(index));
         }
         assert_eq!(find("Plaid"), None);
+    }
+
+    #[test]
+    fn a_choice_saved_under_an_old_name_still_counts() {
+        for (index, old) in OLD_NAMES.iter().enumerate() {
+            assert_eq!(find(&old.to_lowercase()), Some(index));
+        }
+        assert_eq!(name_of(find("dusk").unwrap()), "Slate-Orange");
+    }
+
+    #[test]
+    fn a_palette_is_named_after_its_two_colours() {
+        let distance = |a: Rgb, b: Rgb| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) + (a.2 - b.2).powi(2)).sqrt();
+        for palette in &FIXED {
+            let (first, second) = palette.name.split_once('-').expect("two colours");
+            // A tree of one colour has the snow and the stars for its second one.
+            let seen = match palette.tree {
+                Paint::Solid(tree) => [tree, palette.snow],
+                Paint::Gradient(bottom, top) => [bottom, top],
+            };
+            for (word, seen) in [first, second].into_iter().zip(seen) {
+                let named = match word {
+                    "Slate" => 0x56728B,
+                    "Orange" => 0xFF7E30,
+                    "Lavender" => 0xC496FF,
+                    "Gold" => 0xFFC464,
+                    "Blue" => 0x82C4FF,
+                    "Pink" => 0xFF82BE,
+                    "Mint" => 0x78F0B4,
+                    "White" => 0xFFFFFF,
+                    _ => panic!("{word} is no colour"),
+                };
+                assert!(distance(hex(named), seen) < 40.0, "{}: {word}", palette.name);
+            }
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! automatic on
-//! palette qubix
+//! palette slate-orange
 //! show lively
 //! sound off
 //! ```
@@ -92,9 +92,9 @@ mod tests {
     }
 
     #[test]
-    fn the_first_start_has_the_qubix_palette_and_a_saved_choice_stays() {
-        assert_eq!(palette::name_of(Settings::default().palette), "Qubix");
-        for name in ["Festival", "Dusk", "Gold", "Ice", "Rose", "Mint", "Theme"] {
+    fn the_first_start_has_the_colours_of_qubix_and_a_saved_choice_stays() {
+        assert_eq!(palette::name_of(Settings::default().palette), "Slate-Orange");
+        for name in ["Red-Gold", "Orange-Blue", "Gold-White", "Blue-White", "Pink-White", "Mint-White", "Theme"] {
             let saved = read(name, format!("palette {}\n", name.to_lowercase()).as_bytes());
             assert_eq!(palette::name_of(saved.palette), name);
         }

@@ -88,10 +88,11 @@ const fn fixed(name: &'static str, shells: [u32; 6], greeting: (u32, u32), scene
     }
 }
 
-/// The name of the palette that the app starts with.
-const QUBIX: &str = "Qubix";
+/// The name of the palette that the app starts with. It has the two colours of Qubix OS.
+const QUBIX: &str = "Slate-Orange";
 
-/// The palettes with fixed colours, in the order in which P goes through them.
+/// The palettes with fixed colours, in the order in which P goes through them. Each has the names of
+/// the two colours that you see most, the first one first. Christmas Tree names its palettes in the same way.
 const FIXED: [Palette; 7] = [
     // Most of its shells have the two colours of Qubix (see show.rs), and these are for the others.
     fixed(
@@ -101,38 +102,38 @@ const FIXED: [Palette; 7] = [
         [0x000408, 0x101828, 0x081018, 0x000408, 0x000810],
     ),
     fixed(
-        "Festival",
+        "Red-Gold",
         [0xFF4848, 0xFFC040, 0x4CE874, 0x4C9CFF, 0xC070FF, 0xFF74B8],
         (0xFFD070, 0xFF7EA8),
         [0x000008, 0x101430, 0x080C18, 0x000408, 0x000410],
     ),
-    // The slate blue and the orange of the system.
+    // The orange of the system first, and lighter steps of its blue.
     fixed(
-        "Dusk",
+        "Orange-Blue",
         [WARM_ORANGE, 0x7EA8CC, 0xFFB070, SLATE_BLUE, 0xFFD8B0, 0x9CC4E8],
         (0x9CC4E8, 0xFF9A58),
         [0x000408, 0x201820, 0x101418, 0x000408, 0x000810],
     ),
     fixed(
-        "Gold",
+        "Gold-White",
         [0xFFC050, 0xFFE0A0, 0xFF9030, 0xFFF4D8, 0xFFB028, 0xFF7040],
         (0xFFE8B0, 0xFFA838),
         [0x000000, 0x181008, 0x100C08, 0x080400, 0x080400],
     ),
     fixed(
-        "Ice",
+        "Blue-White",
         [0x60B0FF, 0xD0F0FF, 0x50E0F0, 0x8088FF, 0xFFFFFF, 0x40D0C0],
         (0xD8F4FF, 0x70B4FF),
         [0x000008, 0x001828, 0x000C18, 0x000408, 0x000810],
     ),
     fixed(
-        "Rose",
+        "Pink-White",
         [0xFF5888, 0xFFB0D0, 0xE060E0, 0xFF8060, 0xFFD8E8, 0xB070FF],
         (0xFFD0E0, 0xFF6CA0),
         [0x080008, 0x200C20, 0x100818, 0x080008, 0x080410],
     ),
     fixed(
-        "Mint",
+        "Mint-White",
         [0x50F0A0, 0xD8FFC0, 0x40D8E0, 0xA0F050, 0xF0FFE8, 0xFFE070],
         (0xD8FFE0, 0x58E0A0),
         [0x000408, 0x001C20, 0x000C10, 0x000408, 0x000808],
@@ -141,6 +142,9 @@ const FIXED: [Palette; 7] = [
 
 /// How many palettes there are: the fixed ones and Theme.
 pub const COUNT: usize = FIXED.len() + 1;
+
+/// What the fixed palettes were called up to 0.1.1, in the same order. A saved choice with such a name still counts.
+const OLD_NAMES: [&str; FIXED.len()] = ["Qubix", "Festival", "Dusk", "Gold", "Ice", "Rose", "Mint"];
 
 /// The palette made of the roles of the theme, on its background.
 fn from_theme(theme: &Theme) -> Palette {
@@ -178,7 +182,7 @@ pub fn is_qubix(index: usize) -> bool {
     name_of(index) == QUBIX
 }
 
-/// Palette number `index`: 0 is Qubix, and the last one is Theme.
+/// Palette number `index`: 0 is Slate-Orange, and the last one is Theme.
 pub fn palette(index: usize, theme: &Theme) -> Palette {
     FIXED.get(index).copied().unwrap_or_else(|| from_theme(theme))
 }
@@ -188,15 +192,17 @@ pub fn name_of(index: usize) -> &'static str {
     FIXED.get(index).map_or("Theme", |palette| palette.name)
 }
 
-/// The palette with a name, in any case.
+/// The palette with a name, or with one from before 0.1.2, in any case.
 pub fn find(name: &str) -> Option<usize> {
-    (0..COUNT).find(|index| name_of(*index).eq_ignore_ascii_case(name))
+    (0..COUNT)
+        .find(|index| name_of(*index).eq_ignore_ascii_case(name))
+        .or_else(|| OLD_NAMES.iter().position(|old| old.eq_ignore_ascii_case(name)))
 }
 
 #[cfg(test)]
 pub mod tests {
-    use super::{color, find, hex, name_of, palette, rgb, COUNT, FIXED};
-    use crate::patterns::SHELL_TONES;
+    use super::{color, find, hex, is_qubix, name_of, palette, rgb, Rgb, COUNT, FIXED, OLD_NAMES};
+    use crate::patterns::{BLUE, ORANGE, SHELL_TONES};
     use qubix::Theme;
 
     /// The two themes that come with the system, as kit/assets/themes has them.
@@ -244,6 +250,44 @@ pub mod tests {
             assert_eq!(find(&name_of(index).to_uppercase()), Some(index));
         }
         assert_eq!(find("Plaid"), None);
+    }
+
+    #[test]
+    fn a_choice_saved_under_an_old_name_still_counts() {
+        for (index, old) in OLD_NAMES.iter().enumerate() {
+            assert_eq!(find(&old.to_lowercase()), Some(index));
+        }
+        assert_eq!(name_of(find("qubix").unwrap()), "Slate-Orange");
+    }
+
+    #[test]
+    fn a_palette_is_named_after_its_two_colours() {
+        let distance = |a: Rgb, b: Rgb| (0..3).map(|at| (a[at] - b[at]).powi(2)).sum::<f32>().sqrt();
+        for (index, palette) in FIXED.iter().enumerate() {
+            let shells = &palette.tones[..SHELL_TONES as usize];
+            let (first, second) = palette.name.split_once('-').expect("two colours");
+            for (word, is_first) in [(first, true), (second, false)] {
+                let named = hex(match word {
+                    "Slate" => 0x56728B,
+                    "Orange" => 0xFF7E30,
+                    "Red" => 0xFF4646,
+                    "Gold" => 0xFFC464,
+                    "Blue" => 0x82C4FF,
+                    "Pink" => 0xFF82BE,
+                    "Mint" => 0x78F0B4,
+                    "White" => 0xFFFFFF,
+                    _ => panic!("{word} is no colour"),
+                });
+                // Most shells of the first palette have the two colours of the system, whatever its own shells are.
+                let is_there = match (is_qubix(index), is_first) {
+                    (true, true) => palette.tones[BLUE as usize] == named,
+                    (true, false) => palette.tones[ORANGE as usize] == named,
+                    (false, true) => distance(shells[0], named) < 75.0,
+                    (false, false) => shells[1..].iter().any(|shell| distance(*shell, named) < 75.0),
+                };
+                assert!(is_there, "{}: {word}", palette.name);
+            }
+        }
     }
 
     #[test]

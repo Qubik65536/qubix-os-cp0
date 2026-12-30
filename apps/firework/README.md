@@ -48,9 +48,23 @@ The city is drawn once for each palette, and after that only copied.
 
 ### Colours
 
+Each palette is named after the two colours that you see most, the first one first:
+
+| Palette | The First Colour | The Second Colour | Name up to 0.1.1 |
+| --- | --- | --- | --- |
+| Slate-Orange | `#56728B` | `#FF7E30` | Qubix |
+| Red-Gold | `#FF4848` | `#FFC040` | Festival |
+| Orange-Blue | `#FF7E30` | `#7EA8CC` | Dusk |
+| Gold-White | `#FFC050` | `#FFF4D8` | Gold |
+| Blue-White | `#60B0FF` | `#FFFFFF` | Ice |
+| Pink-White | `#FF5888` | `#FFD8E8` | Rose |
+| Mint-White | `#50F0A0` | `#F0FFE8` | Mint |
+
+The last one, Theme, takes its colours from the theme. [Christmas Tree](../christmas-tree/README.md#colours) names its palettes in the same way.
+
 A palette has six colours for shells. `Show::colours` takes two different ones, each with the same chance. Some patterns also have gold or white stars.
 
-**In the palette Qubix** 75 of 100 shells take the colours of Qubix OS instead (`QUBIX_SHELLS`), also those from the boat and those of a finale. `Show::qubix_colours` chooses one of six ways, each with the same chance. So each has 12 or 13 of 100 shells:
+**In the palette Slate-Orange** 75 of 100 shells take the colours of Qubix OS instead (`QUBIX_SHELLS`), also those from the boat and those of a finale. `Show::qubix_colours` chooses one of six ways, each with the same chance. So each has 12 or 13 of 100 shells:
 
 | First Colour | Second Colour | Trails |
 | --- | --- | --- |
@@ -161,12 +175,12 @@ The time until the kit has the picture on the screen is not in it. Measure again
 
 ```text
 automatic on
-palette qubix
+palette slate-orange
 show gentle
 sound off
 ```
 
-- **`palette`** is `qubix`, `festival`, `dusk`, `gold`, `ice`, `rose`, `mint` or `theme`.
+- **`palette`** is `slate-orange`, `red-gold`, `orange-blue`, `gold-white`, `blue-white`, `pink-white`, `mint-white` or `theme`. The old names still count.
 - **`show`** is `calm`, `gentle`, `lively`, `festive` or `wild`.
 
 A pause and the place of the boat are not saved. A line that the app does not understand is skipped. If the file cannot be read or written, the notice about the change says `Not Saved`. A file that cannot be read stays as it is.

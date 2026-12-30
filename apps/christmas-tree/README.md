@@ -30,7 +30,18 @@ behind them, to keep their own colour.
 
 ### Colours
 
-Six palettes have fixed colours, because the scene is artwork. The seventh, Theme, takes its colours from the theme, and so do all messages.
+Six palettes have fixed colours, because the scene is artwork. Each is named after the two colours that you see most:
+
+| Palette | The Tree | The Other Colour | Name up to 0.1.1 |
+| --- | --- | --- | --- |
+| Slate-Orange | `#56728B` at the Ground | `#FF7E30` at the Top | Dusk |
+| Lavender-White | `#C496FF` | The White of the Snow and the Stars | Lavender |
+| Gold-White | `#FFC464` | The Same White | Gold |
+| Blue-White | `#82C4FF` | The Same White | Ice |
+| Pink-White | `#FF82BE` | The Same White | Rose |
+| Mint-White | `#78F0B4` | The Same White | Mint |
+
+The seventh, Theme, takes its colours from the theme, and so do all messages. [Firework](../firework/README.md#colours) names its palettes in the same way.
 
 ### The Year
 
@@ -77,13 +88,14 @@ A flake sways, and a slow wind moves all of them, back and forth in about 48 s. 
 `~/.config/qubix/christmas-tree.conf` is written after each change, through a temporary file. `QUBIX_HOME` gives another home folder.
 
 ```text
-palette dusk
+palette slate-orange
 spin 0.5
 cloud 1
 snow light
 lights on
 ```
 
+- **`palette`** is the name of a palette in small letters. The old names still count.
 - **`spin`** is in radians a second, from -3 to 3. A full turn has 6.28 radians.
 - **`cloud`** is how loose the tree is, from 0.25 to 2.5.
 - **`snow`** is `off`, `light` (110 flakes) or `heavy` (260 flakes).

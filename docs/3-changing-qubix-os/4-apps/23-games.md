@@ -254,7 +254,7 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 
 | Key | What It Does |
 | --- | --- |
-| Enter · 1 to 7 | Show the next colours, or choose them: Dusk, Lavender, Gold, Ice, Rose, Mint or Theme. |
+| Enter · 1 to 7 | Show the next colours, or choose them: Slate-Orange, Lavender-White, Gold-White, Blue-White, Pink-White, Mint-White or Theme. |
 | Z C · Space | Spin the tree, or pause. |
 | F X | Loosen or tighten the tree. |
 | S · L | Change how much snow falls, or turn the lights on or off. |
@@ -263,6 +263,7 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | Choice | Why |
 | --- | --- |
 | Its colours are its own, not the theme's. Only **Theme** and the text over the scene follow the theme. | The scene is artwork, like a photo. |
+| A palette has the names of the two colours that you see most, such as Slate-Orange for `#56728B` and `#FF7E30`. A tree of one colour has the white of the snow for its second one. | The same colours were called Dusk here and Qubix in Firework, and Dusk was something else there. Now one name means the same in both, and says what you will see. |
 | Its random numbers begin with the same one each time. | The tree looks the same whenever you open it. |
 | Home shows it only where its program was built, and from Dec 10 to Jan 5. | A build without Rust leaves it out. Out of season it would take a place on Home for nothing. |
 | The year is the current one, but until Jan 5 it is the one before. | On Jan 2 the tree still stands for the last Christmas. Without a date there is no year, as a wrong one is worse than none. |
@@ -280,7 +281,7 @@ it is.
 | Space or Enter · 1 to 9 and 0 | Launch any pattern, or a certain one: Peony, Chrysanthemum, Willow, Ring, Palm, Crossette, Crackle, Strobe, Heart or Two Stages. |
 | Z C · F X | Move the boat, or make the show livelier or calmer. |
 | A · S | Turn the automatic show on or off, or pause. |
-| P · M | Show the next colours, or turn the sound on or off. The colours are Qubix, Festival, Dusk, Gold, Ice, Rose, Mint and Theme. |
+| P · M | Show the next colours, or turn the sound on or off. The colours are Slate-Orange, Red-Gold, Orange-Blue, Gold-White, Blue-White, Pink-White, Mint-White and Theme. |
 | Fn+H | Show every key with its value, then the patterns. Esc closes the list. |
 
 | Choice | Why |
@@ -288,8 +289,9 @@ it is.
 | F and X, Fn+H and Esc work as in Christmas Tree, and Z and C move left and right. | Whoever knows one of the two knows the other. F gives more, and X gives less. |
 | Space, Enter and the digits launch. In Christmas Tree they pause and change the colours. | To launch is what people come for, so it has the largest keys. The colours went to P, and the pause to S. |
 | Its colours are its own, not the theme's. Only **Theme** and the texts over the scene, except the greeting, follow the theme. | The scene is artwork, like a photo. |
-| The palette Qubix is the default. Of 100 rockets 75 are slate blue `#56728B`, orange `#FF7E30`, both in one, or stars of one with trails of the other. The rocket itself, the first flash and the last sparks have the colour too. Yours are the same. | These are the two colours of Qubix OS, in every theme. The others stay varied, so the sky doesn't get dull. |
-| It is 75 and not just over half. | A row of five has one colour, and still most rockets of every few minutes must be Qubix. |
+| The palettes are named after their two main colours, as in [Christmas Tree](#christmas-tree). A choice that was saved under an old name still counts. | Whoever knows the names of one app knows those of the other. |
+| The palette Slate-Orange is the default. Of 100 rockets 75 are slate blue `#56728B`, orange `#FF7E30`, both in one, or stars of one with trails of the other. The rocket itself, the first flash and the last sparks have the colour too. Yours are the same. | These are the two colours of Qubix OS, in every theme. The others stay varied, so the sky doesn't get dull. |
+| It is 75 and not just over half. | A row of five has one colour, and still most rockets of every few minutes must have these two. |
 | Light that is too bright for the screen keeps its colour. | It used to end in white. With 65 of 100 rockets in the two colours, fewer than half of the lit pixels had one of them, and slate blue looked silver. |
 | A fan has only small bursts. | Five large ones would look like one. |
 | The stars of slate blue are a brighter step of the same hue, and their trails are the colour itself. | The blue alone is too dark for a star at night. |

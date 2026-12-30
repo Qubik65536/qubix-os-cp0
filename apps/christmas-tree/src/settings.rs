@@ -7,7 +7,7 @@
 //! The file has "key value" lines, as the system's settings.conf has:
 //!
 //! ```text
-//! palette dusk
+//! palette slate-orange
 //! spin 0.5
 //! cloud 1
 //! snow light
@@ -184,7 +184,7 @@ mod tests {
         let text =
             "# a comment\r\n\nPALETTE = Gold\r\nspin fast\ncloud 9\nsnow Blizzard\nlights off\nsparkles 3\nnonsense\n";
         let settings = Settings::parse(text);
-        assert_eq!(settings.palette, 2); // Gold, in any case and with "="
+        assert_eq!(settings.palette, 2); // Gold-White under its old name, in any case and with "="
         assert_eq!(settings.spin, Settings::default().spin); // not a number
         assert_eq!(settings.cloud, MAX_CLOUD); // out of range: the nearest allowed
         assert_eq!(settings.snow, Settings::default().snow); // no such level

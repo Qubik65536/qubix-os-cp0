@@ -365,11 +365,26 @@ A tree of lights turns in the snow, beside the words Merry Christmas and the yea
 
 | Key | What It Does |
 | --- | --- |
-| **Enter**, or **1** to **7** | Change the colours. |
+| **Enter**, or **1** to **7** | Change the [colours](#colours). |
 | **Z C** | Turn it slower or the other way, or turn it faster. |
 | **Space** | Stop turning, or go on. |
 | **F X** | Make the cloud of lights looser or tighter. |
 | **S** · **L** | Change the snow, or turn the fairy lights on or off. |
+
+### Colours
+
+Christmas Tree and Firework name their colours in the same way: the one that you see most, and then the second one.
+
+| Name | What You See | Where |
+| --- | --- | --- |
+| Slate-Orange | The slate blue and the orange of Qubix OS. | Both |
+| Gold-White, Blue-White, Pink-White, Mint-White | One colour with white. | Both |
+| Lavender-White | A lavender tree in white snow. | Christmas Tree |
+| Red-Gold | Red and gold first, and then all the others. | Firework |
+| Orange-Blue | Orange with lighter blues. | Firework |
+| Theme | The colours of the theme in Settings. | Both |
+
+They had other names up to 0.1.1, such as Dusk and Qubix. What you chose then stays.
 
 ## Firework
 
@@ -385,7 +400,7 @@ boat was. Home shows it from Dec 20 to Jan 20.
 | **Z C** | Move the boat left or right. |
 | **F X** | Make the show livelier or calmer. |
 | **A** | Turn the automatic show off or on. With it off, only you launch. |
-| **P** | Change the colours. At first they are Qubix: most rockets are slate blue, orange or both. |
+| **P** | Change the [colours](#colours). At first they are Slate-Orange, the colours of Qubix OS. |
 | **M** | Turn the sound on or off. It is off at first. |
 | **S** | Pause, or go on. A rocket also ends a pause. |
 | **Fn+H** | Show all keys, and then the patterns. |

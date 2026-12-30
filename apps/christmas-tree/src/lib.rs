@@ -451,11 +451,11 @@ mod tests {
         let mut app = app();
         press(&mut app, Key::named(key::ENTER));
         assert_eq!(app.settings.palette, 1);
-        assert_eq!(app.notice, Notice::Changed("Colour", format!("Lavender 2/{}", palette::COUNT)));
+        assert_eq!(app.notice, Notice::Changed("Colour", format!("Lavender-White 2/{}", palette::COUNT)));
         press(&mut app, Key::typed('7'));
         assert_eq!(app.notice, Notice::Changed("Colour", "Theme 7/7".to_string()));
         press(&mut app, Key::named(key::ENTER));
-        assert_eq!(app.settings.palette, 0); // back to Dusk
+        assert_eq!(app.settings.palette, 0); // back to Slate-Orange
         press(&mut app, Key::typed('8')); // no eighth palette: only the hints
         assert_eq!((app.settings.palette, &app.notice), (0, &Notice::Hints));
     }
@@ -539,7 +539,10 @@ mod tests {
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
             let mut app = App::from_file(Some(file.clone()));
             press(&mut app, Key::typed('2'));
-            assert_eq!(app.notice, Notice::Changed("Colour", format!("Lavender 2/{}, Not Saved", palette::COUNT)));
+            assert_eq!(
+                app.notice,
+                Notice::Changed("Colour", format!("Lavender-White 2/{}, Not Saved", palette::COUNT))
+            );
             assert!(matches!(qubix::Render::handle_key(&mut app, &Key::named(key::ESC)), qubix::Action::Quit));
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
             assert_eq!(std::fs::read(&file).unwrap(), bytes);
@@ -555,7 +558,7 @@ mod tests {
         let mut app = App::new(Settings::default(), Some(blocked.join("christmas-tree.conf")));
         press(&mut app, Key::named(key::ENTER));
         assert_eq!(app.settings.palette, 1);
-        assert_eq!(app.notice, Notice::Changed("Colour", format!("Lavender 2/{}, Not Saved", palette::COUNT)));
+        assert_eq!(app.notice, Notice::Changed("Colour", format!("Lavender-White 2/{}, Not Saved", palette::COUNT)));
         assert!(app.notice.width() < WIDTH as i32 - 2 * TEXT_MARGIN);
         press(&mut app, Key::named(key::SPACE)); // a pause is never saved, and says nothing of it
         assert_eq!(app.notice, Notice::Changed("Pause", "On".to_string()));
