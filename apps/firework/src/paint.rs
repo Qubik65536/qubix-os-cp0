@@ -96,12 +96,13 @@ fn draw_boat(light: &mut Light, place: f32, palette: &Palette, time: f32) {
 mod tests {
     use super::draw;
     use crate::light::Light;
-    use crate::palette::{is_qubix, palette, tests::themes, COUNT};
+    use crate::palette::{find, name_of, palette, preferred, tests::themes, COUNT};
     use crate::particles::{MAX_PARTICLES, STEP};
     use crate::patterns::Pattern;
     use crate::scene::Scene;
     use crate::show::{Show, PACES};
     use arcade::{Random, WIDTH};
+    use std::ops::Range;
     use std::time::Instant;
 
     #[test]
@@ -135,11 +136,19 @@ mod tests {
         }
     }
 
-    /// What the lit pixels of the sky show, in parts of 100: orange, slate blue, any other colour, and no colour.
-    fn seen(palette_index: usize, seed: u64, seconds: f32) -> [f32; 4] {
+    /// The hues of a colour in degrees, below 0 for a red that is nearly pink, and how strong it is at least.
+    type Band = (Range<f32>, f32);
+    const ORANGES: Band = (10.0..36.0, 0.35);
+    const SLATE_BLUES: Band = (195.0..222.0, 0.0);
+    const REDS: Band = (-12.0..18.0, 0.35);
+    const GOLDS: Band = (28.0..52.0, 0.35);
+
+    /// What the lit pixels of the sky show, in parts of 100: the first colour, the second one, any other colour, and no
+    /// colour.
+    fn seen(palette_index: usize, [first, second]: [Band; 2], seed: u64, seconds: f32) -> [f32; 4] {
         let palette = palette(palette_index, &themes()[0]);
         let (mut light, mut scene, mut show) = (Light::new(), Scene::new(), Show::new(Random::new(seed)));
-        show.is_qubix = is_qubix(palette_index);
+        show.preferred = preferred(palette_index);
         let mut counts = [0u32; 4];
         for frame in 0..(seconds / STEP) as usize / 2 {
             show.step(true, 2);
@@ -161,10 +170,12 @@ mod tests {
                 } else {
                     240.0 + 60.0 * (red - green) / (most - least).max(1.0)
                 };
-                let kind = match (hue, (most - least) / most) {
-                    (_, 0.0..0.2) => 3,
-                    (10.0..36.0, 0.35..) => 0,
-                    (195.0..222.0, _) => 1,
+                let strength = (most - least) / most;
+                let is_in = |(hues, least): &Band| hues.contains(&hue) && strength >= *least;
+                let kind = match strength {
+                    0.0..0.2 => 3,
+                    _ if is_in(&first) => 0,
+                    _ if is_in(&second) => 1,
                     _ => 2,
                 };
                 counts[kind] += 1;
@@ -177,13 +188,25 @@ mod tests {
     #[test]
     fn the_sky_of_the_qubix_palette_shows_mostly_orange_and_slate_blue() {
         for seed in 1..3 {
-            let [orange, blue, other, none] = seen(0, seed, 240.0);
+            let [orange, blue, other, none] = seen(0, [ORANGES, SLATE_BLUES], seed, 240.0);
             assert!(orange + blue > 52.0, "{seed}: {orange} orange and {blue} blue of 100");
             assert!(orange > 25.0 && blue > 12.0, "{seed}: {orange} orange and {blue} blue of 100");
             // It is still varied, and not white.
             assert!(other > 10.0 && none < 20.0, "{seed}: {other} others and {none} without a colour of 100");
-            let [orange, blue, ..] = seen(1, seed, 240.0);
-            assert!(orange + blue < 45.0, "{seed}: Festival has {orange} orange and {blue} blue of 100");
+            let [orange, blue, ..] = seen(1, [ORANGES, SLATE_BLUES], seed, 240.0);
+            assert!(orange + blue < 45.0, "{seed}: {} has {orange} orange and {blue} blue of 100", name_of(1));
+        }
+    }
+
+    #[test]
+    fn the_sky_of_red_gold_shows_mostly_red_and_gold() {
+        let index = find("Red-Gold").unwrap();
+        for seed in 1..3 {
+            let [red, gold, other, none] = seen(index, [REDS, GOLDS], seed, 240.0);
+            assert!(red + gold > 60.0, "{seed}: {red} red and {gold} gold of 100");
+            // Red is the first in the name, and gold still shows.
+            assert!(red > gold && gold > 20.0, "{seed}: {red} red and {gold} gold of 100");
+            assert!(other > 10.0 && none < 20.0, "{seed}: {other} others and {none} without a colour of 100");
         }
     }
 

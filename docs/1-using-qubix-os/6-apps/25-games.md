@@ -230,7 +230,7 @@ Christmas Tree and Firework name their colours in the same way: the one that you
 | Slate-Orange | The slate blue and the orange of Qubix OS. | Both |
 | Gold-White, Blue-White, Pink-White, Mint-White | One colour with white. | Both |
 | Lavender-White | A lavender tree in white snow. | Christmas Tree |
-| Red-Gold | Red and gold first, and then all the others. | Firework |
+| Red-Gold | Mostly red, then gold, and now and then another colour. | Firework |
 | Orange-Blue | Orange with lighter blues. | Firework |
 | Theme | The colours of the theme in Settings. | Both |
 

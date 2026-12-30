@@ -7,6 +7,7 @@
 use qubix::{Color, Theme};
 
 use crate::patterns::{BLUE, EMBER, GOLD, HOT_BLUE, HOT_ORANGE, LIGHT_BLUE, ORANGE, SHELL_TONES, TONES, WHITE};
+use crate::show::Preferred;
 
 /// Red, green and blue, from 0 to 255.
 pub type Rgb = [f32; 3];
@@ -90,6 +91,8 @@ const fn fixed(name: &'static str, shells: [u32; 6], greeting: (u32, u32), scene
 
 /// The name of the palette that the app starts with. It has the two colours of Qubix OS.
 const QUBIX: &str = "Slate-Orange";
+/// The one palette whose other four shells are far from the two colours of its name.
+const RED_GOLD: &str = "Red-Gold";
 
 /// The palettes with fixed colours, in the order in which P goes through them. Each has the names of
 /// the two colours that you see most, the first one first. Christmas Tree names its palettes in the same way.
@@ -101,8 +104,9 @@ const FIXED: [Palette; 7] = [
         (BRIGHT_BLUE, WARM_ORANGE),
         [0x000408, 0x101828, 0x081018, 0x000408, 0x000810],
     ),
+    // Most of its shells are red, or red and gold, and the rest has all six colours.
     fixed(
-        "Red-Gold",
+        RED_GOLD,
         [0xFF4848, 0xFFC040, 0x4CE874, 0x4C9CFF, 0xC070FF, 0xFF74B8],
         (0xFFD070, 0xFF7EA8),
         [0x000008, 0x101430, 0x080C18, 0x000408, 0x000410],
@@ -177,9 +181,13 @@ fn from_theme(theme: &Theme) -> Palette {
     }
 }
 
-/// Whether most shells of palette `index` have the colours of Qubix.
-pub fn is_qubix(index: usize) -> bool {
-    name_of(index) == QUBIX
+/// The colours that most shells of palette `index` have.
+pub fn preferred(index: usize) -> Preferred {
+    match name_of(index) {
+        QUBIX => Preferred::Qubix,
+        RED_GOLD => Preferred::FirstTwo,
+        _ => Preferred::None,
+    }
 }
 
 /// Palette number `index`: 0 is Slate-Orange, and the last one is Theme.
@@ -201,8 +209,9 @@ pub fn find(name: &str) -> Option<usize> {
 
 #[cfg(test)]
 pub mod tests {
-    use super::{color, find, hex, is_qubix, name_of, palette, rgb, Rgb, COUNT, FIXED, OLD_NAMES};
+    use super::{color, find, hex, name_of, palette, preferred, rgb, Rgb, COUNT, FIXED, OLD_NAMES};
     use crate::patterns::{BLUE, ORANGE, SHELL_TONES};
+    use crate::show::Preferred;
     use qubix::Theme;
 
     /// The two themes that come with the system, as kit/assets/themes has them.
@@ -279,7 +288,7 @@ pub mod tests {
                     _ => panic!("{word} is no colour"),
                 });
                 // Most shells of the first palette have the two colours of the system, whatever its own shells are.
-                let is_there = match (is_qubix(index), is_first) {
+                let is_there = match (preferred(index) == Preferred::Qubix, is_first) {
                     (true, true) => palette.tones[BLUE as usize] == named,
                     (true, false) => palette.tones[ORANGE as usize] == named,
                     (false, true) => distance(shells[0], named) < 75.0,

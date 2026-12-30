@@ -483,6 +483,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "gps-trip", .events = device ++ "key down enter\n" ++ seconds(75) ++ "key down c\nkey down c\n", .subject = .gps, .in_documents = false },
     .{ .name = "settings", .events = device, .subject = .settings },
     .{ .name = "settings-display", .events = device ++ "key down enter\nkey down x\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-theme", .events = device ++ "key down enter\nkey down x\nkey down x\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-theme-orange", .events = device ++ "theme orange\nkey down enter\nkey down x\nkey down x\nkey down c\n", .subject = .settings, .in_documents = false },
     .{ .name = "settings-order", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down 3\n", .subject = .settings },
     .{ .name = "settings-wireless", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\n", .subject = .settings },
     .{ .name = "settings-airplane", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\nkey down x\nkey down c\n", .subject = .settings },
@@ -1034,6 +1036,8 @@ fn roleName(comptime field: []const u8) []const u8 {
     return &finished;
 }
 
+const color_rows = 6;
+
 /// Renders every colour of a theme next to its role.
 fn renderColors(context: kit.Context) void {
     const theme = context.theme;
@@ -1041,15 +1045,17 @@ fn renderColors(context: kit.Context) void {
     comptime var count: i32 = 0;
     inline for (comptime std.meta.fieldNames(@TypeOf(theme.*))) |field| {
         if (@FieldType(@TypeOf(theme.*), field) == kit.Color) {
-            const x = 8 + @divTrunc(count, 5) * 158;
-            const y = 8 + @mod(count, 5) * 32;
-            const swatch: kit.Rect = .{ .x = x, .y = y, .w = 26, .h = 26 };
+            // Two columns of six have room for all eleven.
+            const x = 8 + @divTrunc(count, color_rows) * 158;
+            const y = 5 + @mod(count, color_rows) * 27;
+            const swatch: kit.Rect = .{ .x = x, .y = y, .w = 26, .h = 24 };
             canvas.fill(swatch, @field(theme, field));
             canvas.stroke(swatch, 1, theme.text);
-            kit.mono.draw(&canvas, x + 36, y + 8, comptime roleName(field), theme.name);
+            kit.mono.draw(&canvas, x + 36, y + 7, comptime roleName(field), theme.name);
             count += 1;
         }
     }
+    comptime std.debug.assert(count <= 2 * color_rows);
 }
 
 /// Opens the switcher over three programs, each with its last frame.

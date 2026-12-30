@@ -813,10 +813,10 @@ pub const Wifi = struct {
         const first = self.state.first(self.list.count);
         var items: [6]kit.ui.ListItem = undefined;
         const shown = self.list.all()[first..@min(first + items.len, self.list.count)];
-        for (items[0..shown.len], shown) |*item, *network| item.* = .{
+        for (items[0..shown.len], shown, first..) |*item, *network, row| item.* = .{
             .label = b.format("{s}", .{network.ssid.get()}),
             .value = self.valueOf(b, network),
-            .value_color = if (network.is_active) .highlight else null,
+            .value_color = if (network.is_active) b.selectedRole(row == self.state.selected, .highlight) else null,
         };
         return b.listWindow(&self.state, items[0..shown.len], self.list.count, .{ .density = .compact, .scroll_bar = true });
     }

@@ -878,17 +878,17 @@ pub const Settings = struct {
     /// All eight controls in dense rows, so that every one shows. A line under the rows that
     /// Home shows sets the spares apart, and the row picked for a swap says so in the highlight.
     fn quickRows(self: *const Settings, b: kit.Builder) kit.Element {
+        const selected = self.selectedRow(.quick_controls);
         var items: [order_size]kit.ui.ListItem = undefined;
         for (&items, self.values.quick_controls, 0..) |*item, control, index| {
             const is_picked = self.picked == index;
             item.* = .{
                 .label = b.format("{d}  {s}", .{ index + 1, control.label() }),
                 .value = if (is_picked) "Picked" else if (index < settings.panel_rows) b.format("Row {d}", .{index + 1}) else "Spare",
-                .value_color = if (is_picked) .highlight else null,
+                .value_color = if (is_picked) b.selectedRole(index == selected, .highlight) else null,
             };
         }
         // Each part marks the selection only while it holds it: past its end, no row is marked.
-        const selected = self.selectedRow(.quick_controls);
         const on_home: kit.ListState = .{ .selected = selected };
         const spares: kit.ListState = .{ .selected = if (selected >= settings.panel_rows) selected - settings.panel_rows else order_size };
         return b.column(.{
@@ -1070,6 +1070,22 @@ fn expectHelp(subject: anytype, key: []const u8) !void {
         if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
     };
     try std.testing.expect(found);
+}
+
+/// The value of the row that has this label, in this role.
+fn expectValue(screen: *const Settings, theme: *const kit.Theme, label: []const u8, value: []const u8, role: kit.Role) !void {
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = theme, .status = .{} });
+    kit.ui.build(&ui, screen);
+    ui.end();
+    for (0..ui.count) |index| {
+        const row = ui.element(@intCast(index));
+        if (row.part != .row and row.part != .selected_row) continue;
+        if (!std.mem.endsWith(u8, ui.element(row.first).content.text, label)) continue;
+        const shown = ui.element(row.last);
+        try std.testing.expectEqualStrings(value, shown.content.text);
+        return std.testing.expectEqual(role, shown.style.color.?);
+    }
+    return error.NoSuchRow;
 }
 
 test "the list sums up each group" {
@@ -1842,6 +1858,39 @@ test "each screen is built without mistakes, in a small part of the frame's stor
         ui.end();
         try std.testing.expectEqual(null, ui.problem);
         try std.testing.expect(ui.used <= 192 and ui.count <= 48);
+    }
+}
+
+test "a value in the highlight has the colour of text on main where the selected row is filled" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        const on_selected: kit.Role = if (theme.selected == .fill) .text_on_main else .highlight;
+        // The first row is picked, and then the selection leaves it.
+        var screen = Settings.showing(.{}, .quick_controls, 0, 0);
+        screen.theme = theme;
+        const picked = screen.values.quick_controls[0].label();
+        try expectValue(&screen, &theme, picked, "Picked", on_selected);
+        _ = press(&screen, "x");
+        try expectValue(&screen, &theme, picked, "Picked", .highlight);
+
+        screen = Settings.showing(.{}, .wireless, 1, null);
+        screen.theme = theme;
+        _ = press(&screen, "\n");
+        try expectValue(&screen, &theme, "Lighthouse", "Connected", on_selected);
+        _ = press(&screen, "x");
+        try expectValue(&screen, &theme, "Lighthouse", "Connected", .highlight);
+
+        screen = Settings.showing(.{}, .wireless, 3, null);
+        screen.theme = theme;
+        _ = press(&screen, "\nx");
+        const bluetooth = &the_pages.bluetooth;
+        bluetooth.visible_left_ms = 120_000;
+        try expectValue(&screen, &theme, "Visible to Others", "2:00", on_selected);
+        try expectValue(&screen, &theme, "Sample Headphones", "Connected", .highlight);
+        _ = press(&screen, "xx");
+        try expectValue(&screen, &theme, "Visible to Others", "2:00", .highlight);
+        try expectValue(&screen, &theme, "Sample Headphones", "Connected", on_selected);
+        bluetooth.visible_left_ms = null;
     }
 }
 

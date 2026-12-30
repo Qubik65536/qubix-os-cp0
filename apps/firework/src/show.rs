@@ -31,9 +31,20 @@ const HEIGHTS: (f32, f32) = (52.0, 84.0);
 /// The time from one finale to the next, in seconds of the show, and the quiet after one.
 const FINALE_GAP: (f32, f32) = (60.0, 85.0);
 const AFTER_FINALE: f32 = 5.0;
-/// Of 100 shells, how many have the colours of Qubix in its palette: three for each other one, so that they are the most in
-/// every few minutes, though a sweep has five of one kind.
-const QUBIX_SHELLS: u32 = 75;
+/// Of 100 shells, how many have the preferred colours: three for each other one, so that they are the most in every few
+/// minutes, though a sweep has five of one kind.
+const PREFERRED_SHELLS: u32 = 75;
+
+/// The two colours that most shells of a palette have, so that it shows what its name says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preferred {
+    /// All six colours have the same chance, as they are near the two in the name.
+    None,
+    /// The slate blue and the orange of Qubix, which aren't among the six.
+    Qubix,
+    /// The first two of the six, and the first one most.
+    FirstTwo,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Rocket {
@@ -86,8 +97,8 @@ pub struct Show {
     finale: f32,
     /// Where the rockets of the user start.
     pub place: f32,
-    /// Most shells are slate blue, orange or both.
-    pub is_qubix: bool,
+    /// The colours that most shells have.
+    pub preferred: Preferred,
     last_pattern: Pattern,
 }
 
@@ -102,7 +113,7 @@ impl Show {
             next: 0.3,
             finale: 0.0,
             place: 160.0,
-            is_qubix: false,
+            preferred: Preferred::None,
             last_pattern: Pattern::Willow,
         };
         show.finale = show.random.range(FINALE_GAP.0, FINALE_GAP.1);
@@ -128,10 +139,16 @@ impl Show {
         Colours { first, second, trail }
     }
 
-    /// The colours of a shell: those of Qubix, or two different ones of the palette.
+    /// The first colour of the palette alone, or in one of three shells with the second one. That one has no shells of its
+    /// own, as in Red-Gold many patterns have gold stars anyway, and the sky would be more gold than red.
+    fn first_two(&mut self) -> Colours {
+        Colours { first: 0, second: u8::from(self.random.below(3) == 0), trail: None }
+    }
+
+    /// The colours of a shell: the preferred ones, or two different ones of the palette.
     fn colours(&mut self) -> Colours {
-        if self.is_qubix && self.random.chance(QUBIX_SHELLS) {
-            return self.qubix_colours();
+        if self.preferred != Preferred::None && self.random.chance(PREFERRED_SHELLS) {
+            return if self.preferred == Preferred::Qubix { self.qubix_colours() } else { self.first_two() };
         }
         let first = self.random.below(SHELL_TONES as u32) as u8;
         let second = (first + 1 + self.random.below(SHELL_TONES as u32 - 1) as u8) % SHELL_TONES;
@@ -469,7 +486,7 @@ mod tests {
     fn most_shells_of_the_qubix_palette_have_its_two_colours_and_the_rest_is_varied() {
         for (pace, seed) in [(0, 1), (1, 2), (2, 3), (4, 4), (1, 5), (1, 6)] {
             let mut show = show(seed);
-            show.is_qubix = true;
+            show.preferred = Preferred::Qubix;
             let mut before = 0;
             let mut seen: Vec<crate::patterns::Colours> = Vec::new();
             for _ in 0..steps(600.0) {
@@ -495,6 +512,25 @@ mod tests {
         // The other palettes keep to their own colours.
         let mut other = show(1);
         assert!((0..500).all(|_| !other.colours().is_qubix()));
+    }
+
+    #[test]
+    fn most_shells_have_the_first_two_colours_where_the_palette_prefers_them() {
+        for seed in 1..5 {
+            let mut show = show(seed);
+            show.preferred = Preferred::FirstTwo;
+            let shells: Vec<_> = (0..20_000).map(|_| show.colours()).collect();
+            let count = |wanted: &dyn Fn(&Colours) -> bool| shells.iter().filter(|shell| wanted(shell)).count();
+            let own = count(&|shell| shell.first < 2 && shell.second < 2);
+            assert!((15_000..16_000).contains(&own), "{seed}: {own}");
+            // Few have neither of the two, and each of the others still comes.
+            let neither = count(&|shell| shell.first >= 2 && shell.second >= 2);
+            assert!((1..2_500).contains(&neither), "{seed}: {neither}");
+            let (alone, both) =
+                (count(&|shell| shell.second == 0), count(&|shell| (shell.first, shell.second) == (0, 1)));
+            assert!(alone > 9_000 && both > 4_500, "{seed}: {alone} and {both}");
+            assert!((2..SHELL_TONES).all(|tone| count(&|shell| shell.first == tone) > 500));
+        }
     }
 
     #[test]

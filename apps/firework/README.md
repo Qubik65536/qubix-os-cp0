@@ -62,9 +62,12 @@ Each palette is named after the two colours that you see most, the first one fir
 
 The last one, Theme, takes its colours from the theme. [Christmas Tree](../christmas-tree/README.md#colours) names its palettes in the same way.
 
-A palette has six colours for shells. `Show::colours` takes two different ones, each with the same chance. Some patterns also have gold or white stars.
+A palette has six colours for shells. `Show::colours` takes two different ones, each with the same chance. Some patterns also have gold or white stars. In two palettes most shells prefer the colours of the name (`Preferred`), as the other colours are far from them.
 
-**In the palette Slate-Orange** 75 of 100 shells take the colours of Qubix OS instead (`QUBIX_SHELLS`), also those from the boat and those of a finale. `Show::qubix_colours` chooses one of six ways, each with the same chance. So each has 12 or 13 of 100 shells:
+**In the palette Red-Gold** 75 of 100 shells are red, and one in three of these turns gold or has gold in it. The others take two of the six colours. Red has more shells than gold, as many patterns have gold stars in any case. A test draws four minutes of two shows and counts the lit pixels of the sky: more than 60 of 100 must be red or gold, with more red
+than gold. With the same chance for all six colours it was about 40, and mostly gold.
+
+**In the palette Slate-Orange** 75 of 100 shells take the colours of Qubix OS instead (`PREFERRED_SHELLS`), also those from the boat and those of a finale. `Show::qubix_colours` chooses one of six ways, each with the same chance. So each has 12 or 13 of 100 shells:
 
 | First Colour | Second Colour | Trails |
 | --- | --- | --- |

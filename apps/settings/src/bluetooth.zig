@@ -847,7 +847,7 @@ pub const Bluetooth = struct {
             1 => .{
                 .label = "Visible to Others",
                 .value = if (self.visible_left_ms) |left| b.format("{d}:{d:0>2}", .{ left / 60_000, left / 1000 % 60 }) else "Off",
-                .value_color = if (self.visible_left_ms != null) .highlight else null,
+                .value_color = if (self.visible_left_ms != null) b.selectedRole(row == self.list.selected, .highlight) else null,
             },
             2 => .{ .label = "Forget All Devices", .value = if (self.savedCount() == 0) "None Saved" else b.format("{d} Saved >", .{self.savedCount()}) },
             else => device: {
@@ -855,7 +855,7 @@ pub const Bluetooth = struct {
                 break :device .{
                     .label = b.format("{s}", .{device.name.get()}),
                     .value = if (device.is_connected) "Connected" else if (device.is_paired) "Saved" else "New",
-                    .value_color = if (device.is_connected) .highlight else null,
+                    .value_color = if (device.is_connected) b.selectedRole(row == self.list.selected, .highlight) else null,
                 };
             },
         };

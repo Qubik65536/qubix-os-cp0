@@ -175,7 +175,7 @@ impl App {
         let settings = Settings::read(&store);
         sound.is_on = settings.sound;
         let mut show = Show::new(random);
-        show.is_qubix = palette::is_qubix(settings.palette);
+        show.preferred = palette::preferred(settings.palette);
         App {
             show,
             scene: Scene::new(),
@@ -295,7 +295,7 @@ impl App {
             (Some('x'), _) | (None, key::DOWN) => self.change_pace(self.settings.pace.saturating_sub(1)),
             (Some('p'), _) => {
                 self.settings.palette = (self.settings.palette + 1) % palette::COUNT;
-                self.show.is_qubix = palette::is_qubix(self.settings.palette);
+                self.show.preferred = palette::preferred(self.settings.palette);
                 self.changed("Colour", self.palette_label());
             }
             (Some('a'), _) => {

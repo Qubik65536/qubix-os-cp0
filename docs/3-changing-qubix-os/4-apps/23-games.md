@@ -314,7 +314,8 @@ it is.
 | Its colours are its own, not the theme's. Only **Theme** and the texts over the scene, except the greeting, follow the theme. | The scene is artwork, like a photo. |
 | The palettes are named after their two main colours, as in [Christmas Tree](#christmas-tree). A choice that was saved under an old name still counts. | Whoever knows the names of one app knows those of the other. |
 | The palette Slate-Orange is the default. Of 100 rockets 75 are slate blue `#56728B`, orange `#FF7E30`, both in one, or stars of one with trails of the other. The rocket itself, the first flash and the last sparks have the colour too. Yours are the same. | These are the two colours of Qubix OS, in every theme. The others stay varied, so the sky doesn't get dull. |
-| It is 75 and not just over half. | A row of five has one colour, and still most rockets of every few minutes must have these two. |
+| In Red-Gold 75 of 100 rockets are red, or red and gold. | The name says what you will see. The four other colours are far from these two, and with the same chance for all, less than half of the light in the sky was red or gold. |
+| It is 75 and not just over half. | A row of five has one colour, and still most rockets of every few minutes must have the two colours. |
 | Light that is too bright for the screen keeps its colour. | It used to end in white. With 65 of 100 rockets in the two colours, fewer than half of the lit pixels had one of them, and slate blue looked silver. |
 | A fan has only small bursts. | Five large ones would look like one. |
 | The stars of slate blue are a brighter step of the same hue, and their trails are the colour itself. | The blue alone is too dark for a star at night. |
