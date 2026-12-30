@@ -31,6 +31,10 @@ pub const FLASH: f32 = 0.9;
 const SLICE: f32 = 2.0;
 /// The first tasks come when the machine starts, and a wave takes so long.
 pub const WAVE: f32 = 30.0;
+/// Every third wave begins with so many tasks at once. The player is told some seconds before, to make room in the table.
+const SPIKE_EVERY: u32 = 3;
+pub const SPIKE: usize = 2;
+const SPIKE_NOTICE: f32 = 5.0;
 pub const HOTTEST: f32 = 100.0;
 const COOLEST: f32 = 25.0;
 /// After it got too hot the machine is slow until it is this cool again.
@@ -101,6 +105,8 @@ pub enum Event {
     /// A task in the queue needs a core now.
     Urgent(Class, u32),
     HeatRises,
+    /// Several tasks will come at once, and whether the table has too little room for them now.
+    SpikeAhead(bool),
     Missed,
     Starved,
     Refused,
@@ -124,6 +130,9 @@ pub struct Core {
     /// The points of the task that was done here last, and how long they still show.
     pub paid: u32,
     pub flash: f32,
+    /// The task that was sent away, until another one works here, and whether its cache was warm. If it comes back before
+    /// that, the switch was for nothing, and it goes on as before.
+    interrupted: Option<(u32, bool)>,
 }
 
 /// A task that waits for a device, and for how long still.
@@ -159,6 +168,8 @@ pub struct Rules {
     pub combo: u32,
     /// The deadlines met since the last clean burst or the last one that was missed.
     pub met: u32,
+    /// How long the full row of a clean burst still shows.
+    burst_flash: f32,
     is_heat_told: bool,
     pub wave: u32,
     pub timeline: Ring<[Mark; CORES], COLUMNS>,
@@ -190,6 +201,7 @@ impl Rules {
             done: 0,
             combo: 0,
             met: 0,
+            burst_flash: 0.0,
             is_heat_told: false,
             wave: first_wave,
             timeline: Ring::default(),
@@ -215,6 +227,20 @@ impl Rules {
     /// The place of the chosen task in the queue.
     pub fn chosen(&self) -> usize {
         self.queue.iter().position(|task| Some(task.pid) == self.chosen).unwrap_or(0)
+    }
+
+    /// The deadlines met in a row, for the picture. A clean burst shows all of them for a moment before it starts again.
+    pub fn met_shown(&self) -> u32 {
+        if self.burst_flash > 0.0 {
+            BURST
+        } else {
+            self.met
+        }
+    }
+
+    /// Several tasks come at once within the next seconds.
+    pub fn is_spike_ahead(&self) -> bool {
+        self.time >= WAVE - SPIKE_NOTICE && (self.wave + 1).is_multiple_of(SPIKE_EVERY)
     }
 
     /// How much a task is worth.
@@ -330,12 +356,21 @@ impl Rules {
         // The next one in its place is chosen now, so that two keys fill both cores.
         self.chosen = None;
         let is_cold = task.warm.is_some_and(|warm| warm != core);
-        task.is_hot = task.warm == Some(core);
+        // One that comes back before another has worked there gets only what it had. Else two keys would warm any cache.
+        let interrupted = self.cores[core].interrupted;
+        let had = interrupted.filter(|(pid, _)| *pid == task.pid).map(|(_, was_hot)| was_hot);
+        task.is_hot = task.warm == Some(core) && had.unwrap_or(true);
         let is_hot = task.is_hot;
         let before = self.cores[core].task.replace(task);
         (self.cores[core].ran, self.cores[core].flash) = (0.0, 0.0);
+        if had.is_some() {
+            self.cores[core].interrupted = None;
+        }
         if let Some(before) = before {
             self.cores[core].switch = SWITCH;
+            if had.is_none() {
+                self.cores[core].interrupted.get_or_insert((before.pid, before.is_hot));
+            }
             self.enqueue(before);
         }
         self.events.push(match (is_hot, is_cold) {
@@ -412,7 +447,7 @@ impl Rules {
         self.sla = (self.sla + 1.2).min(100.0);
         self.met += task.deadline.is_some() as u32;
         if self.met >= BURST {
-            self.met = 0;
+            (self.met, self.burst_flash) = (0, FLASH);
             points += BURST_POINTS * self.multiplier();
             self.sla = (self.sla + BURST_GIVES).min(100.0);
             self.heat = (self.heat - BURST_COOLS).max(COOLEST);
@@ -436,6 +471,7 @@ impl Rules {
             return;
         }
         let Some(task) = core.task.as_mut().filter(|task| !task.is_hung) else { return };
+        core.interrupted = None;
         // Only work brings its data into the cache, so a task that was sent away during the switch hasn't moved.
         if task.warm.replace(index).is_some_and(|warm| warm != index) {
             task.left += COLD;
@@ -466,9 +502,15 @@ impl Rules {
             return;
         }
         if self.policy == Policy::Rr && ran >= SLICE && !self.queue.is_empty() {
-            self.cores[index] = Core { switch: SWITCH, ..Core::default() };
+            let interrupted = Some((task.pid, task.is_hot));
+            self.cores[index] = Core { switch: SWITCH, interrupted, ..Core::default() };
             self.enqueue(task);
         }
+    }
+
+    fn miss(&mut self) {
+        (self.met, self.burst_flash) = (0, 0.0);
+        self.lose(MISSED, Event::Missed);
     }
 
     /// Time passes for those that don't run. A task too late is taken out, wherever it is.
@@ -478,8 +520,7 @@ impl Rules {
                 *deadline -= STEP;
                 if *deadline <= 0.0 {
                     self.cores[index].task = None;
-                    self.met = 0;
-                    self.lose(MISSED, Event::Missed);
+                    self.miss();
                 }
             }
         }
@@ -497,8 +538,7 @@ impl Rules {
             }
             if is_late {
                 self.queue.remove(index);
-                self.met = 0;
-                self.lose(MISSED, Event::Missed);
+                self.miss();
                 continue;
             }
             if is_starved {
@@ -521,13 +561,16 @@ impl Rules {
     }
 
     fn load(&mut self) {
+        let was_ahead = self.is_spike_ahead();
         self.time += STEP;
+        if self.is_spike_ahead() && !was_ahead {
+            self.events.push(Event::SpikeAhead(self.used() + SPIKE > SLOTS));
+        }
         if self.time >= WAVE {
             self.time = 0.0;
             self.wave += 1;
             self.events.push(Event::Wave(self.wave));
-            // Every third wave begins with a crowd.
-            (0..if self.wave.is_multiple_of(3) { 2 } else { 0 }).for_each(|_| self.fork());
+            (0..if self.wave.is_multiple_of(SPIKE_EVERY) { SPIKE } else { 0 }).for_each(|_| self.fork());
         }
         self.until_task -= STEP;
         if self.until_task <= 0.0 {
@@ -551,6 +594,7 @@ impl Rules {
             return;
         }
         self.warm_up();
+        self.burst_flash = (self.burst_flash - STEP).max(0.0);
         (0..CORES).for_each(|index| self.run(index));
         self.age();
         self.load();
@@ -652,6 +696,54 @@ pub mod tests {
     }
 
     #[test]
+    fn a_switch_that_is_taken_back_warms_no_cache() {
+        // The first task runs, others take its place without any work, and it comes back.
+        for (was_hot, others) in [(false, 1), (false, 2), (true, 1), (true, 2)] {
+            let mut rules = empty();
+            rules.enqueue(Task { warm: was_hot.then_some(0), ..task(1, 4.0) });
+            rules.dispatch(0);
+            run(&mut rules, 1.0);
+            for _ in 0..3 {
+                for pid in 2..2 + others {
+                    rules.enqueue(task(pid, 4.0));
+                    rules.chosen = Some(pid);
+                    rules.dispatch(0);
+                    run(&mut rules, SWITCH * 0.5);
+                }
+                rules.chosen = Some(1);
+                rules.events.clear();
+                rules.dispatch(0);
+                assert_eq!(rules.cores[0].task.unwrap().is_hot, was_hot, "{others}");
+                assert_eq!(rules.events[0], if was_hot { Event::Hot } else { Event::Dispatched });
+                // Also when it is sent away once more before it has worked again.
+                rules.queue.clear();
+            }
+            run(&mut rules, 5.0);
+            assert_eq!((rules.done, rules.combo), (1, 1 + was_hot as u32));
+        }
+        // After real work of another one its return is worth something.
+        let mut rules = empty();
+        rules.enqueue(task(1, 4.0));
+        rules.dispatch(0);
+        run(&mut rules, 1.0);
+        rules.enqueue(task(2, 4.0));
+        rules.dispatch(0);
+        run(&mut rules, SWITCH + 0.1);
+        rules.dispatch(0);
+        assert!(rules.cores[0].task.is_some_and(|task| task.pid == 1 && task.is_hot));
+        // The end of a time slice is no other work either.
+        let mut rules = empty();
+        rules.policy = Policy::Rr;
+        rules.enqueue(task(1, 9.0));
+        rules.enqueue(task(2, 9.0));
+        rules.dispatch(0);
+        run(&mut rules, SLICE + 0.1);
+        rules.chosen = Some(1);
+        rules.dispatch(0);
+        assert!(rules.cores[0].task.is_some_and(|task| task.pid == 1 && !task.is_hot));
+    }
+
+    #[test]
     fn the_combo_grows_twice_as_fast_with_a_warm_cache_and_a_complaint_halves_it() {
         let mut rules = empty();
         rules.finish(task(1, 0.0), 0);
@@ -699,6 +791,13 @@ pub mod tests {
         let sla = rules.sla;
         rules.finish(real_time(10), 0);
         assert!((rules.sla - sla - BURST_GIVES - 1.2).abs() < 0.01);
+        // All squares are lit for a moment, and then the next row begins.
+        assert_eq!(rules.met_shown(), BURST);
+        run(&mut rules, FLASH - 0.1);
+        assert_eq!(rules.met_shown(), BURST);
+        run(&mut rules, 0.2);
+        assert_eq!(rules.met_shown(), 0);
+        rules.heat = 90.0 - BURST_COOLS;
         assert_eq!((rules.met, rules.heat, rules.events.contains(&Event::CleanBurst)), (0, 90.0 - BURST_COOLS, true));
         // One that is missed breaks the row, on a core and in the queue.
         for is_running in [true, false] {
@@ -741,6 +840,39 @@ pub mod tests {
         rules.change_clock(Clock::Fast);
         run(&mut rules, 0.5);
         assert_eq!(told(&rules, Event::HeatRises), 1);
+    }
+
+    #[test]
+    fn a_missed_deadline_ends_the_light_of_a_clean_burst() {
+        let mut rules = empty();
+        rules.met = BURST - 1;
+        rules.finish(Task { class: Class::Rt, deadline: Some(1.0), ..task(1, 0.0) }, 0);
+        assert_eq!(rules.met_shown(), BURST);
+        rules.miss();
+        assert_eq!(rules.met_shown(), 0);
+    }
+
+    #[test]
+    fn several_tasks_at_once_are_announced_in_time_to_make_room() {
+        for (wave, is_announced) in [(1, false), (2, true), (3, false), (5, true)] {
+            for zombies in [0, 11] {
+                let mut rules = empty();
+                (rules.wave, rules.time) = (wave, WAVE - SPIKE_NOTICE - 0.5);
+                (0..zombies).for_each(|pid| assert!(rules.zombies.push(pid)));
+                run(&mut rules, 1.0);
+                let told: Vec<Event> =
+                    rules.events.iter().copied().filter(|event| matches!(event, Event::SpikeAhead(_))).collect();
+                let wanted = if is_announced { vec![Event::SpikeAhead(zombies == 11)] } else { vec![] };
+                assert_eq!((told, rules.is_spike_ahead()), (wanted, is_announced), "{wave} {zombies}");
+                // One key makes room for all of them.
+                rules.reap();
+                rules.events.clear();
+                run(&mut rules, SPIKE_NOTICE);
+                assert_eq!((rules.wave, rules.sla), (wave + 1, 100.0));
+                assert_eq!(rules.queue.len(), if is_announced { SPIKE } else { 0 });
+                assert!(!rules.is_spike_ahead() && !rules.events.contains(&Event::Refused));
+            }
+        }
     }
 
     #[test]

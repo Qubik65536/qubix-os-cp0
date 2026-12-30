@@ -200,9 +200,9 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 
 ### Apex
 
-[Source](../../../apps/apex). You drive a rally up an endless road and slide through its bends. [Its README](../../../apps/apex/README.md) explains the tires, the clock and the ghost.
+[Source](../../../apps/apex). You drive a rally up an endless road and slide through its bends. [Its README](../../../apps/apex/README.md) explains the tires, the clock, the boost and the ghost.
 
-![In Apex an orange car slides on gravel, and a sign with two arrows announces a bend to the right.](../../pictures/apex.png)
+![In Apex an orange car slides on gravel behind the outline of the ghost. A sign with two arrows announces a bend to the left, the car is 0.4 seconds behind, and a striped bar promises a boost.](../../pictures/apex.png)
 
 | Choice | Why |
 | --- | --- |
@@ -211,7 +211,12 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | K brakes, and so do X and S. | X and S lie under the thumb that steers, and you brake in a bend. |
 | The sign shows the nearest bend, not the sharpest one in sight. | You steer for the nearest one first. |
 | A tap of the handbrake counts for at least 130 ms. | A short tap would otherwise do nothing that you can feel. |
-| The walls take speed, and don't end the race. A touch costs little, and scraping along costs much. | The clock is the enemy. One mistake shouldn't cost the whole run, but the walls shouldn't steer for you either. |
+| The walls take speed, and don't end the race. A touch costs little, and scraping along costs much. | The clock is the enemy. One mistake shouldn't cost the whole run, but the walls shouldn't steer for you either: without steering nobody finishes the first stage. |
+| Finishing Stage 5 wins the rally, and the road goes on. | You have a goal that a new player can reach, and a good one still has something to do. An end there would have made the best scores of before impossible to beat. |
+| Corners in a row bring a boost, and a hard hit takes it. | A slide costs speed, so points alone made it the wrong choice against the clock. The striped bar shows what you risk. |
+| Only a slide to the side of a corner counts, and each corner once. | Sliding about on a straight road would otherwise bring a boost for nothing. |
+| The seconds to the ghost or to the target are always at the top, on both sides of the sign. | You see at once whether a corner was good. The panels at the sides are full, and there it covers little of the road. |
+| The message at the end of a stage has the time first, and the comparison on a second line. | Otherwise one would hide the other. The points of a drift stay out of it for that time, as the panel shows them anyway. |
 | A rally is the same road each time. | You can learn it, and the ghost has the same way. |
 
 ### Gridlock
@@ -234,7 +239,7 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 
 [Source](../../../apps/overclock). You are the scheduler of a computer with two cores. [Its README](../../../apps/overclock/README.md) explains the tasks, the policies, the combo and the heat.
 
-![In Overclock core C0 has just earned 212 points, C1 runs a task with a warm cache, five tasks wait, and a message says Clean Burst: Cooler Now.](../../pictures/overclock.png)
+![In Overclock core C0 has just earned 114 points, C1 runs a task with a warm cache, tasks wait in the queue, all three squares beside SLA are lit, and a message says Clean Burst: Cooler Now.](../../pictures/overclock.png)
 
 | Choice | Why |
 | --- | --- |
@@ -244,6 +249,9 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | Enter ends a hung task first. Without one it clears all zombies, and many at once give far more points. | One key is enough, and a hung core is the more urgent one. A key for each zombie was only work. Now you decide how long you dare to wait. |
 | A core with a hung task takes no other one, and a message names the key. | Otherwise sending a task there would do the work of a reap. |
 | A task that goes back to its own core works faster, and not only without a penalty. | The cache is then something to aim for. The core, a sound and the timeline show it. |
+| A task that comes back before another one has worked gets no warm cache for it. | Two quick keys would otherwise make every task faster, and double its combo. |
+| The two tasks of every third wave are announced 5 s before, and their places in the table blink. | There is time to clear the zombies, so a full table is your choice. |
+| Nothing replaces the message of a new wave. Another one waits, and one about the SLA goes first. | It says what is new, and that is the moment when most things happen. |
 | A mistake halves the combo, and doesn't end it. | One slip shouldn't take away what a minute has built. A full combo still loses two steps of the multiplier. |
 | Three deadlines met in a row cool the cores. | The fast clock meets deadlines and heats the cores, so good play pays for the next burst of speed. |
 | Points are worth more at 2x. | The heat is a risk that somebody should want to take. |

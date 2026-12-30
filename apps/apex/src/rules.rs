@@ -1,5 +1,5 @@
-//! A rally: the clock, the checkpoints, the points for drifts, and the ghost of the best run. It knows neither a screen nor a
-//! key.
+//! A rally: the clock, the checkpoints, the points and the boost for drifts, and the ghost of the best run. It knows neither a
+//! screen nor a key.
 
 use arcade::{Bounded, Ring, STEP, STEP_MS};
 
@@ -7,8 +7,10 @@ use crate::car::{Car, Input};
 use crate::track::{pressure, stage_at, Track, CHECKPOINT, STAGE};
 
 /// The time at the start, and the most that the clock can hold.
-const START_TIME: f32 = 16.0;
+const START_TIME: f32 = 14.0;
 const MOST_TIME: f32 = 30.0;
+/// Whoever finishes this stage has won the rally. The road goes on, for more points.
+pub const GOAL: u32 = 5;
 /// A drift counts from this slip angle and speed on.
 const LEAST_SLIP: f32 = 0.2;
 const LEAST_SPEED: f32 = 45.0;
@@ -16,6 +18,9 @@ const LEAST_SPEED: f32 = 45.0;
 pub const CHAIN_TIME: f32 = 1.2;
 const POINTS_PER_CHAIN: f32 = 160.0;
 pub const MOST_CHAIN: u32 = 5;
+/// Each corner of a chain after the first one is worth so many seconds of boost, when the chain ends without a hard hit.
+const BOOST_PER_CORNER: f32 = 1.0;
+pub const MOST_BOOST: f32 = 3.0;
 /// A wall that is only touched doesn't end a chain.
 const HARD_HIT: f32 = 22.0;
 /// The ghost of a stage: when it was at each mark, and how far from the middle of the road.
@@ -26,17 +31,27 @@ const PUFF_MS: u32 = 520;
 /// Hundredths of a second since the start of the stage, and pixels to the right.
 pub type Ghost = [(u16, i8); MARKS];
 
+/// What a hard hit took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loss {
+    Nothing,
+    Chain,
+    /// The boost that ran or that the chain would have brought, and the points of the chain too.
+    Boost,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Event {
     #[default]
     Slide,
-    /// Whether it took the points of a drift.
-    Wall(bool),
+    Wall(Loss),
     /// So many seconds more, as far as the clock can hold them.
     Checkpoint(f32),
-    /// The number of the stage that begins, and how much sooner than the ghost the last one ended.
-    Stage(u32, Option<f32>),
-    Banked(u32),
+    /// The last checkpoint of a stage. The number of the stage that begins, the seconds that the checkpoint gave, and how much
+    /// sooner than the ghost the last stage ended.
+    Stage(u32, f32, Option<f32>),
+    /// The points of a chain, and whether it brought a boost.
+    Banked(u32, bool),
     Hurry,
     Over,
 }
@@ -65,6 +80,11 @@ pub struct Rules {
     /// The points of the chain that goes on, not counted yet.
     pub drift: f32,
     pub chain_left: f32,
+    /// How many corners the chain has linked, and the last one of them.
+    corners: u32,
+    last_corner: i32,
+    /// The seconds of boost that are left.
+    pub boost: f32,
     pub is_over: bool,
     pub skids: Ring<Skid, 192>,
     pub puffs: Ring<Puff, 24>,
@@ -92,6 +112,9 @@ impl Rules {
             stage: 1,
             drift: 0.0,
             chain_left: 0.0,
+            corners: 0,
+            last_corner: 0,
+            boost: 0.0,
             is_over: false,
             skids: Ring::default(),
             puffs: Ring::default(),
@@ -112,18 +135,51 @@ impl Rules {
         (1 + (self.drift / POINTS_PER_CHAIN) as u32).min(MOST_CHAIN)
     }
 
-    /// How far the car is in its stage, from 0 to 1.
+    /// How far the car is in the stage that counts, from 0 to 1. A car that crosses the end too late stays at the end.
     pub fn progress(&self) -> f32 {
-        (self.car.y % STAGE) / STAGE
+        ((self.car.y - self.stage_start()) / STAGE).clamp(0.0, 1.0)
+    }
+
+    pub fn is_won(&self) -> bool {
+        self.stage > GOAL
+    }
+
+    /// The seconds of boost that the chain brings if it ends without a hard hit.
+    pub fn pending_boost(&self) -> f32 {
+        (self.corners.saturating_sub(1) as f32 * BOOST_PER_CORNER).min(MOST_BOOST)
+    }
+
+    fn stage_start(&self) -> f32 {
+        (self.stage - 1) as f32 * STAGE
     }
 
     pub fn is_drifting(&self) -> bool {
         self.car.slip().abs() >= LEAST_SLIP && self.car.speed() >= LEAST_SPEED && self.car.is_sliding
     }
 
+    /// The speed that a stage asks for: whoever drives at it gets back at each checkpoint what the way there took.
+    fn target_speed(stage: u32) -> f32 {
+        66.0 + 42.0 * pressure(stage)
+    }
+
     /// The time for the way to the next checkpoint. It gets shorter with each stage, but always leaves some to spare.
     fn extension(stage: u32) -> f32 {
-        CHECKPOINT / (62.0 + 42.0 * pressure(stage))
+        CHECKPOINT / Rules::target_speed(stage)
+    }
+
+    /// How many seconds the car is behind the ghost at this place, or behind the target speed in a stage without one. Below
+    /// zero it is ahead.
+    pub fn behind(&self) -> f32 {
+        let place = (self.car.y - self.stage_start()).clamp(0.0, STAGE);
+        let time = match &self.ghost {
+            Some(ghost) => {
+                let last = ((place / MARK) as usize).min(MARKS - 2);
+                let (from, to) = (f32::from(ghost[last].0), f32::from(ghost[last + 1].0));
+                (from + (to - from) * (place / MARK - last as f32)) / 100.0
+            }
+            None => place / Rules::target_speed(self.stage),
+        };
+        self.stage_time - time
     }
 
     /// Where the ghost is now: its distance, and how far from the middle of the road.
@@ -133,7 +189,7 @@ impl Rules {
         let next = ghost.iter().position(|(time, _)| f32::from(*time) > now)?.max(1);
         let ((from, a), (to, b)) = (ghost[next - 1], ghost[next]);
         let part = ((now - f32::from(from)) / f32::from(to - from).max(1.0)).clamp(0.0, 1.0);
-        let start = (self.stage - 1) as f32 * STAGE;
+        let start = self.stage_start();
         let offset = f32::from(a) + (f32::from(b) - f32::from(a)) * part;
         Some((start + (next as f32 - 1.0 + part) * MARK, offset))
     }
@@ -145,10 +201,22 @@ impl Rules {
 
     fn bank(&mut self) {
         let points = (self.drift * self.multiplier() as f32) as u32;
-        self.drift = 0.0;
+        let boost = self.pending_boost();
+        (self.drift, self.corners, self.last_corner) = (0.0, 0, 0);
+        self.boost = self.boost.max(boost);
         if points > 0 {
             self.score = self.score.saturating_add(points);
-            self.events.push(Event::Banked(points));
+            self.events.push(Event::Banked(points, boost > 0.0));
+        }
+    }
+
+    /// Counts a corner once, and only for a slide to its side. So nobody gets a boost for sliding about on a straight road.
+    fn link_corner(&mut self) {
+        let corner = self.track.at(self.car.y).corner;
+        // A car that slides to the right points to the right of where it goes.
+        if corner != self.last_corner && corner as f32 * self.car.slip() < 0.0 {
+            self.last_corner = corner;
+            self.corners += 1;
         }
     }
 
@@ -156,8 +224,16 @@ impl Rules {
         self.since_wall += STEP;
         if wall > HARD_HIT && self.since_wall > 0.4 {
             self.since_wall = 0.0;
-            self.events.push(Event::Wall(self.drift >= 1.0));
-            (self.drift, self.chain_left) = (0.0, 0.0);
+            let loss = if self.boost > 0.0 || self.pending_boost() > 0.0 {
+                Loss::Boost
+            } else if self.drift >= 1.0 {
+                Loss::Chain
+            } else {
+                Loss::Nothing
+            };
+            self.events.push(Event::Wall(loss));
+            (self.drift, self.chain_left, self.boost) = (0.0, 0.0, 0.0);
+            (self.corners, self.last_corner) = (0, 0);
             return;
         }
         if self.is_drifting() {
@@ -165,6 +241,7 @@ impl Rules {
                 self.events.push(Event::Slide);
             }
             self.was_sliding = true;
+            self.link_corner();
             self.drift += self.car.slip().abs().min(1.0) * self.car.speed() * STEP * 1.4;
             self.chain_left = CHAIN_TIME;
             return;
@@ -194,7 +271,7 @@ impl Rules {
 
     /// Writes down when the car passes each mark of the stage.
     fn mark(&mut self) {
-        let place = self.car.y - (self.stage - 1) as f32 * STAGE;
+        let place = self.car.y - self.stage_start();
         while self.marks < MARKS && place >= self.marks as f32 * MARK {
             let offset = self.car.offset(&self.track).clamp(-100.0, 100.0) as i8;
             self.run[self.marks] = ((self.stage_time * 100.0).min(65_000.0) as u16, offset);
@@ -202,7 +279,8 @@ impl Rules {
         }
     }
 
-    fn finish_stage(&mut self) {
+    /// `more` is the time that the checkpoint at its end gave.
+    fn finish_stage(&mut self, more: f32) {
         self.mark();
         // A run that never passed the start of its stage can't be a record. This one did, as every stage follows another.
         let time = self.run[MARKS - 1].0;
@@ -211,12 +289,13 @@ impl Rules {
         self.score = self.score.saturating_add(250 * self.stage.min(20));
         self.stage += 1;
         (self.stage_time, self.marks, self.ghost) = (0.0, 0, None);
-        self.events.push(Event::Stage(self.stage, ahead));
+        self.events.push(Event::Stage(self.stage, more, ahead));
     }
 
     /// Gives time and points for a checkpoint between where the car was and where it is now. When the clock runs out in this
     /// step before the car is there, it is too late.
     fn pass_checkpoints(&mut self, from: f32) {
+        let mut more = 0.0;
         while self.car.y >= (self.checkpoints + 1) as f32 * CHECKPOINT {
             let line = (self.checkpoints + 1) as f32 * CHECKPOINT;
             let part = ((line - from) / (self.car.y - from).max(f32::EPSILON)).clamp(0.0, 1.0);
@@ -224,13 +303,13 @@ impl Rules {
                 return;
             }
             self.checkpoints += 1;
-            let more = Rules::extension(stage_at(self.car.y)).min(MOST_TIME - self.time);
+            more = Rules::extension(stage_at(self.car.y)).min(MOST_TIME - self.time);
             self.time += more;
             self.score = self.score.saturating_add(100);
             self.events.push(Event::Checkpoint(more));
         }
         if self.car.y >= self.stage as f32 * STAGE {
-            self.finish_stage();
+            self.finish_stage(more);
         }
     }
 
@@ -241,6 +320,8 @@ impl Rules {
         self.ticks = self.ticks.wrapping_add(1);
         self.track.reach(self.car.y);
         let from = self.car.y;
+        self.car.is_boosted = self.boost > 0.0;
+        self.boost = (self.boost - STEP).max(0.0);
         let contact = self.car.step(input, &self.track);
         self.stage_time += STEP;
         self.count_drift(contact.wall);
@@ -381,7 +462,7 @@ pub mod tests {
         let mut lost = Rules::new(1);
         (lost.drift, lost.chain_left) = (rules.drift, 1.0);
         lost.count_drift(HARD_HIT + 1.0);
-        assert!(lost.drift == 0.0 && lost.score == 0 && lost.events.contains(&Event::Wall(true)));
+        assert!(lost.drift == 0.0 && lost.score == 0 && lost.events.contains(&Event::Wall(Loss::Chain)));
         let mut kept = Rules::new(1);
         (kept.drift, kept.chain_left) = (rules.drift, STEP / 2.0);
         kept.count_drift(HARD_HIT - 5.0);
@@ -451,13 +532,157 @@ pub mod tests {
                 }
             }
             assert!(rules.is_over);
-            rules.checkpoints
+            (rules.checkpoints, rules.is_won())
         };
         for rally in 1..10 {
             let (nobody, clumsy) = (reached(rally, None), reached(rally, Some(20)));
-            assert!(nobody <= 7, "Rally {rally}: {nobody}");
-            assert!(clumsy >= 15, "a few touches still cost little in Rally {rally}: {clumsy}");
+            assert!(nobody.0 < 3, "nobody finishes a stage without steering in Rally {rally}: {nobody:?}");
+            assert!(clumsy.1, "a few touches still leave the goal in reach in Rally {rally}: {clumsy:?}");
         }
+    }
+
+    /// The steps to the goal, the checkpoints and the boosts of somebody who taps the handbrake at each corner.
+    fn slide_through(rally: u64, may_boost: bool) -> (u32, u32, u32) {
+        let mut rules = Rules::new(rally);
+        let (mut corner, mut tap, mut goal, mut boosts) = (0, 0, 0, 0);
+        for step in 0..60 * 1800 {
+            let mut input = driver(&rules);
+            let next = rules.track.at(rules.car.y + 15.0).corner;
+            if next != corner {
+                (corner, tap) = (next, 12);
+            }
+            if tap > 0 {
+                tap -= 1;
+                (input.steer, input.handbrake) = (corner.signum() as f32, true);
+            }
+            rules.step(input);
+            boosts += rules.events.iter().filter(|event| matches!(event, Event::Banked(_, true))).count() as u32;
+            rules.events.clear();
+            if !may_boost {
+                rules.boost = 0.0;
+            }
+            if rules.is_won() && goal == 0 {
+                goal = step;
+            }
+            if rules.is_over {
+                break;
+            }
+        }
+        assert!(goal > 0 && rules.is_over);
+        (goal, rules.checkpoints, boosts)
+    }
+
+    #[test]
+    fn linked_corners_bring_a_boost_that_is_worth_it() {
+        for rally in 1..10 {
+            let (with, without) = (slide_through(rally, true), slide_through(rally, false));
+            assert!(with.2 > 10, "Rally {rally}: {with:?}");
+            assert!(with.0 < without.0 && with.1 > without.1, "Rally {rally}: {with:?} {without:?}");
+        }
+    }
+
+    #[test]
+    fn a_corner_counts_once_and_only_for_a_slide_to_its_side() {
+        let mut rules = Rules::new(1);
+        let corner = (0..).map(|step| step as f32 * 4.0).find(|y| {
+            rules.track.reach(*y);
+            rules.track.at(*y).corner != 0
+        });
+        // On the straight start there is no corner.
+        (rules.car.velocity, rules.car.heading) = ((0.0, 100.0), 0.5);
+        rules.link_corner();
+        assert_eq!(rules.corners, 0);
+        rules.car.y = corner.unwrap() + 8.0;
+        let side = rules.track.at(rules.car.y).corner.signum() as f32;
+        for (heading, wanted) in [(-0.5, 0), (0.5, 1), (0.5, 1)] {
+            rules.car.heading = heading * side;
+            rules.link_corner();
+            assert_eq!(rules.corners, wanted, "{heading}");
+        }
+        for (corners, wanted) in [(0, 0.0), (1, 0.0), (2, 1.0), (3, 2.0), (4, 3.0), (9, MOST_BOOST)] {
+            rules.corners = corners;
+            assert_eq!(rules.pending_boost(), wanted);
+        }
+    }
+
+    #[test]
+    fn a_chain_brings_its_boost_only_without_a_hard_hit() {
+        let chain = || {
+            let mut rules = Rules::new(1);
+            (rules.drift, rules.chain_left, rules.corners) = (100.0, STEP / 2.0, 3);
+            rules
+        };
+        let mut clean = chain();
+        clean.count_drift(HARD_HIT - 1.0);
+        assert_eq!((clean.boost, clean.corners, clean.pending_boost()), (2.0, 0, 0.0));
+        assert!(clean.events.contains(&Event::Banked(100, true)));
+        clean.step(Input { gas: true, ..Input::default() });
+        assert!(clean.car.is_boosted && clean.boost < 2.0);
+        // A hard hit takes the one that runs and the one that was to come.
+        for mut hit in [chain(), clean] {
+            hit.events.clear();
+            hit.since_wall = 9.0;
+            hit.count_drift(HARD_HIT + 1.0);
+            assert_eq!((hit.boost, hit.pending_boost(), hit.drift), (0.0, 0.0, 0.0));
+            assert_eq!(hit.events[0], Event::Wall(Loss::Boost));
+        }
+    }
+
+    #[test]
+    fn the_rally_is_won_with_the_goal_and_goes_on() {
+        let mut rules = Rules::new(1);
+        while rules.stage <= GOAL {
+            assert!(!rules.is_won() && !rules.is_over);
+            rules.events.clear();
+            drive(&mut rules, 1);
+        }
+        assert!(rules.is_won() && !rules.is_over);
+        // The message for the goal still knows what the last checkpoint gave.
+        let more = rules.events.iter().find_map(|event| match event {
+            Event::Stage(stage, more, _) => Some((*stage, *more)),
+            _ => None,
+        });
+        assert!(more.is_some_and(|(stage, more)| stage == GOAL + 1 && more > 0.0), "{more:?}");
+        assert!(rules.events.contains(&Event::Checkpoint(more.unwrap().1)));
+    }
+
+    #[test]
+    fn the_way_stays_at_its_end_when_the_car_gets_there_too_late() {
+        let mut rules = before_a_line(STAGE, 0.5);
+        assert!(rules.progress() > 0.99);
+        rules.time = 0.4 * STEP;
+        rules.step(Input { gas: true, ..Input::default() });
+        assert!(rules.is_over && rules.car.y >= STAGE);
+        assert_eq!((rules.stage, rules.progress()), (1, 1.0));
+        let mut rules = before_a_line(STAGE, 0.5);
+        rules.step(Input { gas: true, ..Input::default() });
+        assert!(rules.stage == 2 && rules.progress() < 0.01);
+    }
+
+    #[test]
+    fn the_comparison_is_with_the_ghost_or_else_with_the_target() {
+        let mut rules = Rules::new(2);
+        while rules.stage == 1 {
+            drive(&mut rules, 1);
+            if rules.stage == 1 {
+                let target = rules.car.y / Rules::target_speed(1);
+                assert!((rules.behind() - (rules.stage_time - target)).abs() < 0.001);
+            }
+        }
+        let run = rules.best_run.unwrap().1;
+        let mut again = Rules::new(2);
+        again.ghost = Some(run);
+        // The same run is as fast as itself, all the way. Between two marks it is only nearly so.
+        while again.stage == 1 {
+            assert!(again.behind().abs() < 0.35, "{} {}", again.car.y, again.behind());
+            drive(&mut again, 1);
+        }
+        let mut late = Rules::new(2);
+        (late.ghost, late.car.y) = (Some(run), 10.0 * MARK);
+        late.stage_time = f32::from(run[10].0) / 100.0 + 1.5;
+        assert!((late.behind() - 1.5).abs() < 0.001);
+        late.stage_time -= 2.0;
+        assert!((late.behind() + 0.5).abs() < 0.001);
     }
 
     #[test]

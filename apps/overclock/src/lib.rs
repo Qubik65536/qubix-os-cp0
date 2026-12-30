@@ -18,6 +18,16 @@ use rules::{reaped_points, Clock, Event, Rules};
 const MESSAGE_MS: u32 = 1400;
 /// Room for the longest one, so that none needs new memory in a game.
 const LONGEST: usize = 32;
+/// These say what the next seconds bring, so for their time no other message takes their place. The next one waits.
+fn is_kept(event: Event) -> bool {
+    matches!(event, Event::Wave(_) | Event::SpikeAhead(_))
+}
+
+/// What cost some of the SLA. Of the messages that wait it is the most important one.
+fn is_loss(event: Event) -> bool {
+    matches!(event, Event::Missed | Event::Starved | Event::Refused)
+}
+
 /// A held key goes through the queue after a moment.
 const CHOOSE_WAIT: u32 = 260;
 const CHOOSE_EVERY: u32 = 110;
@@ -81,7 +91,7 @@ fn notes(event: Event, multiplier: u32) -> &'static [Note] {
         Event::Done => &DONE[(multiplier as usize - 1).min(DONE.len() - 1)],
         Event::Combo(_) => &COMBO,
         Event::CleanBurst => &CLEAN_BURST,
-        Event::Urgent(..) => &URGENT,
+        Event::Urgent(..) | Event::SpikeAhead(_) => &URGENT,
         Event::HeatRises => &HEAT_RISES,
         Event::Missed | Event::Starved | Event::Refused | Event::Hung => &LOST,
         Event::Reaped(_) => &REAP,
@@ -98,6 +108,9 @@ struct Overclock {
     choosing: Repeat,
     message: String,
     message_ms: u32,
+    /// The message on the screen may not be replaced, and this one comes after it.
+    is_kept: bool,
+    next: Option<Event>,
 }
 
 impl Overclock {
@@ -108,6 +121,8 @@ impl Overclock {
             Event::Blocked => "It Hangs: Press Ent",
             Event::CleanBurst => "Clean Burst: Cooler Now",
             Event::HeatRises => "It Gets Hot",
+            Event::SpikeAhead(true) => "Load Spike in 5s: Free PIDs",
+            Event::SpikeAhead(false) => "Load Spike in 5s",
             Event::Combo(_) | Event::Urgent(..) => "",
             Event::Reaped(zombies) if zombies > 1 => "",
             Event::Missed => "Deadline Missed",
@@ -119,7 +134,13 @@ impl Overclock {
             Event::Wave(_) => "",
             _ => return,
         };
-        self.message_ms = MESSAGE_MS;
+        if self.is_kept && self.message_ms > 0 && !is_kept(event) {
+            if is_loss(event) || !self.next.is_some_and(is_loss) {
+                self.next = Some(event);
+            }
+            return;
+        }
+        (self.message_ms, self.is_kept) = (MESSAGE_MS, is_kept(event));
         self.message.clear();
         self.message.push_str(words);
         // Writing to a string never fails.
@@ -135,6 +156,20 @@ impl Overclock {
             Event::Wave(wave) => write!(self.message, "Load Wave {wave}"),
             _ => Ok(()),
         };
+    }
+
+    /// Counts the time of a message down, and shows the one that waited for its end.
+    fn pass_message(&mut self) {
+        self.message_ms = self.message_ms.saturating_sub(STEP_MS);
+        if self.message_ms == 0 {
+            if let Some(event) = self.next.take() {
+                self.say(event);
+            }
+        }
+    }
+
+    fn forget_messages(&mut self) {
+        (self.message_ms, self.is_kept, self.next) = (0, false, None);
     }
 
     fn obey(&mut self, button: Button) {
@@ -171,6 +206,8 @@ impl Game for Overclock {
             choosing: Repeat::new(CHOOSE_WAIT, CHOOSE_EVERY),
             message: String::with_capacity(LONGEST),
             message_ms: 0,
+            is_kept: false,
+            next: None,
         }
     }
 
@@ -211,11 +248,11 @@ impl Game for Overclock {
     fn start(&mut self, seed: u64, _store: &Store) {
         self.rules = Rules::new(seed, STARTS[self.start].1);
         self.choosing.restart();
-        self.message_ms = 0;
+        self.forget_messages();
     }
 
     fn step(&mut self, pad: &mut Pad, sound: &Sound) {
-        self.message_ms = self.message_ms.saturating_sub(STEP_MS);
+        self.pass_message();
         while let Some(button) = pad.take() {
             self.obey(button);
         }
@@ -293,6 +330,8 @@ mod tests {
             Event::Blocked,
             Event::CleanBurst,
             Event::HeatRises,
+            Event::SpikeAhead(true),
+            Event::SpikeAhead(false),
             Event::Combo(5),
             Event::Urgent(class, 999),
             Event::Reaped(12),
@@ -302,16 +341,41 @@ mod tests {
             Event::Missed,
             Event::TooHot,
         ] {
+            game.forget_messages();
             game.say(event);
             assert!(!game.message.is_empty() && game.message.len() <= LONGEST && game.message_ms > 0, "{event:?}");
         }
         assert_eq!(game.message.capacity(), LONGEST);
         // These come all the time, or say all there is with their sound.
-        (game.message_ms, game.message) = (0, String::new());
+        game.forget_messages();
+        game.message.clear();
         for event in [Event::Done, Event::Dispatched, Event::Reaped(0), Event::Reaped(1)] {
             game.say(event);
         }
         assert!(game.message_ms == 0 && game.message.is_empty());
+    }
+
+    #[test]
+    fn nothing_hides_the_message_of_a_new_wave() {
+        let mut game = Overclock::load(&Store::at(None, ""));
+        let pass = |game: &mut Overclock, time: u32| (0..time.div_ceil(STEP_MS)).for_each(|_| game.pass_message());
+        game.say(Event::Hot);
+        for event in [Event::Wave(3), Event::Refused, Event::Hot] {
+            game.say(event);
+        }
+        assert_eq!(game.message, "Load Wave 3: Tasks May Hang");
+        pass(&mut game, MESSAGE_MS - 100);
+        assert_eq!(game.message, "Load Wave 3: Tasks May Hang");
+        // What cost something comes after it, and not the less important message that came later.
+        pass(&mut game, 100);
+        assert_eq!((game.message.as_str(), game.message_ms > 0), ("No Free PID", true));
+        game.say(Event::Hot);
+        assert_eq!(game.message, "L1 Cache Hit", "the others take turns at once");
+        game.say(Event::Wave(4));
+        game.say(Event::Refused);
+        game.start(5, &Store::at(None, ""));
+        pass(&mut game, 100);
+        assert_eq!((game.message_ms, game.next), (0, None));
     }
 
     #[test]

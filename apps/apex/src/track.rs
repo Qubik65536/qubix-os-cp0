@@ -16,6 +16,8 @@ const SIGN_FROM: f32 = 20.0;
 const SIGN_STEPS: usize = 55;
 /// A bend that turns less than this, in radians, needs no sign.
 const LEAST_BEND: f32 = 0.22;
+/// The last part of a stage goes back to straight.
+const STRAIGHT: f32 = 340.0;
 /// The road turns away from straight up by at most so much, in radians.
 const STEEPEST: f32 = 0.82;
 
@@ -50,6 +52,8 @@ pub struct Sample {
     /// Half of its width, measured across the road.
     pub half: f32,
     pub surface: Surface,
+    /// The number of the corner that began last. A corner to the left has it below zero, and 0 is none.
+    pub corner: i32,
 }
 
 pub struct Track {
@@ -110,6 +114,11 @@ impl Track {
             let side = if self.random.chance(18) { -side } else { side };
             let sharp = self.random.range(0.25, 0.55) + 0.3 * hard;
             self.target = (side * sharp).clamp(-STEEPEST, STEEPEST);
+            // A change that needs no sign is no corner, and neither is one that the end of the stage straightens out.
+            let turn = self.target - sample.angle;
+            if turn.abs() >= LEAST_BEND && place <= STAGE - STRAIGHT {
+                sample.corner = (sample.corner.abs() + 1) * turn.signum() as i32;
+            }
             self.bend = self.random.range(0.006, 0.011) + 0.005 * hard;
             self.left = self.random.between(26, 60) as u32 - (14.0 * hard) as u32;
         }
@@ -126,8 +135,8 @@ impl Track {
         }
         self.surface_left -= 1;
         let turn = self.bend * SPACING;
-        // The last part of a stage goes back to straight, as the next one begins so.
-        let target = if place > STAGE - 340.0 { 0.0 } else { self.target };
+        // The next stage begins straight.
+        let target = if place > STAGE - STRAIGHT { 0.0 } else { self.target };
         sample.angle += (target - sample.angle).clamp(-turn, turn);
         sample.middle += sample.angle.tan() * SPACING;
         sample.half = 39.0 - 8.0 * hard;
@@ -233,6 +242,31 @@ mod tests {
             }
             assert!(wet > 800 && gravel > 800 && wet + gravel < 9000, "{wet} {gravel}");
             assert!(straight < 7000, "{straight}");
+        }
+    }
+
+    #[test]
+    fn each_corner_has_a_number_and_the_side_to_which_the_road_turns() {
+        for seed in 1..10 {
+            let mut track = Track::new(seed);
+            let mut last = track.at(0.0);
+            assert_eq!(last.corner, 0);
+            let mut from = 0.0;
+            for step in 1..6000 {
+                let y = step as f32 * SPACING;
+                track.reach(y);
+                let now = track.at(y);
+                if now.corner != last.corner {
+                    assert_eq!(now.corner.abs(), last.corner.abs() + 1);
+                    from = last.angle;
+                }
+                // It turns only to its side, except where a stage goes back to straight.
+                let is_straight = y % STAGE > STAGE - STRAIGHT || y % STAGE < 200.0;
+                let turn = (now.angle - from) * now.corner.signum() as f32;
+                assert!(is_straight || turn > -LEAST_BEND, "{seed} {y}: {turn}");
+                last = now;
+            }
+            assert!(last.corner.abs() > 60, "{}", last.corner);
         }
     }
 

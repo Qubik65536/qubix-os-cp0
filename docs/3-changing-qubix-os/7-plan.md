@@ -8,7 +8,7 @@ A step is done when its tests pass, the documents match, and it was tried in the
 
 ## Now
 
-**We prepare 0.1.2** (Dec 29, 2026). Its changes are built and tested on a computer: names of colours that say what you see, new rules for [Overclock](4-apps/23-games.md#overclock), a guide with a first minute for each [arcade game](../1-using-qubix-os/6-apps/27-arcade-games.md),
+**We prepare 0.1.2** (Dec 29, 2026). Its changes are built and tested on a computer: names of colours that say what you see, new rules for [Overclock](4-apps/23-games.md#overclock), a goal and a boost for [Apex](4-apps/23-games.md#apex), a guide with a first minute for each [arcade game](../1-using-qubix-os/6-apps/27-arcade-games.md),
 and two repairs of [the package](3-system/20-launcher-and-package.md) and [the updates](3-system/21-updates-and-images.md). The [Changelog](../../CHANGELOG.md) has them all. The version number, the tag and the push are still to come, and the owner says yes to them first.
 
 1. We follow the [Release Checklist](9-release-checklist.md), and update the device from the published repository.
@@ -48,7 +48,7 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | How Loud a Voice in Messages Is, on the Speaker and with Headphones | Only the numbers were checked. Someone has to listen. |
 | [Low Battery](6-hardware-tests.md#16-the-battery-warning), with the Turn Off at 3% | The battery has to run down. |
 | [The New Games](4-apps/23-games.md), with Their Sounds | They keep their pace on the device, but nobody has noted how they feel with two thumbs: both ways to drive in Road Fighter, and W A S D with Space in Tank Battle. Someone has to play and listen. |
-| [The Arcade Games](4-apps/23-games.md#the-arcade-games), with Their Sounds | They run on the device, but only programs have played them there, without the screen. Someone has to say whether the keys lie well under two thumbs, whether the first minute is easy enough, and whether the later ones are fair. In Overclock it is also whether the combo, the warm cache and the warnings are easy to notice, and whether the new sounds are pleasant. |
+| [The Arcade Games](4-apps/23-games.md#the-arcade-games), with Their Sounds | They run on the device, but only programs have played them there, without the screen. Someone has to say whether the keys lie well under two thumbs, whether the first minute is easy enough, and whether the later ones are fair. In Apex it is also whether Stage 5 is a good goal, and whether the boost feels worth the risk. In Overclock it is also whether the combo, the warm cache and the warnings are easy to notice, and whether the new sounds are pleasant. |
 | [Camera](4-apps/12-camera.md) | The picture is newer than before. Someone has to say whether the delay is gone to the eye. |
 | [Tank Battle for Two](6-hardware-tests.md#20-tank-battle-for-two) | It needs a second device. Over the radio both need the same cap. |
 | [Firework at Midnight](6-hardware-tests.md#21-new-year-with-firework) | The countdown comes only on Dec 31. |

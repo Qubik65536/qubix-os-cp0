@@ -11,11 +11,13 @@ const REACH: f32 = 5.0;
 /// The last pixels of the road are a kerb. It slows the car a little and warns of the wall.
 pub const KERB: f32 = 6.0;
 const ACCELERATION: f32 = 1.1;
+/// So many times the top speed with a boost.
+const BOOST: f32 = 1.25;
 const BRAKE: f32 = 95.0;
 const HANDBRAKE: f32 = 26.0;
-/// How quickly a car loses speed along a wall. Without gas, half would be left after 0.35 s. So a touch costs little, but the
-/// walls don't steer for you.
-const SCRAPE: f32 = 2.0;
+/// How quickly a car loses speed along a wall. Without gas, half would be left after 0.14 s. A short
+/// touch still costs little, but the walls don't steer for you.
+const SCRAPE: f32 = 5.0;
 /// The turn in a second with the wheel at its end, in radians.
 const TURN: f32 = 2.2;
 const HANDBRAKE_TURN: f32 = 1.55;
@@ -49,6 +51,8 @@ pub struct Car {
     /// Its speed to the right and up the screen.
     pub velocity: (f32, f32),
     pub is_sliding: bool,
+    /// The gas takes it to a higher speed.
+    pub is_boosted: bool,
     /// The wheel follows the keys within a moment.
     wheel: f32,
 }
@@ -106,7 +110,8 @@ impl Car {
     fn pull(&mut self, input: Input, surface: Surface) {
         let (mut along, mut across) = self.along_and_across();
         if input.gas && !input.brake {
-            along += (surface.top_speed() - along) * ACCELERATION * STEP;
+            let top_speed = surface.top_speed() * if self.is_boosted { BOOST } else { 1.0 };
+            along += (top_speed - along) * ACCELERATION * STEP;
         } else {
             along -= along * 0.45 * STEP;
         }
@@ -250,6 +255,20 @@ mod tests {
                 assert!((car.x - last.x).abs() < 6.0, "it is pushed back gently: {last:?} {car:?}");
             }
             assert!(hits > 50 && car.y > 5000.0, "it always gets away again: {hits} {}", car.y);
+        }
+    }
+
+    #[test]
+    fn a_boost_makes_it_faster_and_no_wall_lets_it_through_then_either() {
+        let mut track = Track::new(1);
+        let mut car = Car { is_boosted: true, ..fast() };
+        (0..60).for_each(|_| _ = car.step(GAS, &track));
+        assert!(car.speed() > Surface::Tarmac.top_speed() + 2.0, "{}", car.speed());
+        for step in 0..20_000 {
+            let steer = [-1.0, 1.0, 0.0][step / 40 % 3];
+            track.reach(car.y);
+            car.step(Input { steer, handbrake: step % 90 < 12, ..GAS }, &track);
+            assert!(car.offset(&track).abs() <= track.at(car.y).half - REACH + 0.01 && car.speed() < 150.0);
         }
     }
 

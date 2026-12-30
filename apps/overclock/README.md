@@ -30,14 +30,14 @@ In Overclock you are the scheduler of a computer with two cores. You decide whic
 | Back to That Core | The cache is warm. The task works 1.5 times as fast until it leaves the core, and it counts more for the combo. |
 | To the Other Core | The cache is cold. The task has 0.9 s more work. |
 
-A task that is sent away during the switch hasn't run, so nothing changes for it. It has still waited as long as before.
+A task that is sent away during the switch hasn't run, so nothing changes for it. It has still waited as long as before. And the task that it interrupted gets no warm cache for coming back: as long as no other one has worked on that core, it goes on at the speed that it had. The same holds after a time slice.
 
 | Policy | What Comes First |
 | --- | --- |
 | FIFO | The task that came first. |
 | SJF | The task with the least work left. |
 | EDF | The task with the nearest deadline. |
-| RR | The task that came first. Each runs for 2 s at every clock, and then goes back to the end if others wait. |
+| RR | The task that came first. Each runs for 2 s at every clock, and then goes back to the end if others wait. The core stays empty until you send the next one. |
 
 The policy only orders the queue. You send every task yourself. A game begins with EDF.
 
@@ -63,7 +63,7 @@ The policy only orders the queue. You send every task yourself. A game begins wi
 
 **Points** are those of the task times the multiplier. Each wave adds a tenth, up to the thirtieth. At 2x they are worth half as much again. A core shows them for 0.9 s if no other task comes.
 
-**A clean burst** is three deadlines met in a row. It takes 25° of heat, and gives 6% of the SLA and 50 points times the multiplier. The three squares beside `SLA` count them, and a missed deadline empties them.
+**A clean burst** is three deadlines met in a row. It takes 25° of heat, and gives 6% of the SLA and 50 points times the multiplier. The three squares beside `SLA` count them, and a missed deadline empties them. After a clean burst all three stay lit for 0.9 s.
 
 **Zombies** come from the second wave on. About one of four tasks that are done keeps its place in the table of 12 PIDs until you reap it, and in late waves it is one of two. A reap takes all of them, for five points times their number squared: 5 for one, 45 for three and 180 for six.
 
@@ -73,7 +73,9 @@ The policy only orders the queue. You send every task yourself. A game begins wi
 
 **The timeline** shows the last 29 s of both cores. Work with a warm cache has a light line above it. It is a ring of a fixed size.
 
-**The waves** are 30 s long. Each brings tasks more quickly, with less time until their deadlines. In the first wave a task comes about every 2.6 s, and in late ones up to every 0.6 s. The first wave has three tasks at its start instead of four, 3 s more until each deadline, no zombies and no hung tasks.
+**The waves** are 30 s long. Each brings tasks more quickly, with less time until their deadlines. In the first wave a task comes about every 2.6 s, and in late ones up to every 0.6 s. Every third wave begins with a load spike of two tasks at once. A message comes 5 s before, and names the PIDs if the table has too little room at that moment. The two places blink until then. The first wave has three tasks at its start instead of four, 3 s more until each deadline, no zombies and no hung tasks.
+
+**The messages** of a new wave and of a load spike stay for their 1.4 s. Another one waits until then, and one about the SLA goes first.
 
 ## Files and Settings
 
@@ -81,7 +83,7 @@ The policy only orders the queue. You send every task yourself. A game begins wi
 
 ## Run and Test
 
-`./qubix run overclock` starts it, and `./qubix test overclock` runs its tests. They check the switch, the cache, the combo, the clean burst, the four policies, the deadlines, the zombies, the heat and the timeline. Simple players run whole games. These are the averages of 100 games each (Dec 29, 2026):
+`./qubix run overclock` starts it, and `./qubix test overclock` runs its tests. They check the switch, the cache, the combo, the clean burst, the load spike, the four policies, the deadlines, the zombies, the heat and the timeline. Simple players run whole games. These are the averages of 100 games each (Dec 29, 2026):
 
 | Player | What It Does | How Long It Lasts |
 | --- | --- | --- |

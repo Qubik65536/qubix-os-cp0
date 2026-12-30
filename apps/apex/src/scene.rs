@@ -1,15 +1,15 @@
 //! Draws the rally from above. The road always leads up the screen, so the left key always turns to the left. What lies on the
 //! road has a pattern: dashes are water, and dots are gravel.
 
-use arcade::ui::{frame, gauge, text_in_middle, text_over, turned, BODY};
+use arcade::ui::{frame, gauge, hatch, text_in_middle, text_over, turned, BODY};
 use arcade::{mix, put, Picture};
 use qubix::{text_width, Canvas, Color, Rect, Theme};
 
 use crate::car::KERB;
-use crate::rules::{Rules, CHAIN_TIME};
+use crate::rules::{Rules, CHAIN_TIME, GOAL, MOST_BOOST};
 use crate::track::{Surface, CHECKPOINT, STAGE};
 
-const PANEL: i32 = 60;
+pub const PANEL: i32 = 60;
 const MIDDLE: i32 = 160;
 /// Where the car is on the screen. Most of the picture is the road ahead.
 const CAR_Y: i32 = BODY.y + 106;
@@ -202,6 +202,14 @@ fn draw_panels(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     }
     let chain = Rect::new(320 - PANEL + 5, BODY.y + 49, PANEL - 9, 8);
     gauge(picture, chain, rules.chain_left / CHAIN_TIME, theme.highlight, theme);
+    // The boost that runs is solid. The one that the chain only promises is striped, as a hard hit still takes it.
+    let boost = Rect::new(chain.x, BODY.y + 79, chain.w, chain.h);
+    gauge(picture, boost, rules.boost.max(rules.pending_boost()) / MOST_BOOST, theme.icon, theme);
+    hatch(picture, Rect::new(boost.x + 2, boost.y + 2, boost.w - 4, boost.h - 4), 3, theme.background);
+    if rules.boost > 0.0 {
+        let width = (rules.boost / MOST_BOOST * (boost.w - 4) as f32).ceil() as i32;
+        picture.fill(boost.x + 2, boost.y + 2, width, boost.h - 4, theme.highlight);
+    }
 }
 
 pub fn draw(picture: &mut Picture, rules: &Rules, camera: f32, theme: &Theme) {
@@ -215,6 +223,21 @@ pub fn draw(picture: &mut Picture, rules: &Rules, camera: f32, theme: &Theme) {
     draw_panels(picture, rules, theme);
 }
 
+/// The stage, and up to the goal also how many there are to win.
+fn stage<'a>(rules: &Rules, text: &'a mut String) -> &'a str {
+    match rules.is_won() {
+        true => put(text, format_args!("{}", rules.stage)),
+        false => put(text, format_args!("{}/{GOAL}", rules.stage)),
+    }
+}
+
+/// How far the car is behind the ghost or the target, with its sign. A minus is good.
+fn difference<'a>(rules: &Rules, text: &'a mut String) -> &'a str {
+    let tenths = (rules.behind() * 10.0).round().clamp(-999.0, 999.0) as i32;
+    let sign = if tenths < 0 { '-' } else { '+' };
+    put(text, format_args!("{sign}{}.{}s", tenths.abs() / 10, tenths.abs() % 10))
+}
+
 pub fn write(canvas: &mut Canvas, rules: &Rules, best: u32, message: Option<&str>, theme: &Theme, text: &mut String) {
     let lit = |is_lit: bool, usual: Color| if is_lit { theme.highlight } else { usual };
     let (west, east) = (PANEL / 2 - 1, 320 - PANEL / 2 + 1);
@@ -223,7 +246,7 @@ pub fn write(canvas: &mut Canvas, rules: &Rules, best: u32, message: Option<&str
     let time = put(text, format_args!("{:.1}", rules.time));
     text_in_middle(canvas, west, top + 19, time, lit(rules.time < 5.0, theme.name));
     text_in_middle(canvas, west, top + 51, "Stage", theme.text);
-    text_in_middle(canvas, west, top + 65, put(text, format_args!("{}", rules.stage)), theme.name);
+    text_in_middle(canvas, west, top + 65, stage(rules, text), theme.name);
     let surface = rules.track.at(rules.car.y).surface;
     text_in_middle(canvas, west, top + 97, "Road", theme.text);
     text_in_middle(canvas, west, top + 111, surface.name(), lit(surface != Surface::Tarmac, theme.name));
@@ -233,12 +256,20 @@ pub fn write(canvas: &mut Canvas, rules: &Rules, best: u32, message: Option<&str
     text_in_middle(canvas, east, top + 19, drift, lit(is_drifting, theme.disabled));
     let chain = put(text, format_args!("x{}", rules.multiplier()));
     text_in_middle(canvas, east, top + 33, chain, lit(is_drifting, theme.disabled));
+    let has_boost = rules.boost > 0.0;
+    text_in_middle(canvas, east, top + 65, "Boost", if has_boost { theme.highlight } else { theme.text });
     text_in_middle(canvas, east, top + 97, "Best", theme.text);
     let best = best.max(rules.score).min(9_999_999);
     text_in_middle(canvas, east, top + 111, put(text, format_args!("{best}")), theme.name);
-    if let Some(message) = message {
-        let x = MIDDLE - text_width(message) / 2;
-        text_over(canvas, x, top + 26, message, theme.name, theme.background);
+    // On both sides of the sign for the bends.
+    let than = if rules.ghost.is_some() { "Ghost" } else { "Target" };
+    text_over(canvas, PANEL + 4, top + 6, than, theme.text, theme.background);
+    let color = lit(rules.behind() > 0.0, theme.name);
+    let difference = difference(rules, text);
+    text_over(canvas, 320 - PANEL - 4 - text_width(difference), top + 6, difference, color, theme.background);
+    for (index, line) in message.into_iter().flat_map(str::lines).enumerate() {
+        let x = MIDDLE - text_width(line) / 2;
+        text_over(canvas, x, top + 26 + 13 * index as i32, line, theme.name, theme.background);
     }
 }
 
@@ -268,6 +299,26 @@ mod tests {
     use super::*;
     use crate::car::Input;
     use arcade::testing::themes;
+
+    #[test]
+    fn the_difference_has_a_sign_and_the_stage_its_goal() {
+        let mut rules = Rules::new(1);
+        let mut text = String::new();
+        rules.car.y = STAGE / 2.0;
+        rules.stage_time = -rules.behind();
+        for (seconds, wanted) in [(0.0, "+0.0s"), (-0.04, "+0.0s"), (0.04, "+0.0s"), (-1.26, "-1.3s"), (12.3, "+12.3s")]
+        {
+            let start = rules.stage_time;
+            rules.stage_time += seconds;
+            assert_eq!(difference(&rules, &mut text), wanted);
+            rules.stage_time = start;
+        }
+        rules.stage_time = 9999.0;
+        assert_eq!(difference(&rules, &mut text), "+99.9s");
+        assert_eq!(stage(&rules, &mut text), "1/5");
+        rules.stage = GOAL + 1;
+        assert_eq!(stage(&rules, &mut text), "6");
+    }
 
     #[test]
     fn the_road_and_the_car_stay_between_the_panels() {

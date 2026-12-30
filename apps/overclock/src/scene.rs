@@ -5,7 +5,7 @@ use arcade::ui::{badge, badge_width, frame, gauge, hatch, text_in_middle, text_o
 use arcade::{mix, put, Picture};
 use qubix::{Canvas, Color, Rect, Theme};
 
-use crate::rules::{Clock, Core, Mark, Rules, BURST, COLUMNS, COMBO, CORES, FULL_COMBO, HOTTEST, SLOTS, WARM};
+use crate::rules::{Clock, Core, Mark, Rules, BURST, COLUMNS, COMBO, CORES, FULL_COMBO, HOTTEST, SLOTS, SPIKE, WARM};
 use crate::task::{Class, Task, PATIENCE};
 
 /// The cores stand where their keys lie: C0 on the left, and C1 on the right.
@@ -144,7 +144,9 @@ fn draw_table(picture: &mut Picture, rules: &Rules, theme: &Theme) {
         let (x, y) = (126 + slot as i32 * 11, TABLE_Y);
         let is_zombie = slot < rules.zombies.len();
         if slot >= used {
-            frame(picture, Rect::new(x, y, 9, 9), theme.wallpaper);
+            // The places that the next tasks will take blink before they come.
+            let is_wanted = rules.is_spike_ahead() && slot < used + SPIKE && rules.is_blinking();
+            frame(picture, Rect::new(x, y, 9, 9), if is_wanted { theme.name } else { theme.wallpaper });
         } else if is_zombie {
             frame(picture, Rect::new(x, y, 9, 9), theme.highlight);
             for step in 2..7 {
@@ -200,7 +202,7 @@ pub fn draw(picture: &mut Picture, rules: &Rules, theme: &Theme) {
     for met in 0..BURST {
         let square = Rect::new(PANELS[0].x + 25 + met as i32 * 5, GAUGES_Y + 3, 4, 4);
         frame(picture, square, theme.icon);
-        if met < rules.met {
+        if met < rules.met_shown() {
             picture.fill(square.x, square.y, square.w, square.h, theme.highlight);
         }
     }

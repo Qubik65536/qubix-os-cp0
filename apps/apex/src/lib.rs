@@ -14,9 +14,11 @@ use arcade::{Button, Choice, Game, Note, Pad, Picture, Shell, Sound, Store, Wave
 use qubix::{Canvas, Hint, Rect, Theme};
 
 use car::Input;
-use rules::{Event, Ghost, Rules, MARKS};
+use rules::{Event, Ghost, Loss, Rules, GOAL, MARKS};
 
 const MESSAGE_MS: u32 = 1500;
+/// Room for the longest one, so that none needs new memory in a rally.
+const LONGEST: usize = 48;
 /// A tap of the handbrake lasts at least so long, so that a short one starts a slide too.
 const TAP_MS: u32 = 130;
 /// The stages with a ghost. Few runs get further, and it keeps the file small.
@@ -31,6 +33,15 @@ const STAGE: [Note; 3] = [
     Note::new(Wave::Triangle, 988.0, 988.0, 80, 0.55),
     Note::new(Wave::Triangle, 1319.0, 1319.0, 220, 0.55),
 ];
+const WON: [Note; 5] = [
+    Note::new(Wave::Triangle, 784.0, 784.0, 90, 0.55),
+    Note::new(Wave::Triangle, 988.0, 988.0, 90, 0.55),
+    Note::new(Wave::Triangle, 1175.0, 1175.0, 90, 0.55),
+    Note::new(Wave::Triangle, 988.0, 988.0, 90, 0.55),
+    Note::new(Wave::Triangle, 1568.0, 1568.0, 360, 0.55),
+];
+const BOOST: [Note; 2] =
+    [Note::new(Wave::Triangle, 880.0, 1175.0, 80, 0.4), Note::new(Wave::Noise, 900.0, 2600.0, 260, 0.35)];
 const BANKED: [Note; 1] = [Note::new(Wave::Triangle, 880.0, 1175.0, 80, 0.35)];
 const HURRY: [Note; 1] = [Note::new(Wave::Square, 988.0, 988.0, 50, 0.2)];
 const OVER: [Note; 3] = [
@@ -57,8 +68,10 @@ fn notes(event: Event) -> &'static [Note] {
         Event::Slide => &SLIDE,
         Event::Wall(_) => &WALL,
         Event::Checkpoint(_) => &CHECKPOINT,
+        Event::Stage(stage, ..) if stage == GOAL + 1 => &WON,
         Event::Stage(..) => &STAGE,
-        Event::Banked(_) => &BANKED,
+        Event::Banked(_, true) => &BOOST,
+        Event::Banked(_, false) => &BANKED,
         Event::Hurry => &HURRY,
         Event::Over => &OVER,
     }
@@ -97,20 +110,32 @@ struct Apex {
     tap_ms: u32,
     message: String,
     message_ms: u32,
+    /// The message says how much time a checkpoint gave. The points of a drift don't take its place.
+    is_about_time: bool,
 }
 
 impl Apex {
     fn say(&mut self, event: Event) {
         self.message_ms = MESSAGE_MS;
         self.message.clear();
+        self.is_about_time = matches!(event, Event::Checkpoint(_) | Event::Stage(..));
         // Writing to a string never fails.
         let _ = match event {
             Event::Checkpoint(seconds) => write!(self.message, "Checkpoint +{seconds:.0}s"),
-            Event::Stage(_, Some(ahead)) if ahead > 0.0 => write!(self.message, "Best Time -{ahead:.1}s"),
-            Event::Stage(_, Some(ahead)) => write!(self.message, "Stage Time +{:.1}s", ahead.abs()),
-            Event::Stage(stage, None) => write!(self.message, "Stage {stage}"),
-            Event::Banked(points) => write!(self.message, "Drift +{points}"),
-            Event::Wall(true) => write!(self.message, "Chain Lost"),
+            Event::Stage(stage, more, _) => {
+                let won = if stage == GOAL + 1 { "Rally Won, " } else { "" };
+                write!(self.message, "{won}Stage {stage} +{more:.0}s")
+            }
+            Event::Banked(points, true) => write!(self.message, "Drift +{points}, Boost"),
+            Event::Banked(points, false) => write!(self.message, "Drift +{points}"),
+            Event::Wall(Loss::Boost) => write!(self.message, "Boost Lost"),
+            Event::Wall(Loss::Chain) => write!(self.message, "Chain Lost"),
+            _ => Ok(()),
+        };
+        // The comparison has a line of its own, so that it doesn't take the place of the time.
+        let _ = match event {
+            Event::Stage(.., Some(ahead)) if ahead > 0.0 => write!(self.message, "\nBest Time -{ahead:.1}s"),
+            Event::Stage(.., Some(ahead)) => write!(self.message, "\nStage Time +{:.1}s", ahead.abs()),
             _ => Ok(()),
         };
     }
@@ -146,9 +171,9 @@ impl Game for Apex {
     const TITLE: &'static str = "Apex";
     const FILE: &'static str = "apex.conf";
     const ABOUT: &'static str = "What Apex keeps: the rally, the gas, the sound, the best scores and the ghosts.";
-    const AIM: [&'static str; 2] = ["Reach each checkpoint in time.", "Slide through the bends for points."];
+    const AIM: [&'static str; 2] = ["Finish Stage 5 before time is up.", "Link slides in bends for a boost."];
     const CHOICES: usize = 2;
-    const ENDS: &'static [&'static str] = &["Time is up."];
+    const ENDS: &'static [&'static str] = &["Time is up.", "You won the rally."];
 
     fn load(store: &Store) -> Apex {
         Apex {
@@ -159,8 +184,9 @@ impl Game for Apex {
             is_new: [false; GHOSTS],
             camera: 0.0,
             tap_ms: 0,
-            message: String::with_capacity(32),
+            message: String::with_capacity(LONGEST),
             message_ms: 0,
+            is_about_time: false,
         }
     }
 
@@ -231,7 +257,14 @@ impl Game for Apex {
                 self.rules.ghost = self.ghosts.get(self.rules.stage as usize - 1).copied().flatten();
             }
             // A short slide says nothing, so that the messages stay worth reading.
-            if !matches!(event, Event::Slide | Event::Hurry | Event::Over | Event::Wall(false) | Event::Banked(0..50)) {
+            let is_quiet = match event {
+                Event::Slide | Event::Hurry | Event::Over | Event::Wall(Loss::Nothing) => true,
+                Event::Banked(points, has_boost) => {
+                    (points < 50 && !has_boost) || (self.is_about_time && self.message_ms > 0)
+                }
+                _ => false,
+            };
+            if !is_quiet {
                 self.say(event);
             }
         }
@@ -242,7 +275,7 @@ impl Game for Apex {
     }
 
     fn end(&self) -> Option<&'static str> {
-        self.rules.is_over.then_some(Self::ENDS[0])
+        self.rules.is_over.then_some(Self::ENDS[self.rules.is_won() as usize])
     }
 
     fn score(&self) -> u32 {
@@ -254,7 +287,8 @@ impl Game for Apex {
     }
 
     fn write_result(&self, text: &mut String) {
-        let _ = write!(text, "Rally {}, Stage {}", self.rally + 1, self.rules.stage);
+        let won = if self.rules.is_won() { " Won" } else { "" };
+        let _ = write!(text, "Rally {}{won}, Stage {}", self.rally + 1, self.rules.stage);
     }
 
     fn keep(&mut self, store: &mut Store) -> bool {
@@ -290,11 +324,61 @@ qubix::render_app!(App);
 mod tests {
     use super::*;
     use arcade::testing;
-    use qubix::{key, Key, Render};
+    use qubix::{key, text_width, Key, Render};
 
     #[test]
     fn it_stands_what_every_game_has_to_stand() {
         testing::exercise::<Apex>();
+    }
+
+    #[test]
+    fn every_message_fits_and_the_time_of_a_checkpoint_is_always_said() {
+        let mut game = Apex::load(&Store::at(None, ""));
+        for (event, wanted) in [
+            (Event::Checkpoint(12.1), "Checkpoint +12s"),
+            (Event::Stage(2, 11.1, None), "Stage 2 +11s"),
+            (Event::Stage(4, 9.6, Some(0.44)), "Stage 4 +10s\nBest Time -0.4s"),
+            (Event::Stage(GOAL + 1, 9.0, Some(-655.0)), "Rally Won, Stage 6 +9s\nStage Time +655.0s"),
+            (Event::Banked(999_999, true), "Drift +999999, Boost"),
+            (Event::Banked(480, false), "Drift +480"),
+            (Event::Wall(Loss::Boost), "Boost Lost"),
+            (Event::Wall(Loss::Chain), "Chain Lost"),
+        ] {
+            game.say(event);
+            assert_eq!(game.message, wanted);
+            assert!(game.message.lines().all(|line| text_width(line) < 320 - 2 * scene::PANEL));
+        }
+        assert_eq!(game.message.capacity(), LONGEST);
+    }
+
+    #[test]
+    fn the_points_of_a_drift_do_not_hide_the_time_of_a_checkpoint() {
+        let sound = Sound::silent();
+        let mut game = Apex::load(&Store::at(None, ""));
+        game.start(1, &Store::at(None, ""));
+        game.say(Event::Stage(2, 11.0, None));
+        game.rules.events.push(Event::Banked(500, true));
+        game.step(&mut Pad::default(), &sound);
+        assert_eq!(game.message, "Stage 2 +11s");
+        game.message_ms = 0;
+        game.rules.events.push(Event::Banked(500, true));
+        game.step(&mut Pad::default(), &sound);
+        assert_eq!(game.message, "Drift +500, Boost");
+    }
+
+    #[test]
+    fn a_won_rally_ends_with_another_sentence() {
+        let mut game = Apex::load(&Store::at(None, ""));
+        let mut text = String::new();
+        game.rules.is_over = true;
+        for (stage, end, result) in
+            [(GOAL, "Time is up.", "Rally 1, Stage 5"), (GOAL + 1, "You won the rally.", "Rally 1 Won, Stage 6")]
+        {
+            game.rules.stage = stage;
+            text.clear();
+            game.write_result(&mut text);
+            assert_eq!((game.end(), text.as_str()), (Some(end), result));
+        }
     }
 
     #[test]
