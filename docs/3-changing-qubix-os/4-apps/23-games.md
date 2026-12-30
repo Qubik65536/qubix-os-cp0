@@ -196,9 +196,9 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | Choice | Why |
 | --- | --- |
 | K turns to the left and L to the right. | They lie in this order on the keyboard. |
-| Hold is on E, at the other side of the keyboard from Space. | Space can't be taken back, so its neighbours must be harmless. |
+| Hold is on E, at the other side of the keyboard from Space. | A drop can't be taken back, so the neighbours of Space must be harmless. |
 | Enter does nothing in the game. | It lies near Space and L, and it starts a game elsewhere. |
-| F turns the piece and doesn't drop it. | Up is a turn for many people, and a drop by mistake costs a game. |
+| F is the hard drop, as Space is. W and the upper arrow still turn to the right. | The owner asked for it on Dec 30, 2026. F turned the piece before. The left thumb can now move and drop. |
 | Each kind of piece has its own pattern. | A theme has too few colours for seven kinds, and not everybody sees them. |
 
 ### Apex

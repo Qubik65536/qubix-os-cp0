@@ -88,8 +88,8 @@ Pieces fall into a well. Fill a line without a gap, and it goes away. The game e
 | --- | --- |
 | **Z C** or **A D** | Move the piece. Hold the key to move on. |
 | **X** or **S** | Let it fall faster while you hold the key. |
-| **K** · **L** | Turn it to the left, or to the right. **F** and **W** turn it to the right too. |
-| **Space** | Drop it at once. It locks there, and you can't move it any more. |
+| **K** · **L** | Turn it to the left, or to the right. **W** turns it to the right too. |
+| **F** or **Space** | Hard Drop: Drop it at once. It locks there, and you can't move it any more. |
 | **E** | Hold: Keep this piece for later, and take the one that you kept. |
 
 **How to think of it:** You don't build up, you keep the ground flat. A hole under a piece costs more than a line gives, because you have to clear everything above it first.
@@ -104,13 +104,13 @@ Pieces fall into a well. Fill a line without a gap, and it goes away. The game e
 **Your first minute:**
 
 1. Hold **Z** or **C** to move the first piece to a wall. If its flat side isn't down, turn it with **K** or **L**.
-2. Look at the outline. When it is where you want it, press **Space**.
+2. Look at the outline. When it is where you want it, press **F** or **Space**.
 3. Look at **Next** before you drop, and leave a place where that piece fits.
 4. Fill the lines from one wall, and leave the column at the other wall empty.
 5. Keep a long piece with **E**. When four lines wait for it, press **E** again, turn it and drop it into the empty column.
 
-- **On the ground** a piece waits for half a second before it locks, also after you let it fall with **X**. Until then you can still move and turn it, and each time it waits anew, up to 15 times. After Level 20 the wait gets shorter with each level, down to 0.28 seconds. After **Space** there is no wait.
-- **Hold** works once until a piece locks. Then you can use it again. **E** is far from **Space**, so you don't drop a piece that you want to keep.
+- **On the ground** a piece waits for half a second before it locks, also after you let it fall with **X**. Until then you can still move and turn it, and each time it waits anew, up to 15 times. After Level 20 the wait gets shorter with each level, down to 0.28 seconds. After **F** or **Space** there is no wait.
+- **Hold** works once until a piece locks. Then you can use it again. **E** is near **F**, which drops the piece, so press it with care.
 - **The end** says `The well is full.`, but much of the well can still be empty. A high pile in the middle is enough: the next piece, or the one that you take back from Hold, has no room where it appears. The game also ends when a piece locks wholly above the part of the well that you see.
 
 | What You Do | Points |
@@ -118,7 +118,7 @@ Pieces fall into a well. Fill a line without a gap, and it goes away. The game e
 | One, Two, Three or Four Lines at Once | 100, 300, 500 or 800, times the Level |
 | Lines with Several Pieces in a Row | 50 more for Each Piece before This One, times the Level |
 | Fall with **X** | 1 for Each Row That Is New for the Piece |
-| Drop with **Space** | 2 for Each Row |
+| Drop with **F** or **Space** | 2 for Each Row |
 
 So the third piece in a row that clears one line at Level 2 gives 400 points: 100 and two times 50, times two.
 

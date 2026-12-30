@@ -53,8 +53,10 @@ fn notes(event: Event) -> &'static [Note] {
 }
 
 /// What a key asks for when it goes down.
-fn order(button: Button) -> Option<Order> {
+fn order(button: Button, letter: Option<char>) -> Option<Order> {
     Some(match button {
+        // F is a direction in the other games. W and the upper arrow still turn.
+        Button::Up if letter == Some('f') => Order::Drop,
         Button::Left => Order::Left,
         Button::Right => Order::Right,
         // The keys lie side by side, as the ways to turn do.
@@ -118,7 +120,7 @@ impl Game for Brickfall {
         &[
             Hint { key: "Z/C", action: "Move" },
             Hint { key: "K/L", action: "Turn" },
-            Hint { key: "Spc", action: "Drop" },
+            Hint { key: "F", action: "Drop" },
             Hint { key: "P", action: "Pause" },
         ]
     }
@@ -127,8 +129,8 @@ impl Game for Brickfall {
         &[
             ("Z/C", "Move. Hold to run. A and D too."),
             ("X", "Hold to fall faster. S too."),
-            ("K/L", "Turn left or right. F: right."),
-            ("Spc", "Drop to the ground at once."),
+            ("K/L", "Turn left or right. W: right."),
+            ("F", "Hard drop at once. Space too."),
             ("E", "Hold a piece for later."),
         ]
     }
@@ -140,8 +142,8 @@ impl Game for Brickfall {
 
     fn step(&mut self, pad: &mut Pad, sound: &Sound) {
         self.message_ms = self.message_ms.saturating_sub(STEP_MS);
-        while let Some(button) = pad.take() {
-            if let Some(order) = order(button) {
+        while let Some((button, letter)) = pad.take_with_letter() {
+            if let Some(order) = order(button, letter) {
                 self.rules.obey(order);
             }
         }
@@ -208,21 +210,24 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_do_what_the_hints_say_and_hold_is_far_from_drop() {
+    fn the_keys_do_what_the_hints_say_and_f_drops() {
         let ordered = |key: Key| {
             let mut pad = Pad::default();
             pad.handle(&key);
-            order(pad.take().unwrap())
+            let (button, letter) = pad.take_with_letter().unwrap();
+            order(button, letter)
         };
         for (letter, wanted) in
             [('z', Order::Left), ('a', Order::Left), ('c', Order::Right), ('D', Order::Right), ('k', Order::TurnLeft)]
         {
             assert_eq!(ordered(Key::typed(letter)), Some(wanted));
         }
-        for right in ['l', 'f', 'w'] {
-            assert_eq!(ordered(Key::typed(right)), Some(Order::TurnRight));
+        for right in [Key::typed('l'), Key::typed('w'), Key::named(key::UP)] {
+            assert_eq!(ordered(right), Some(Order::TurnRight));
         }
-        assert_eq!(ordered(Key::named(key::SPACE)), Some(Order::Drop));
+        for drop in [Key::typed('f'), Key::typed('F'), Key::named(key::SPACE)] {
+            assert_eq!(ordered(drop), Some(Order::Drop));
+        }
         assert_eq!(ordered(Key::typed('e')), Some(Order::Hold));
         // Enter is right above Space, so a slip there must do nothing.
         assert_eq!(ordered(Key::named(key::ENTER)), None);

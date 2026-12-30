@@ -69,7 +69,8 @@ pub struct Pad {
     down: u32,
     /// They went down since the last step, and may be up again. A short tap counts for one step.
     tapped: u32,
-    presses: Bounded<Button, 8>,
+    /// Each with its letter, for a game that tells F from W.
+    presses: Bounded<(Button, Option<char>), 8>,
 }
 
 impl Pad {
@@ -85,20 +86,26 @@ impl Pad {
         let Some(bit) = bit_of(key) else { return };
         self.down |= bit;
         self.tapped |= bit;
+        let letter = key.character().map(|letter| letter.to_ascii_lowercase());
         let button = match (Direction::of(key), key.named) {
             (Some(direction), _) => Button::of(direction),
             (None, key::SPACE) => Button::Space,
             (None, key::ENTER) => Button::Enter,
-            _ => Button::Letter(key.character().unwrap_or(' ').to_ascii_lowercase()),
+            _ => Button::Letter(letter.unwrap_or(' ')),
         };
         if self.presses.is_full() {
             self.presses.take_first();
         }
-        self.presses.push(button);
+        self.presses.push((button, letter));
     }
 
     /// The next key that went down, the oldest one first.
     pub fn take(&mut self) -> Option<Button> {
+        self.take_with_letter().map(|(button, _)| button)
+    }
+
+    /// As `take`, and with the small letter of the key, if it has one.
+    pub fn take_with_letter(&mut self) -> Option<(Button, Option<char>)> {
         self.presses.take_first()
     }
 
