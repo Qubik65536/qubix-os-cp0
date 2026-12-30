@@ -6,7 +6,7 @@ use arcade::{mix, put, Picture, Random, Sprite};
 use qubix::{text_width, Canvas, Color, Rect, Theme};
 
 use crate::art::{ENEMIES, GIFTS, PLAYER, SAUCER};
-use crate::rules::{Burst, Rules, BURST_MS, COLUMNS, POWER_MS, ROWS, SAUCER_Y, SHIP_Y, WIDTH};
+use crate::rules::{corner, Burst, Rules, BURST_MS, COLUMNS, POWER_MS, ROWS, SAUCER_Y, SHIP_Y, WIDTH};
 use crate::shield;
 
 const TOP: i32 = BODY.y;
@@ -26,8 +26,8 @@ fn paint(body: Color, theme: &Theme) -> impl Fn(u8) -> Option<Color> {
 }
 
 /// Draws a sprite around its middle.
-fn put_sprite(picture: &mut Picture, sprite: &Sprite, (x, y): (f32, f32), color: impl Fn(u8) -> Option<Color>) {
-    let (left, top) = (x.round() as i32 - sprite.width() / 2, y.round() as i32 - sprite.height() / 2);
+fn put_sprite(picture: &mut Picture, sprite: &Sprite, middle: (f32, f32), color: impl Fn(u8) -> Option<Color>) {
+    let (left, top) = corner(middle, sprite.width(), sprite.height());
     picture.sprite(sprite, left, TOP + top, 0, color);
 }
 

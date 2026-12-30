@@ -137,9 +137,13 @@ impl Light {
                     self.spread[at] = mix(self.glow[left], self.glow[at], self.glow[right]);
                 }
             }
-            for at in 0..COLUMNS * ROWS {
-                let (above, below) = (at.saturating_sub(COLUMNS), (at + COLUMNS).min(COLUMNS * ROWS - 1));
-                self.glow[at] = mix(self.spread[above], self.spread[at], self.spread[below]);
+            for row in 0..ROWS {
+                // Beyond the edge it goes on as in the last row, in the same column.
+                let (above, below) = (row.saturating_sub(1) * COLUMNS, (row + 1).min(ROWS - 1) * COLUMNS);
+                for column in 0..COLUMNS {
+                    let at = row * COLUMNS + column;
+                    self.glow[at] = mix(self.spread[above + column], self.spread[at], self.spread[below + column]);
+                }
             }
         }
         for node in &mut self.glow {
@@ -378,6 +382,22 @@ mod tests {
         light.glow(160.0, 80.0, RED, 3.0);
         light.compose(&vec![0; ROW * H], &vec![64; ROW * H], 0);
         assert!(light.at(160, 80)[0] < bright / 2);
+    }
+
+    #[test]
+    fn a_glow_in_a_corner_stays_there() {
+        for (x, y) in [(0, 0), (W - 1, 0), (0, H - 1), (W - 1, H - 1)] {
+            let mut light = Light::new();
+            light.fade(1);
+            light.glow(x as f32, y as f32, RED, 3.0);
+            compose(&mut light);
+            assert!(light.at(x, y)[0] > 40, "{x} {y}");
+            let is_far = |at: usize, from: usize| at.abs_diff(from) > 40;
+            for (column, row) in (0..W).flat_map(|column| (0..H).map(move |row| (column, row))) {
+                let is_dark = light.at(column, row) == [0, 0, 0];
+                assert!(is_dark || !(is_far(column, x) || is_far(row, y)), "{x} {y} lights up {column} {row}");
+            }
+        }
     }
 
     #[test]

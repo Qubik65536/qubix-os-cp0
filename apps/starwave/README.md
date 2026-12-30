@@ -29,9 +29,9 @@ In Starwave a formation of ships comes down, and you stop it with one ship. The 
 | A Ship of the First, Second or Another Row | 30, 20 or 10, and 2 more for Each Wave after the First, up to 40 |
 | A Ship That Dives | Three Times as Much |
 | The Saucer | 100 to 300 |
-| The Last Ship of a Wave | 100 times the Wave |
+| The Last Ship of a Wave | 100 times the Wave, up to 2,000 |
 
-**The gifts** come from each saucer, and from some of the ships that dive. Two lines are Twin Shots, an arrow with two heads is Quick Shots, and a ship is an extra ship. The first two last for 12 s. Every 4,000 points give an extra ship too, up to five.
+**The gifts** come from each saucer, and from some of the ships that dive. Two lines are Twin Shots, an arrow with two heads is Quick Shots, and a ship is an extra ship. The first two last for 12 s. Every 4,000 points give an extra ship too, up to five. With five of them the gift gives 500 points instead.
 
 **The waves** have no end. The formation starts lower up to the fifth wave. From the third wave on the first row takes two hits, and from the eighth the second one too. Shots and dives come more often, by less and less, so that no wave is impossible.
 

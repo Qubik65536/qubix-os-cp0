@@ -29,11 +29,11 @@ turns the car faster. So a short tap starts a slide, steering holds it, and a st
 
 **The sign** looks at the road from 20 pixels ahead of the car on. It shows the first bend of at least 13°, up to where the road turns back. Two arrows are 32° or more, and three are 54° or more.
 
-**The walls** forgive. Only the middle of the car counts, up to 5 pixels to each side. A wall takes the speed towards it and turns the car back along the road. In each step the car is put back onto the road, so it can't get through at any speed.
+**The walls** forgive a touch. Only the middle of the car counts, up to 5 pixels to each side. A wall takes the speed towards it and turns the car back along the road. For as long as the car scrapes along, it keeps losing speed. Without gas, half would be left after 0.35 s. So a touch costs little, and whoever never steers reaches only two to five checkpoints. In each step the car is put back onto the road, so it can't get through at any speed.
 
 **A drift** gives points for its angle and its speed. All drifts with less than 1.2 s between them are one chain. Each 160 points raise its multiplier, up to x5. The points count when the chain ends. A hard hit takes them.
 
-**The clock** begins with 16 s. A stage is 2,400 pixels long, with a checkpoint each 800. A checkpoint gives 12.9 s in the first stage, and later less, down to 7.7 s. The road gets narrower, and its bends sharper.
+**The clock** begins with 16 s. A stage is 2,400 pixels long, with a checkpoint each 800. A checkpoint gives 12.9 s in the first stage, and later less, down to 7.7 s. The clock holds at most 30 s, and the message says how much it really got. A checkpoint counts only if the car is there before the time is up. The road gets narrower, and its bends sharper.
 
 **The road** of a stage comes from the number of the rally and that of the stage alone. So Rally 3 is the same road each time, and its ghost is fair.
 

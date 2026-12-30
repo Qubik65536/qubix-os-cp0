@@ -107,7 +107,7 @@ impl Apex {
         let _ = match event {
             Event::Checkpoint(seconds) => write!(self.message, "Checkpoint +{seconds:.0}s"),
             Event::Stage(_, Some(ahead)) if ahead > 0.0 => write!(self.message, "Best Time -{ahead:.1}s"),
-            Event::Stage(_, Some(ahead)) => write!(self.message, "Stage Time +{:.1}s", -ahead),
+            Event::Stage(_, Some(ahead)) => write!(self.message, "Stage Time +{:.1}s", ahead.abs()),
             Event::Stage(stage, None) => write!(self.message, "Stage {stage}"),
             Event::Banked(points) => write!(self.message, "Drift +{points}"),
             Event::Wall(true) => write!(self.message, "Chain Lost"),

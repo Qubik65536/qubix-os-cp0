@@ -31,7 +31,7 @@ In Brickfall pieces fall into a well. A line without a gap goes away and makes r
 | --- | --- |
 | One, Two, Three or Four Lines at Once | 100, 300, 500 or 800, times the Level |
 | A Line with Each of Several Pieces in a Row | 50 more for Each Piece Before, times the Level |
-| Hold X | 1 for Each Row |
+| Hold X | 1 for Each Row That Is New for the Piece |
 | Drop with Space | 2 for Each Row |
 
 **The speed** begins with 800 ms for a row. Each level takes 16% off, down to 20 ms. A level has ten lines, and there is no last one.

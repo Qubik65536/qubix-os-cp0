@@ -350,11 +350,10 @@ impl<G: Game> Shell<G> {
         if !self.is_running() {
             return;
         }
-        if self.ready > 0 {
-            self.ready = self.ready.saturating_sub(elapsed_ms);
-            return;
-        }
-        self.owed += elapsed_ms.min(MOST_MS);
+        // The game gets what is left of the time after the wait, so it doesn't matter how the time was cut into ticks.
+        let playing_ms = elapsed_ms.saturating_sub(self.ready);
+        self.ready = self.ready.saturating_sub(elapsed_ms);
+        self.owed += playing_ms.min(MOST_MS);
         while self.owed >= STEP_MS && self.is_running() {
             self.owed -= STEP_MS;
             self.step();
@@ -652,6 +651,26 @@ mod tests {
         assert_eq!(shell.game.steps, 100);
         shell.tick(60_000);
         assert!(shell.game.steps <= 100 + MOST_MS / STEP_MS + 1);
+    }
+
+    #[test]
+    fn the_same_time_gives_the_same_steps_however_the_wait_is_cut_into_ticks() {
+        for ticks in [vec![600, 64], vec![664], vec![590, 74], vec![599, 1, 64], vec![83; 8]] {
+            assert_eq!(ticks.iter().sum::<u32>(), 664);
+            let mut shell = testing::shell::<Counter>();
+            testing::tap(&mut shell, Key::named(key::ENTER));
+            ticks.iter().for_each(|ms| _ = shell.tick(*ms));
+            assert_eq!((shell.game.steps, shell.owed), (4, 0), "{ticks:?}");
+        }
+        // The game waits for the whole time first, and a long pause makes no jump here either.
+        let mut shell = testing::shell::<Counter>();
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        shell.tick(READY_MS + STEP_MS - 1);
+        assert_eq!((shell.game.steps, shell.notice()), (0, ""));
+        let mut shell = testing::shell::<Counter>();
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        shell.tick(60_000);
+        assert!(shell.game.steps <= MOST_MS / STEP_MS);
     }
 
     #[test]

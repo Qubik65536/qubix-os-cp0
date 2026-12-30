@@ -312,12 +312,12 @@ impl Rules {
                 break;
             }
             self.piece = Some(below);
-            // A turn can lift the piece. Falling back to where it was gives it no more time.
+            // A turn can lift the piece. Falling back to where it was gives neither more time nor points once more.
             let bottom = below.bottom();
             if bottom > self.lowest {
                 (self.lowest, self.lock_ms) = (bottom, 0);
+                self.add(is_soft as u32);
             }
-            self.add(is_soft as u32);
         }
         let Some(piece) = self.piece.filter(|piece| !self.is_free(&piece.moved(0, 1))) else { return };
         self.lock_ms += STEP_MS;
@@ -452,6 +452,24 @@ pub mod tests {
             assert!(cycles < 60, "it never locks");
         }
         assert!(cycles * 3 > LOCK_MOVES && rules.score < 200, "{cycles} {}", rules.score);
+    }
+
+    #[test]
+    fn a_piece_that_is_lifted_again_and_again_gives_no_points_for_the_same_rows() {
+        let soft = Held { soft: true, ..NOTHING };
+        let mut rules = with(Kind::I);
+        // High above the ground, so it never locks.
+        for _ in 0..200 {
+            rules.obey(Order::TurnRight);
+            rules.obey(Order::TurnLeft);
+            let before = rules.piece;
+            rules.step(soft);
+            if rules.piece.unwrap().y > 8 {
+                rules.piece = before.map(|piece| piece.moved(0, -4));
+            }
+        }
+        assert!(!rules.events.contains(&Event::Locked) && rules.piece.is_some());
+        assert!((1..=ROWS as u32).contains(&rules.score), "{}", rules.score);
     }
 
     #[test]

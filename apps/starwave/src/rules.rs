@@ -33,6 +33,8 @@ pub const POWER_MS: u32 = 12_000;
 const SAFE_MS: u32 = 2200;
 const GONE_MS: u32 = 1000;
 pub const MOST_LIVES: u32 = 5;
+/// What one more ship is worth when there is no room for it.
+const FULL_POINTS: u32 = 500;
 const POINTS_PER_LIFE: u32 = 4000;
 /// A dive takes so many seconds down, and then so many back from the top to its place.
 const DIVE: f32 = 3.4;
@@ -63,6 +65,8 @@ pub enum Event {
     Saucer,
     SaucerHit(u32),
     Gift(Gift),
+    /// A ship was given to somebody who has all of them, for so many points.
+    Bonus(u32),
     ExtraLife,
     ShipLost,
     Wave,
@@ -155,6 +159,11 @@ pub struct Rules {
     until_pellet: f32,
     until_dive: f32,
     until_saucer: f32,
+}
+
+/// The top left pixel of a picture around its middle.
+pub fn corner((x, y): (f32, f32), width: i32, height: i32) -> (i32, i32) {
+    (x.round() as i32 - width / 2, y.round() as i32 - height / 2)
 }
 
 /// How a dive goes: a small loop at first, then a curve down through the field.
@@ -303,8 +312,10 @@ impl Rules {
                 continue;
             }
             let (x, y) = self.slot(row, column);
-            let (left, top) = ((x - ENEMY.0 / 2.0) as i32, (y - ENEMY.1 / 2.0) as i32);
-            self.shields.iter_mut().for_each(|shield| shield.crush(left, top, ENEMY.0 as i32, ENEMY.1 as i32));
+            // The same pixels as in the picture.
+            let (width, height) = (ENEMY.0 as i32, ENEMY.1 as i32);
+            let (left, top) = corner((x, y), width, height);
+            self.shields.iter_mut().for_each(|shield| shield.crush(left, top, width, height));
             if y + ENEMY.1 / 2.0 >= LANDED {
                 self.finish(HAVE_LANDED);
                 return;
@@ -532,10 +543,11 @@ impl Rules {
             let Falling { x, y, gift } = self.gifts[index];
             let is_caught = self.gone_ms == 0 && (x - self.ship).abs() <= SHIP_REACH + 3.0 && (y - SHIP_Y).abs() <= 7.0;
             if is_caught {
-                self.events.push(Event::Gift(gift));
+                let is_full = gift == Gift::Life && self.lives >= MOST_LIVES;
+                self.events.push(if is_full { Event::Bonus(FULL_POINTS) } else { Event::Gift(gift) });
                 match gift {
-                    Gift::Life if self.lives < MOST_LIVES => self.lives += 1,
-                    Gift::Life => self.add(500),
+                    Gift::Life if is_full => self.add(FULL_POINTS),
+                    Gift::Life => self.lives += 1,
                     _ => self.power = Some((gift, POWER_MS)),
                 }
             }
@@ -641,6 +653,33 @@ pub mod tests {
             rules.step(NOTHING);
         }
         assert!(rules.slot(0, 0).0 < MARGIN);
+    }
+
+    #[test]
+    fn no_pixel_of_a_shield_is_left_under_a_ship_that_marches_through() {
+        for sprite in crate::art::ENEMIES.iter().flatten() {
+            assert_eq!((sprite.width() as f32, sprite.height() as f32), ENEMY);
+        }
+        // The formation begins at whole and at half pixels, and goes both ways.
+        for (offset, is_going_right) in [(0.0, true), (0.5, true), (0.0, false), (0.5, false)] {
+            let mut rules = calm();
+            rules.is_going_right = is_going_right;
+            rules.origin = (60.0 + offset, SHIELD_Y as f32 - 34.0 + offset);
+            let whole: u32 = rules.shields.iter().map(Shield::left).sum();
+            for _ in 0..40 {
+                rules.march_ms = 1e9;
+                rules.march();
+                for place in rules.in_row().map(|(row, column)| rules.slot(row, column)) {
+                    let (left, top) = corner(place, ENEMY.0 as i32, ENEMY.1 as i32);
+                    for (x, y) in
+                        (0..ENEMY.0 as i32).flat_map(|x| (0..ENEMY.1 as i32).map(move |y| (left + x, top + y)))
+                    {
+                        assert!(!rules.shields.iter().any(|shield| shield.is_there(x, y)), "{place:?}: {x} {y}");
+                    }
+                }
+            }
+            assert!(rules.shields.iter().map(Shield::left).sum::<u32>() < whole);
+        }
     }
 
     #[test]
@@ -801,9 +840,12 @@ pub mod tests {
         assert_eq!(rules.shots.len(), 2);
         (0..=POWER_MS / STEP_MS).for_each(|_| rules.step(NOTHING));
         assert_eq!(rules.power, None);
-        for lives in [4, 5, 5] {
+        for (lives, points, event) in
+            [(4, 0, Event::Gift(Gift::Life)), (5, 0, Event::Gift(Gift::Life)), (5, 500, Event::Bonus(500))]
+        {
+            rules.events.clear();
             catch(&mut rules, Gift::Life);
-            assert_eq!(rules.lives, lives);
+            assert_eq!((rules.lives, rules.score, rules.events[0]), (lives, points, event));
         }
         rules.score = POINTS_PER_LIFE - 1;
         rules.lives = 1;

@@ -8,6 +8,7 @@ This page says what changed for people who use Qubix OS. The newest version is a
 - **Themes in Settings:** The two themes are named after their main colours, `#56728B` and `#FF7E30`.
 - **Overclock** is easier to begin and more fun to master. A task that goes back to its own core works faster, a combo and deadlines met in a row pay off, and warnings come before something goes wrong. **Enter** clears all zombies at once. Best scores of before stay, and new games give more points.
 - **Guides for the Arcade Games:** [Arcade Games](docs/1-using-qubix-os/6-apps/27-arcade-games.md) now says how to think of each game, what the screen shows and what to do in the first minute.
+- **Fairer Arcade Games:** In Apex the walls no longer drive for you, and a checkpoint says how much time it really gave. In Gridlock a siren belongs to one ambulance until it is through. In Overclock a deadline counts to the moment, and a task that was sent away before it ran has still waited. In Brickfall each row gives its points once. In Starwave a ship that marches through a shield takes all that it touches.
 - **After Removing and Installing Again** Qubix OS starts with the device again if you had chosen that. It used to stay away after the restart. This counts from the first removal of this version on.
 - **Going Back:** After `apt` had replaced a build of your own with the release of the same number, `qubix-update` offered that number to go back to. Now it offers the version before.
 

@@ -211,7 +211,7 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | K brakes, and so do X and S. | X and S lie under the thumb that steers, and you brake in a bend. |
 | The sign shows the nearest bend, not the sharpest one in sight. | You steer for the nearest one first. |
 | A tap of the handbrake counts for at least 130 ms. | A short tap would otherwise do nothing that you can feel. |
-| The walls take speed, and don't end the race. | The clock is the enemy. One mistake shouldn't cost the whole run. |
+| The walls take speed, and don't end the race. A touch costs little, and scraping along costs much. | The clock is the enemy. One mistake shouldn't cost the whole run, but the walls shouldn't steer for you either. |
 | A rally is the same road each time. | You can learn it, and the ghost has the same way. |
 
 ### Gridlock
@@ -317,7 +317,7 @@ change says `Not Saved`.
 ## Tested
 
 - **Headless,** without a screen, all of them are tested: whole games by simple players, thousands of random keys, saved files, and in Road Fighter a way through all traffic. The Catalogue's tests are in [its template](../3-system/17-app-templates.md).
-- **The arcade games** ran on the device without its screen and without sound, with a fixed row of keys for 20 seconds each (Dec 29, 2026). They used nothing in a pause, and their memory stayed at about 3.5 MB. Snake used 27% in the same run, as more keys were pressed than in the table below. The tests of their rules passed there on the same day. Nobody has played them there or heard their sounds yet. Overclock has got new rules since then, which ran only in tests and in the program for a computer. The numbers are from before:
+- **The arcade games** ran on the device without its screen and without sound, with a fixed row of keys for 20 seconds each (Dec 29, 2026). They used nothing in a pause, and their memory stayed at about 3.5 MB. Snake used 27% in the same run, as more keys were pressed than in the table below. The tests of their rules passed there on the same day. Nobody has played them there or heard their sounds yet. All five have got new rules since then. The tests of these passed on the device too, and each program ran there for some seconds with a few keys. The numbers are from before:
 
 | App | One Core | App | One Core |
 | --- | --- | --- | --- |

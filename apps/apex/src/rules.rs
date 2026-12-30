@@ -32,7 +32,7 @@ pub enum Event {
     Slide,
     /// Whether it took the points of a drift.
     Wall(bool),
-    /// So many seconds more.
+    /// So many seconds more, as far as the clock can hold them.
     Checkpoint(f32),
     /// The number of the stage that begins, and how much sooner than the ghost the last one ended.
     Stage(u32, Option<f32>),
@@ -214,13 +214,20 @@ impl Rules {
         self.events.push(Event::Stage(self.stage, ahead));
     }
 
-    fn pass_checkpoints(&mut self) {
+    /// Gives time and points for a checkpoint between where the car was and where it is now. When the clock runs out in this
+    /// step before the car is there, it is too late.
+    fn pass_checkpoints(&mut self, from: f32) {
         while self.car.y >= (self.checkpoints + 1) as f32 * CHECKPOINT {
+            let line = (self.checkpoints + 1) as f32 * CHECKPOINT;
+            let part = ((line - from) / (self.car.y - from).max(f32::EPSILON)).clamp(0.0, 1.0);
+            if part * STEP >= self.time {
+                return;
+            }
             self.checkpoints += 1;
-            let extension = Rules::extension(stage_at(self.car.y));
-            self.time = (self.time + extension).min(MOST_TIME);
+            let more = Rules::extension(stage_at(self.car.y)).min(MOST_TIME - self.time);
+            self.time += more;
             self.score = self.score.saturating_add(100);
-            self.events.push(Event::Checkpoint(extension));
+            self.events.push(Event::Checkpoint(more));
         }
         if self.car.y >= self.stage as f32 * STAGE {
             self.finish_stage();
@@ -233,11 +240,12 @@ impl Rules {
         }
         self.ticks = self.ticks.wrapping_add(1);
         self.track.reach(self.car.y);
+        let from = self.car.y;
         let contact = self.car.step(input, &self.track);
         self.stage_time += STEP;
         self.count_drift(contact.wall);
         self.leave_marks();
-        self.pass_checkpoints();
+        self.pass_checkpoints(from);
         self.mark();
         let before = self.time;
         self.time = (self.time - STEP).max(0.0);
@@ -295,6 +303,54 @@ pub mod tests {
             assert!(rules.time <= MOST_TIME);
         }
         assert!(Rules::extension(9) < Rules::extension(1));
+    }
+
+    /// A car at full speed that crosses the line of a checkpoint after a part of the next step.
+    fn before_a_line(line: f32, part: f32) -> Rules {
+        let mut rules = Rules::new(1);
+        rules.track.reach(line);
+        let road = rules.track.at(line);
+        rules.checkpoints = (line / CHECKPOINT) as u32 - 1;
+        let (sin, cos) = road.angle.sin_cos();
+        (rules.car.x, rules.car.heading, rules.car.velocity) = (road.middle, road.angle, (100.0 * sin, 100.0 * cos));
+        // The way of one step from there, as the gas and the tires change the speed.
+        rules.car.y = line - 1.0;
+        let mut trial = rules.car;
+        trial.step(Input { gas: true, ..Input::default() }, &rules.track);
+        rules.car.y = line - (trial.y - rules.car.y) * part;
+        rules
+    }
+
+    #[test]
+    fn a_checkpoint_counts_only_if_the_car_is_there_before_the_time_is_up() {
+        let gas = Input { gas: true, ..Input::default() };
+        for line in [CHECKPOINT, STAGE] {
+            for (part, time, is_in_time) in [(0.5, 0.4, false), (0.5, 0.6, true), (0.1, 0.05, false), (0.9, 1.5, true)]
+            {
+                let mut rules = before_a_line(line, part);
+                rules.time = time * STEP;
+                rules.step(gas);
+                assert!(rules.car.y >= line);
+                let has_one = rules.events.iter().any(|event| matches!(event, Event::Checkpoint(_)));
+                assert_eq!((has_one, rules.is_over), (is_in_time, !is_in_time), "{line} {part} {time}");
+                assert_eq!((rules.score > 0, rules.stage), (is_in_time, 1 + (is_in_time && line == STAGE) as u32));
+            }
+        }
+    }
+
+    #[test]
+    fn a_checkpoint_says_how_much_time_it_really_gave() {
+        for (time, wanted) in [(5.0, Rules::extension(1)), (MOST_TIME - 7.8, 7.8), (MOST_TIME, 0.0)] {
+            let mut rules = before_a_line(CHECKPOINT, 0.5);
+            rules.time = time;
+            rules.step(Input { gas: true, ..Input::default() });
+            let said = rules.events.iter().find_map(|event| match event {
+                Event::Checkpoint(seconds) => Some(*seconds),
+                _ => None,
+            });
+            assert!((said.unwrap() - wanted).abs() < 0.001, "{said:?} {wanted}");
+            assert!((rules.time - (time + wanted - STEP)).abs() < 0.001);
+        }
     }
 
     #[test]
@@ -375,6 +431,32 @@ pub mod tests {
                 steps += 1;
             }
             assert!(rules.is_over && (10..40).contains(&rules.stage), "{seed}: {}", rules.stage);
+        }
+    }
+
+    #[test]
+    fn the_walls_do_not_drive_for_somebody_who_never_steers() {
+        // How many checkpoints somebody reaches who looks at the road only every so many steps, or never.
+        let reached = |seed, every: Option<u32>| {
+            let mut rules = Rules::new(seed);
+            let mut input = Input { gas: true, ..Input::default() };
+            for step in 0..60 * 1800 {
+                if every.is_some_and(|every| step % every == 0) {
+                    input = driver(&rules);
+                }
+                rules.step(input);
+                rules.events.clear();
+                if rules.is_over {
+                    break;
+                }
+            }
+            assert!(rules.is_over);
+            rules.checkpoints
+        };
+        for rally in 1..10 {
+            let (nobody, clumsy) = (reached(rally, None), reached(rally, Some(20)));
+            assert!(nobody <= 7, "Rally {rally}: {nobody}");
+            assert!(clumsy >= 15, "a few touches still cost little in Rally {rally}: {clumsy}");
         }
     }
 

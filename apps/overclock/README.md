@@ -30,7 +30,7 @@ In Overclock you are the scheduler of a computer with two cores. You decide whic
 | Back to That Core | The cache is warm. The task works 1.5 times as fast until it leaves the core, and it counts more for the combo. |
 | To the Other Core | The cache is cold. The task has 0.9 s more work. |
 
-A task that is sent away during the switch hasn't run, so nothing changes for it.
+A task that is sent away during the switch hasn't run, so nothing changes for it. It has still waited as long as before.
 
 | Policy | What Comes First |
 | --- | --- |
@@ -51,7 +51,7 @@ The policy only orders the queue. You send every task yourself. A game begins wi
 | A task has waited for 16 s. | 6% less |
 | A new task finds no free PID. | 6% less |
 
-**A task is urgent** when an RT task has to begin within 2.5 s to be done in time, or when any task starves within 4 s. Then a stripe blinks beside it, and a message such as `Hurry: RT 123` comes once. The seconds of an RT task that runs blink when only a faster clock can still meet its deadline.
+**A task is urgent** when an RT task has to begin within 2.5 s to be done in time, or when any task starves within 4 s. Then a stripe blinks beside it, and a message such as `Hurry: RT 123` comes once. The seconds of an RT task that runs blink when only a faster clock can still meet its deadline. The switch and a cold cache count there from the start.
 
 **The combo** raises the multiplier by one for each six steps, up to x5. A line under the policy shows the steps. Whatever costs some of the SLA halves the combo.
 

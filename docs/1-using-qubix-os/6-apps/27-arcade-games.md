@@ -68,7 +68,7 @@ A formation of ships comes down. Hit all of them before one reaches the ground.
 | --- | --- |
 | Two Lines | You fire two shots at once for 12 seconds. |
 | An Arrow with Two Heads | You fire faster for 12 seconds. |
-| A Ship | You have one more ship. |
+| A Ship | You have one more ship, or 500 points if you have five already. |
 
 **Fire** in the menu is Hold or Auto. With Auto the ship fires by itself, and you only steer. Each of the two has its own best score.
 
@@ -123,7 +123,7 @@ Drive a rally up a road without an end, and slide through its bends. Reach each 
 | **K**, **X** or **S** | Brake. **K** is for the right thumb, so you can steer meanwhile. |
 | **Enter**, **F** or **W** | Accelerate, with Gas on By Hand. |
 
-**How to think of it:** Time keeps you in the race, and slides give the points. A wall ends nothing, but it takes your speed, and a hard hit takes the points of the slide too. So a clean way through is worth more than a long slide.
+**How to think of it:** Time keeps you in the race, and slides give the points. A wall ends nothing, but it takes your speed for as long as you scrape along it, and a hard hit takes the points of the slide too. So a clean way through is worth more than a long slide.
 
 | On the Screen | What It Says |
 | --- | --- |
@@ -187,7 +187,7 @@ You have the lights of a crossing. Let everybody through before a queue gets too
 4. When a car with a mark stands still, press **L**. When an ambulance has to stop, press **Enter**.
 5. When two bars are nearly full, press **K**, and stay with one road until its queue is gone.
 
-- **An ambulance** that stands for 9 seconds gives a strike too. While Siren is filled, the light stays with it, and the keys for the lights do nothing.
+- **An ambulance** that stands for 9 seconds gives a strike too. While Siren is filled, the light stays with one ambulance until it is through. The keys for the lights do nothing then, and neither does **Enter**.
 - **Each shift** has more traffic. In every third one it rains, and everybody needs more room to stop. **Start** in the menu is Shift 1, 4 or 8.
 
 ## Overclock

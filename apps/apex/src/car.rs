@@ -13,6 +13,9 @@ pub const KERB: f32 = 6.0;
 const ACCELERATION: f32 = 1.1;
 const BRAKE: f32 = 95.0;
 const HANDBRAKE: f32 = 26.0;
+/// How quickly a car loses speed along a wall. Without gas, half would be left after 0.35 s. So a touch costs little, but the
+/// walls don't steer for you.
+const SCRAPE: f32 = 2.0;
 /// The turn in a second with the wheel at its end, in radians.
 const TURN: f32 = 2.2;
 const HANDBRAKE_TURN: f32 = 1.55;
@@ -125,7 +128,7 @@ impl Car {
         self.is_sliding = slip > if self.is_sliding { SLIDE_ENDS } else { SLIDE_BEGINS };
     }
 
-    /// Keeps it on the road. The wall takes the speed towards it, and a part of the rest.
+    /// Keeps it on the road. The wall takes the speed towards it, a part of the rest, and more for as long as it touches.
     fn hit_wall(&mut self, track: &Track) -> Contact {
         let road = track.at(self.y);
         let (sin, cos) = road.angle.sin_cos();
@@ -146,6 +149,8 @@ impl Car {
             // It turns back along the road, so that nobody gets stuck with the nose at the wall.
             self.heading += (road.angle - self.heading) * (6.0 * STEP);
         }
+        let slower = 1.0 - SCRAPE * STEP;
+        self.velocity = (self.velocity.0 * slower, self.velocity.1 * slower);
         Contact { wall: hit.max(0.0), is_on_kerb: true }
     }
 

@@ -53,7 +53,7 @@ fn notes(event: Event) -> &'static [Note] {
         Event::Dive => &DIVE,
         Event::Saucer => &SAUCER,
         Event::SaucerHit(_) => &SAUCER_HIT,
-        Event::Gift(_) | Event::ExtraLife => &GIFT,
+        Event::Gift(_) | Event::Bonus(_) | Event::ExtraLife => &GIFT,
         Event::ShipLost => &SHIP_LOST,
         Event::Wave => &NEXT_WAVE,
         Event::Over => &OVER,
@@ -78,6 +78,7 @@ impl Starwave {
             Event::Gift(Gift::Twin) => write!(self.message, "Twin Shots"),
             Event::Gift(Gift::Quick) => write!(self.message, "Quick Shots"),
             Event::Gift(Gift::Life) | Event::ExtraLife => write!(self.message, "Extra Ship"),
+            Event::Bonus(points) => write!(self.message, "Bonus +{points}"),
             _ => return,
         };
         self.message.drain(..start);

@@ -227,12 +227,19 @@ impl Rules {
         self.time % 0.5 < 0.25
     }
 
+    /// How much work a task on a core gets done in a second.
+    fn speed_of(&self, task: &Task) -> f32 {
+        self.clock.speed() * if task.is_hot { HOT } else { 1.0 }
+    }
+
     /// Whether the task on a core misses its deadline unless the clock gets faster.
-    pub fn is_too_slow(&self, core: usize) -> bool {
-        let core = &self.cores[core];
+    pub fn is_too_slow(&self, index: usize) -> bool {
+        let core = &self.cores[index];
         core.task.is_some_and(|task| {
-            let speed = self.clock.speed() * if task.is_hot { HOT } else { 1.0 };
-            task.deadline.is_some_and(|deadline| core.switch + task.left / speed > deadline)
+            // The data of a cold cache comes only with the first work, but it takes its time then.
+            let cold = if task.warm.is_some_and(|warm| warm != index) { COLD } else { 0.0 };
+            let work = (task.left + cold) / self.speed_of(&task);
+            task.deadline.is_some_and(|deadline| core.switch + work > deadline)
         })
     }
 
@@ -263,13 +270,12 @@ impl Rules {
         self.policy.sort(&mut self.queue);
     }
 
-    /// Puts a task at the end of the queue, and then the policy decides.
+    /// Puts a task at the end of the queue, and then the policy decides. One that has done no work since it left the queue
+    /// has still waited as long as before.
     fn enqueue(&mut self, mut task: Task) {
         self.turn += 1;
         task.turn = self.turn;
-        task.age = 0.0;
-        // Whatever made it fast or urgent has ended.
-        (task.is_hot, task.is_warned) = (false, false);
+        task.is_hot = false;
         self.queue.push(task);
         self.sort();
     }
@@ -326,7 +332,6 @@ impl Rules {
         let is_cold = task.warm.is_some_and(|warm| warm != core);
         task.is_hot = task.warm == Some(core);
         let is_hot = task.is_hot;
-        task.age = 0.0;
         let before = self.cores[core].task.replace(task);
         (self.cores[core].ran, self.cores[core].flash) = (0.0, 0.0);
         if let Some(before) = before {
@@ -423,7 +428,7 @@ impl Rules {
     }
 
     fn run(&mut self, index: usize) {
-        let speed = self.clock.speed();
+        let speed = self.cores[index].task.map_or(1.0, |task| self.speed_of(&task));
         let core = &mut self.cores[index];
         core.flash = (core.flash - STEP).max(0.0);
         if core.switch > 0.0 {
@@ -436,11 +441,18 @@ impl Rules {
             task.left += COLD;
             task.burst = task.burst.max(task.left);
         }
+        // Its waiting ends with the work, and not with the switch before it.
+        (task.age, task.is_warned) = (0.0, false);
         let was_early = task.left > task.burst * 0.4;
-        task.left -= STEP * speed * if task.is_hot { HOT } else { 1.0 };
+        let is_late = task.deadline.is_some_and(|deadline| task.left / speed > deadline);
+        task.left -= STEP * speed;
         core.ran += STEP;
         let (task, ran) = (*task, core.ran);
         if task.left <= 0.0 {
+            // Its deadline came first, within this step. It stays, and `age` takes it out as one that was missed.
+            if is_late {
+                return;
+            }
             core.task = None;
             return self.finish(task, index);
         }
@@ -740,6 +752,73 @@ pub mod tests {
         assert!(rules.is_too_slow(0));
         rules.change_clock(Clock::Fast);
         assert!(!rules.is_too_slow(0));
+    }
+
+    #[test]
+    fn the_time_of_a_cold_cache_is_known_from_the_start() {
+        // Without the cold cache it would be done in time.
+        for (warm, is_too_slow) in [(None, false), (Some(0), false), (Some(1), true)] {
+            let mut rules = empty();
+            rules.enqueue(task(1, 9.0));
+            rules.dispatch(0);
+            run(&mut rules, 0.1);
+            rules.enqueue(Task { class: Class::Rt, warm, deadline: Some(SWITCH + 2.0 + COLD / 2.0), ..task(2, 2.0) });
+            rules.choose(9);
+            rules.dispatch(0);
+            assert_eq!((rules.cores[0].task.unwrap().pid, rules.cores[0].switch), (2, SWITCH));
+            assert_eq!(rules.is_too_slow(0), is_too_slow, "{warm:?}");
+            // The switch and the first work change nothing about it, and it comes true.
+            run(&mut rules, SWITCH + 0.1);
+            assert_eq!(rules.is_too_slow(0), is_too_slow, "{warm:?}");
+            run(&mut rules, 3.0);
+            assert_eq!((rules.sla < 100.0, rules.events.contains(&Event::Missed)), (is_too_slow, is_too_slow));
+        }
+    }
+
+    #[test]
+    fn a_task_that_is_done_just_after_its_deadline_has_missed_it() {
+        // Both the end of the work and the deadline are within the next step.
+        for (work, deadline, is_met) in [(0.9, 0.2, false), (0.2, 0.9, true), (0.9, 1.5, true)] {
+            for (is_hot, clock) in [(false, Clock::Normal), (true, Clock::Normal), (false, Clock::Fast)] {
+                let mut rules = empty();
+                (rules.clock, rules.sla, rules.met) = (clock, 50.0, 1);
+                let speed = clock.speed() * if is_hot { HOT } else { 1.0 };
+                let warm = is_hot.then_some(0);
+                let real_time = Task { class: Class::Rt, warm, ..task(1, work * STEP * speed) };
+                rules.enqueue(Task { deadline: Some(deadline * STEP), ..real_time });
+                rules.dispatch(0);
+                rules.step();
+                assert!(rules.cores[0].task.is_none());
+                assert_eq!((rules.done, rules.score > 0, rules.sla > 50.0), (is_met as u32, is_met, is_met));
+                assert_eq!((rules.met, rules.events.contains(&Event::Missed)), (2 * is_met as u32, !is_met));
+            }
+        }
+    }
+
+    #[test]
+    fn a_task_that_did_no_work_has_still_waited_as_long() {
+        let mut rules = empty();
+        rules.enqueue(task(1, 60.0));
+        rules.dispatch(0);
+        run(&mut rules, 1.0);
+        rules.enqueue(task(2, 9.0));
+        run(&mut rules, PATIENCE - 1.0);
+        let told = |rules: &Rules| rules.events.iter().filter(|event| **event == Event::Urgent(Class::Cpu, 2)).count();
+        let waited = rules.queue[0].age;
+        assert!(waited > PATIENCE - 1.1 && told(&rules) == 1);
+        // It goes to the core and back within the switch.
+        rules.dispatch(0);
+        run(&mut rules, SWITCH * 0.5);
+        rules.dispatch(0);
+        assert_eq!((rules.queue[0].pid, rules.queue[0].age, rules.queue[0].is_warned), (2, waited, true));
+        run(&mut rules, 1.2);
+        assert_eq!((told(&rules), rules.sla), (1, 100.0 - STARVED), "it isn't told twice, and it starves in time");
+        // With the first work its waiting is over.
+        rules.dispatch(0);
+        run(&mut rules, SWITCH + 0.1);
+        assert_eq!(rules.cores[0].task.unwrap().age, 0.0);
+        rules.dispatch(0);
+        assert_eq!((rules.queue[0].pid, rules.queue[0].age, rules.queue[0].is_warned), (2, 0.0, false));
     }
 
     #[test]

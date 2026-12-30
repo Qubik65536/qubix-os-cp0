@@ -24,6 +24,8 @@ pub const TOW_COOLDOWN: f32 = 9.0;
 pub const RUSH_LEAST: f32 = 30.0;
 const RUSH_DRAIN: f32 = 20.0;
 const RUSH_SPEED: f32 = 1.6;
+/// So much faster drive those in the lane of an ambulance with a siren. In a rush they are faster still.
+const SIREN_SPEED: f32 = 1.5;
 /// A vehicle that broke down goes on by itself after this time.
 const STALL_TIME: f32 = 18.0;
 /// Why a game is over.
@@ -74,6 +76,8 @@ pub struct Vehicle {
     /// It has counted already, for the score or for a strike.
     is_through: bool,
     is_late: bool,
+    /// The ambulance that the siren is for.
+    has_siren: bool,
     /// It was too fast to stop at the line when its light turned amber, so it goes on.
     is_committed: bool,
     /// Picks its look.
@@ -365,8 +369,7 @@ impl Rules {
                 room = room.min(STOP - vehicle.along);
             }
             let room = room.max(0.0);
-            // Those before an ambulance with a siren hurry.
-            let hurry = if self.siren == Some(vehicle.way) { 1.5 } else { factor };
+            let hurry = if self.siren == Some(vehicle.way) { factor.max(SIREN_SPEED) } else { factor };
             let safe = (2.0 * brake * room).sqrt();
             let speed = if vehicle.stalled > 0.0 {
                 0.0
@@ -417,10 +420,11 @@ impl Rules {
             }
         }
         self.vehicles.retain(|vehicle| vehicle.along < vehicle.way.length());
-        let siren = self.siren;
-        let still_comes =
-            |vehicle: &Vehicle| Some(vehicle.way) == siren && vehicle.kind == Kind::Ambulance && !vehicle.is_through;
-        if !self.vehicles.iter().any(still_comes) {
+    }
+
+    /// Ends a siren when its own ambulance is through or gone. Another one in the same lane has to call again.
+    fn release_siren(&mut self) {
+        if !self.vehicles.iter().any(|vehicle| vehicle.has_siren && !vehicle.is_through) {
             self.siren = None;
         }
     }
@@ -441,6 +445,10 @@ impl Rules {
                 // The police send the last ones another way, so that there is a chance to go on.
                 self.vehicles.retain(|vehicle| vehicle.way != way || vehicle.along > APPROACH * 0.45);
                 self.strike(Event::Spill, QUEUE_TOO_LONG);
+                // The third strike is the last one, and it says why the game is over.
+                if self.end.is_some() {
+                    return;
+                }
             }
         }
         for index in 0..self.vehicles.len() {
@@ -448,6 +456,9 @@ impl Rules {
             if vehicle.kind == Kind::Ambulance && !vehicle.is_late && vehicle.waited >= AMBULANCE_PATIENCE {
                 vehicle.is_late = true;
                 self.strike(Event::Late, AMBULANCE_LATE);
+                if self.end.is_some() {
+                    return;
+                }
             }
         }
     }
@@ -465,15 +476,19 @@ impl Rules {
         self.ask(Phase::of(!self.signal.wanted().is_ns(), false));
     }
 
-    /// Clears the crossing and gives the way to the ambulance that has waited longest. Those before it hurry.
+    /// Clears the crossing and gives the way to the ambulance that has waited longest. Those before it hurry. Until it is
+    /// through, no other one can call.
     pub fn call_siren(&mut self) {
-        let waiting = self.vehicles.iter().filter(|vehicle| vehicle.is_calling());
+        let is_free = self.siren.is_none() && self.siren_wait <= 0.0;
+        let waiting = self.vehicles.iter_mut().filter(|vehicle| vehicle.is_calling());
         // Of two that have waited equally long, it takes the one nearer to the crossing.
         let first = waiting.max_by(|a, b| a.waited.total_cmp(&b.waited).then(a.along.total_cmp(&b.along)));
-        let Some(way) = first.map(|vehicle| vehicle.way).filter(|_| self.siren_wait <= 0.0) else {
+        let Some(ambulance) = first.filter(|_| is_free) else {
             self.events.push(Event::Nothing);
             return;
         };
+        ambulance.has_siren = true;
+        let way = ambulance.way;
         self.siren = Some(way);
         self.siren_wait = SIREN_COOLDOWN;
         self.signal.ask(Phase::of(way.from.is_ns(), way.is_left));
@@ -504,7 +519,7 @@ impl Rules {
     }
 
     pub fn can_call_siren(&self) -> bool {
-        self.siren_wait <= 0.0 && self.vehicles.iter().any(Vehicle::is_calling)
+        self.siren.is_none() && self.siren_wait <= 0.0 && self.vehicles.iter().any(Vehicle::is_calling)
     }
 
     /// Everybody drives faster as long as there is charge. The key ends it too.
@@ -558,6 +573,7 @@ impl Rules {
         self.drive();
         self.count();
         self.watch();
+        self.release_siren();
     }
 }
 
@@ -707,6 +723,28 @@ pub mod tests {
     }
 
     #[test]
+    fn the_third_strike_is_the_last_one_also_when_more_goes_wrong_in_the_same_step() {
+        let late = Vehicle { kind: Kind::Ambulance, along: STOP, waited: AMBULANCE_PATIENCE, ..Vehicle::default() };
+        for strikes in 0..STRIKES {
+            let mut rules = empty();
+            rules.strikes = strikes;
+            // Two lanes are full for long enough, and two ambulances are late.
+            for from in [Side::East, Side::West] {
+                queue(&mut rules, Way { from, is_left: false }, 10);
+                rules.spill[Way { from, is_left: false }.index()] = SPILL_TIME;
+                rules.vehicles.push(Vehicle { way: Way { from, is_left: true }, ..late });
+            }
+            rules.step();
+            let all = [Event::Spill, Event::Spill, Event::Late, Event::Late];
+            let mut wanted = all[..(STRIKES - strikes) as usize].to_vec();
+            wanted.push(Event::Over);
+            assert_eq!((rules.strikes, &rules.events[..]), (STRIKES, &wanted[..]));
+            let reason = if wanted.contains(&Event::Late) { AMBULANCE_LATE } else { QUEUE_TOO_LONG };
+            assert_eq!(rules.end, Some(reason));
+        }
+    }
+
+    #[test]
     fn a_lane_that_had_room_again_gets_the_whole_time_anew() {
         let mut rules = empty();
         queue(&mut rules, EAST, 10);
@@ -770,6 +808,58 @@ pub mod tests {
             rules.call_siren();
             assert_eq!(rules.siren, Some(first), "{waited} {along}");
         }
+    }
+
+    #[test]
+    fn a_siren_ends_with_its_own_ambulance_and_not_with_one_behind_it() {
+        let ambulance = |along| Vehicle { way: EAST, kind: Kind::Ambulance, along, ..Vehicle::default() };
+        let mut rules = empty();
+        rules.vehicles.push(ambulance(STOP));
+        rules.call_siren();
+        rules.vehicles.push(ambulance(20.0));
+        while !rules.vehicles[0].is_through {
+            assert_eq!(rules.siren, Some(EAST));
+            rules.step();
+        }
+        assert!(rules.siren.is_none() && rules.vehicles.len() == 2, "the second one is still there");
+        rules.ask(Phase::NsThrough);
+        assert_eq!(rules.signal.wanted(), Phase::NsThrough);
+        // One that is taken off the road ends it too.
+        let mut rules = empty();
+        rules.vehicles.push(ambulance(STOP));
+        rules.vehicles.push(ambulance(20.0));
+        rules.call_siren();
+        rules.vehicles.remove(0);
+        rules.step();
+        assert_eq!(rules.siren, None);
+    }
+
+    #[test]
+    fn no_other_ambulance_takes_a_siren_that_goes_on() {
+        let mut rules = empty();
+        // A car that broke down keeps the first one from going.
+        rules.vehicles.push(Vehicle { way: EAST, along: STOP, stalled: 60.0, ..Vehicle::default() });
+        rules.vehicles.push(Vehicle { way: EAST, kind: Kind::Ambulance, along: 60.0, ..Vehicle::default() });
+        rules.call_siren();
+        rules.vehicles.push(Vehicle {
+            way: SOUTH,
+            kind: Kind::Ambulance,
+            along: STOP,
+            waited: 5.0,
+            ..Vehicle::default()
+        });
+        run(&mut rules, SIREN_COOLDOWN + 0.1);
+        assert!(rules.siren_wait == 0.0 && !rules.can_call_siren());
+        rules.events.clear();
+        rules.call_siren();
+        assert_eq!((rules.siren, rules.siren_wait, rules.events[0]), (Some(EAST), 0.0, Event::Nothing));
+        rules.tow();
+        while rules.siren.is_some() {
+            rules.step();
+        }
+        assert!(rules.can_call_siren());
+        rules.call_siren();
+        assert_eq!(rules.siren, Some(SOUTH));
     }
 
     #[test]
