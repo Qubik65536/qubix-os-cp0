@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sky_of_the_qubix_palette_shows_mostly_orange_and_slate_blue() {
+    fn the_sky_of_slate_orange_shows_mostly_orange_and_slate_blue() {
         for seed in 1..3 {
             let [orange, blue, other, none] = seen(0, [ORANGES, SLATE_BLUES], seed, 240.0);
             assert!(orange + blue > 52.0, "{seed}: {orange} orange and {blue} blue of 100");

@@ -997,6 +997,12 @@ function drawDemo(d) {
     const timeout = timeoutChoices[t.timeout]
     const value = display ? timeout : '70% / ' + timeout + ' >'
     text(306 - 8 * value.length, y + 4, value, fg)
+    if (display) {
+      // The picture has one theme, and Settings names each after its main colour.
+      const ink = box(4, 68, 310, 19, false)
+      text(10, 72, 'Theme', ink)
+      text(306 - 8 * main.length, 72, main, txt)
+    }
     return
   }
   if (t.search && (t.cn || /[^ -~]/.test(t.typed))) {

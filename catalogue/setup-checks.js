@@ -1,4 +1,34 @@
 // Exercise the complete first-boot sketches in the browser with ?test.
+
+// The words that a line of the canvas is most like, when each is drawn there in turn.
+function closestText(x, y, words, ink, paper) {
+  const width = 8 * Math.max(...words.map((word) => word.length))
+  const pixels = () => ctx.getImageData(x * 4, y * 4, width * 4, 12 * 4).data
+  const seen = pixels()
+  const differences = words.map((word) => {
+    rect(x, y - 2, width, 16, paper)
+    text(x, y, word, ink)
+    return pixels().reduce((sum, value, i) => sum + Math.abs(value - seen[i]), 0)
+  })
+  return words[differences.indexOf(Math.min(...differences))]
+}
+// Search and the Settings example name a theme after its main colour, as Settings does.
+function checkThemeNames(check, enter) {
+  const cv = $('lcd')
+  const names = ['#56728B', '#FF7E30', 'Default', ' Orange']
+  for (const theme of [0, 1]) {
+    const d = fresh(2)
+    d.theme = theme
+    openStop(d, stopIndex('search'))
+    enter(d, 'Space', 't', 'h', 'e', 'm', 'e')
+    paint(d, cv)
+    check(closestText(250, 68, names, theme ? accent : on, sel) === names[theme], 'Search names theme ' + theme)
+    openStop(d, stopIndex('settings'))
+    enter(d, 'Enter')
+    paint(d, cv)
+    check(closestText(250, 72, names, txt, tile) === names[theme], 'Settings names theme ' + theme)
+  }
+}
 // The tour script is not the oracle. Compare its output to independent Zig input sequences.
 function checkControls(check, enter) {
   const cv = $('lcd')
@@ -501,6 +531,7 @@ async function checkSetup() {
     if (!v) throw Error(msg)
   }
   const enter = (d, ...keys) => keys.forEach((k) => act(d, k))
+  checkThemeNames(check, enter)
   const pairs = checkControls(check, enter)
   const bars = checkCompletionBars(check, enter)
   const last = (d) => {

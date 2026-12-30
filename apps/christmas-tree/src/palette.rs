@@ -135,7 +135,7 @@ pub mod tests {
     /// The two built-in themes, as kit/assets/themes has them.
     pub fn themes() -> [Theme; 2] {
         let color = |value: u32| Color { r: (value >> 16) as u8, g: (value >> 8) as u8, b: value as u8 };
-        let theme = |roles: [u32; 10], selected_fill| Theme {
+        let theme = |roles: [u32; 11], selected_fill| Theme {
             main: color(roles[0]),
             text_on_main: color(roles[1]),
             highlight: color(roles[2]),
@@ -146,16 +146,22 @@ pub mod tests {
             name: color(roles[7]),
             text: color(roles[8]),
             wallpaper: color(roles[9]),
-            disabled: color(roles[8]),
+            disabled: color(roles[10]),
             selected_fill,
         };
         [
             theme(
-                [0x56728B, 0xFFFFFF, 0xFF7E30, 0x081018, 0x182029, 0x56728B, 0x7490A9, 0xCFDAE2, 0x94A9BA, 0x2F4252],
+                [
+                    0x56728B, 0xFFFFFF, 0xFF7E30, 0x081018, 0x182029, 0x56728B, 0x7490A9, 0xCFDAE2, 0x94A9BA, 0x2F4252,
+                    0x647A8E,
+                ],
                 true,
             ),
             theme(
-                [0xFF7E30, 0x16181A, 0x8CB4D5, 0x101010, 0x181C21, 0x292C31, 0xFF7E30, 0xE6E8EA, 0xA6ABB0, 0x3A3F44],
+                [
+                    0xFF7E30, 0x16181A, 0x8CB4D5, 0x101010, 0x181C21, 0x292C31, 0xFF7E30, 0xE6E8EA, 0xA6ABB0, 0x3A3F44,
+                    0x70757A,
+                ],
                 false,
             ),
         ]
@@ -195,10 +201,21 @@ pub mod tests {
 
     #[test]
     fn a_choice_saved_under_an_old_name_still_counts() {
-        for (index, old) in OLD_NAMES.iter().enumerate() {
-            assert_eq!(find(&old.to_lowercase()), Some(index));
+        // Written out, so that two names that swap places show. Dusk is another palette in Firework.
+        let renamed = [
+            ("Dusk", "Slate-Orange"),
+            ("Lavender", "Lavender-White"),
+            ("Gold", "Gold-White"),
+            ("Ice", "Blue-White"),
+            ("Rose", "Pink-White"),
+            ("Mint", "Mint-White"),
+        ];
+        assert_eq!(renamed.len(), OLD_NAMES.len());
+        for (old, new) in renamed {
+            for name in [old.to_string(), old.to_lowercase()] {
+                assert_eq!(find(&name).map(name_of), Some(new), "{name}");
+            }
         }
-        assert_eq!(name_of(find("dusk").unwrap()), "Slate-Orange");
     }
 
     #[test]

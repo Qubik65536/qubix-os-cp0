@@ -483,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn most_shells_of_the_qubix_palette_have_its_two_colours_and_the_rest_is_varied() {
+    fn most_shells_of_slate_orange_have_its_two_colours_and_the_rest_is_varied() {
         for (pace, seed) in [(0, 1), (1, 2), (2, 3), (4, 4), (1, 5), (1, 6)] {
             let mut show = show(seed);
             show.preferred = Preferred::Qubix;

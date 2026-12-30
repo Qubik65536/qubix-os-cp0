@@ -628,6 +628,27 @@ mod tests {
         }));
     }
 
+    /// Settings on its own. Here the switches that Linux keeps have invented values, and none says that it is still being read.
+    #[test]
+    fn settings_shows_the_switches_that_linux_keeps() {
+        let system = find_system().expect("build the system first: run `zig build` in the folder above");
+        let path = system.with_file_name(format!("qubix-settings{}", std::env::consts::EXE_SUFFIX));
+        for (snapshot, group, row) in [("settings-wired", 3, 1), ("settings-date", 6, 0), ("settings-launcher", 9, 0)] {
+            let mut command = Command::new(&path);
+            command.env_remove("QUBIX_SETTINGS").env_remove("QUBIX_HARDWARE").env("QUBIX_AUDIO_OUT", "none");
+            without_own_files(&mut command);
+            let mut app = AppProcess::spawn_command(command).expect("Settings starts");
+            for event in ["clock 14:07", "date 2026-12-18", "uptime 192", "battery 82", "wifi 3"] {
+                app.send(event);
+            }
+            for key in std::iter::repeat_n("x", group).chain(["enter"]).chain(std::iter::repeat_n("x", row)) {
+                app.send_key(key, KeyState::Down);
+                app.send_key(key, KeyState::Up);
+            }
+            assert!(shows(&app, &format!("system/snapshots/{snapshot}")), "{snapshot}");
+        }
+    }
+
     #[test]
     fn an_unknown_event_is_logged() {
         let mut app = spawn_system();

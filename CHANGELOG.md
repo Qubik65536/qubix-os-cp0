@@ -7,6 +7,7 @@ This page says what changed for people who use Qubix OS. The newest version is a
 - **Names of Colours:** Christmas Tree and Firework name their colours in the same way, after the two that you see most, such as Slate-Orange. In Firework, Red-Gold now shows mostly red and gold. What you chose before stays. [Colours](docs/1-using-qubix-os/6-apps/25-games.md#colours) has the list.
 - **Themes in Settings:** The two themes are named after their main colours, `#56728B` and `#FF7E30`.
 - **Easier to Read in Settings:** `Connected`, `Picked` and the time that Bluetooth is still visible are white on a selected blue row. They were orange on blue.
+- **Settings in the Emulator:** The switches for the wired connections, the date and the launcher have a value from the start. They used to show `...` for good.
 - **Overclock** is easier to begin and more fun to master. A task that goes back to its own core works faster, a combo and deadlines met in a row pay off, and warnings come before something goes wrong. **Enter** clears all zombies at once. Best scores of before stay, and new games give more points.
 - **Apex** has a goal: finish Stage 5, and you have won the rally. Corners that you slide through in a row bring a boost, and a hard hit takes it. The seconds to your ghost or to a target are always on the screen. Without steering nobody finishes a stage any more.
 - **Guides for the Arcade Games:** [Arcade Games](docs/1-using-qubix-os/6-apps/27-arcade-games.md) now says how to think of each game, what the screen shows and what to do in the first minute.

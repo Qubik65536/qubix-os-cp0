@@ -401,6 +401,11 @@ pub const Settings = struct {
         the_pages.services.read();
     }
 
+    /// Gives the switches that Linux keeps their invented values, as nothing reads the real ones.
+    pub fn beginSample() void {
+        the_pages.services.showSample();
+    }
+
     /// Ends what the pages have started. An update goes on by itself.
     pub fn close(self: *Settings) void {
         self.closePage();
@@ -414,7 +419,7 @@ pub const Settings = struct {
     /// The app in a given state, such as for a picture in the documentation.
     pub fn showing(values: Values, open: ?Group, row: usize, picked: ?usize) Settings {
         the_pages = .{};
-        the_pages.services.showSample();
+        beginSample();
         var screen: Settings = .{ .values = values, .open = open, .picked = picked };
         if (open) |group| {
             screen.group = group;

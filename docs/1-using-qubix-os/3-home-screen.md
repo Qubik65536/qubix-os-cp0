@@ -23,10 +23,13 @@ Home shows each app as a tile, six to a page.
 
 The number at the top right of a tile is its key on this page. A filled number is its favourite key.
 
-The dots or the number at the bottom right show which page you are on. After the last page comes the first. The pages
-are, in this order: system, radio and hardware, media, tools, code, and games. Then come the apps that you
-installed, the [official apps](6-apps/08-official-apps.md) that you installed since you have Qubix OS, and
-[the last page](#the-last-page). A name too long for its tile scrolls.
+The dots or the number at the bottom right show which page you are on. After the last page comes the first. At first
+there are eight pages, in this order: system, radio and hardware, media, tools, code, games,
+[arcade games](6-apps/27-arcade-games.md), and [the last page](#the-last-page). The apps that you install, and the
+[official apps](6-apps/08-official-apps.md) that you installed since you have Qubix OS, get pages before the last one. A name too long for its tile scrolls.
+
+**A copy without the apps in Rust has seven pages.** On a computer, Qubix OS for Windows is such a copy, and so is one that was built without Rust.
+The page of arcade games is missing there, and the page of games has only Trace, Bank Shot and Key Lab. The CardputerZero has all eight.
 
 ### The Last Page
 
@@ -34,8 +37,9 @@ installed, the [official apps](6-apps/08-official-apps.md) that you installed si
 
 The last page is always the same one. **Catalogue** is there all year. Around New Year two more tiles come by themselves:
 **Christmas Tree** from Dec 10 to Jan 5, and **Firework** from Dec 20 to Jan 20. [All Apps](#all-apps) and Search have both all year.
+A copy without the apps in Rust has neither, so Catalogue is alone there.
 
-You can hide these three tiles, but not move them, and no other app goes on this page. If the two for New Year don't come, check the date in [Settings](5-settings.md).
+You can hide these three tiles, but not move them, and no other app goes on this page. If the two for New Year don't come on the device, check the date in [Settings](5-settings.md).
 
 ### Arrange Home
 

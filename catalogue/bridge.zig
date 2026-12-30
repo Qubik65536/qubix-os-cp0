@@ -27,6 +27,8 @@ export fn start() void {
 export fn event(len: usize) void {
     const e = kit.Event.parse(data[0..len]) catch return;
     env.apply(e);
+    // The page has no settings file, and Search shows the theme that is set.
+    if (e == .theme) system.values.theme = e.theme;
     if (e != .key) return;
     const key = system_held.filter(e.key) orelse return;
     _ = system_help.handleKey(&system, &system_held, key, &canvas, env.context());

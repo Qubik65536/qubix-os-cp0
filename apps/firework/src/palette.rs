@@ -263,10 +263,22 @@ pub mod tests {
 
     #[test]
     fn a_choice_saved_under_an_old_name_still_counts() {
-        for (index, old) in OLD_NAMES.iter().enumerate() {
-            assert_eq!(find(&old.to_lowercase()), Some(index));
+        // Written out, so that two names that swap places show. Dusk is another palette in Christmas Tree.
+        let renamed = [
+            ("Qubix", "Slate-Orange"),
+            ("Festival", "Red-Gold"),
+            ("Dusk", "Orange-Blue"),
+            ("Gold", "Gold-White"),
+            ("Ice", "Blue-White"),
+            ("Rose", "Pink-White"),
+            ("Mint", "Mint-White"),
+        ];
+        assert_eq!(renamed.len(), OLD_NAMES.len());
+        for (old, new) in renamed {
+            for name in [old.to_string(), old.to_lowercase()] {
+                assert_eq!(find(&name).map(name_of), Some(new), "{name}");
+            }
         }
-        assert_eq!(name_of(find("qubix").unwrap()), "Slate-Orange");
     }
 
     #[test]
