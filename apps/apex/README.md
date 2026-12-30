@@ -1,7 +1,7 @@
 # Apex
 
 In Apex you drive a rally up a road that has no end. The car slides through the bends, and each checkpoint gives you more time. The game is written in Rust.
-[How to Play](../../docs/1-using-qubix-os/6-apps/25-games.md#apex) · [Design](../../docs/3-changing-qubix-os/4-apps/23-games.md#apex)
+[How to Play](../../docs/1-using-qubix-os/6-apps/27-arcade-games.md#apex) · [Design](../../docs/3-changing-qubix-os/4-apps/23-games.md#apex)
 
 ## Parts
 

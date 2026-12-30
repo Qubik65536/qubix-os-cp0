@@ -1,7 +1,7 @@
 # Gridlock
 
 In Gridlock you have the traffic lights of a crossing. Let everybody through before a queue gets too long. The game is written in Rust.
-[How to Play](../../docs/1-using-qubix-os/6-apps/25-games.md#gridlock) · [Design](../../docs/3-changing-qubix-os/4-apps/23-games.md#gridlock)
+[How to Play](../../docs/1-using-qubix-os/6-apps/27-arcade-games.md#gridlock) · [Design](../../docs/3-changing-qubix-os/4-apps/23-games.md#gridlock)
 
 ## Parts
 

@@ -6,6 +6,8 @@ This page says what changed for people who use Qubix OS. The newest version is a
 
 - **Names of Colours:** Christmas Tree and Firework name their colours in the same way, after the two that you see most, such as Slate-Orange. What you chose before stays. [Colours](docs/1-using-qubix-os/6-apps/25-games.md#colours) has the list.
 - **Themes in Settings:** The two themes are named after their main colours, `#56728B` and `#FF7E30`.
+- **Overclock** is easier to begin and more fun to master. A task that goes back to its own core works faster, a combo and deadlines met in a row pay off, and warnings come before something goes wrong. **Enter** clears all zombies at once. Best scores of before stay, and new games give more points.
+- **Guides for the Arcade Games:** [Arcade Games](docs/1-using-qubix-os/6-apps/27-arcade-games.md) now says how to think of each game, what the screen shows and what to do in the first minute.
 - **After Removing and Installing Again** Qubix OS starts with the device again if you had chosen that. It used to stay away after the restart. This counts from the first removal of this version on.
 - **Going Back:** After `apt` had replaced a build of your own with the release of the same number, `qubix-update` offered that number to go back to. Now it offers the version before.
 
@@ -15,7 +17,7 @@ This release is from Dec 29, 2026. If you have 0.1.0, [update by hand](docs/1-us
 
 - **Updates:** `qubix-update` finds, checks and installs a newer version, and goes back to the one before. `apt` finds new versions too, in a signed repository of our own.
 - **Backups:** `qubix-backup` saves your settings, scores and files into one file, and brings them back.
-- **Five Arcade Games:** Starwave, Brickfall, Apex, Gridlock and Overclock have a page of their own on Home. [Arcade Games](docs/1-using-qubix-os/6-apps/25-games.md#arcade-games) says how to play them.
+- **Five Arcade Games:** Starwave, Brickfall, Apex, Gridlock and Overclock have a page of their own on Home. [Arcade Games](docs/1-using-qubix-os/6-apps/27-arcade-games.md) says how to play them.
 - **The Package:** It needs `ca-certificates`, `curl`, `gpgv` and `python3` now. `apt` installs what is missing. Removing it no longer leaves anything behind that disturbs `apt`.
 
 [Update, Back Up and Recover](docs/1-using-qubix-os/8-update-back-up-and-recover.md) explains them.

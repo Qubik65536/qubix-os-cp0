@@ -161,7 +161,7 @@ Every command in this guide starts in this folder.
 | It Says | Do This |
 | --- | --- |
 | `struct 'std' has no member named 'lang'` | Zig is too old. `zig version` must start with 0.17. The same goes for another error in a `build.zig`. |
-| `left out the apps in Rust` | Nothing is wrong. Install Rust if you want Snake, Tank Battle, Road Fighter, the [arcade games](../1-using-qubix-os/6-apps/25-games.md#arcade-games), Firework and Christmas Tree. For the device they also need `rustup target add aarch64-unknown-linux-gnu`. |
+| `left out the apps in Rust` | Nothing is wrong. Install Rust if you want Snake, Tank Battle, Road Fighter, the [arcade games](../1-using-qubix-os/6-apps/27-arcade-games.md), Firework and Christmas Tree. For the device they also need `rustup target add aarch64-unknown-linux-gnu`. |
 | ``linker `cc` not found`` | Install a C compiler, which brings the linker: `sudo apt install build-essential`, or `xcode-select --install` on macOS. |
 | `The pkg-config command could not be found` | Install the libraries of the [Linux part](#linux). |
 | ``can't find crate for `std` `` and `the … target may not be installed` | Run `rustup target add aarch64-unknown-linux-gnu`. |

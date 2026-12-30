@@ -8,11 +8,11 @@ A step is done when its tests pass, the documents match, and it was tried in the
 
 ## Now
 
-**We publish 0.1.1** (Dec 29, 2026). It brings the five arcade games, and the first of three waves in [Updates and Images](3-system/21-updates-and-images.md): an APT repository, `qubix-update`, `qubix-backup` and a test of the upgrade.
-The owner has said yes to the version tag.
+**We prepare 0.1.2** (Dec 29, 2026). Its changes are built and tested on a computer: names of colours that say what you see, new rules for [Overclock](4-apps/23-games.md#overclock), a guide with a first minute for each [arcade game](../1-using-qubix-os/6-apps/27-arcade-games.md),
+and two repairs of [the package](3-system/20-launcher-and-package.md) and [the updates](3-system/21-updates-and-images.md). The [Changelog](../../CHANGELOG.md) has them all. The version number, the tag and the push are still to come, and the owner says yes to them first.
 
 1. We follow the [Release Checklist](9-release-checklist.md), and update the device from the published repository.
-2. The owner tries the open steps of [updates and backups](6-hardware-tests.md#22-updates-and-backups), and plays the [arcade games](4-apps/23-games.md#the-arcade-games).
+2. The owner tries the open steps of [updates and backups](6-hardware-tests.md#22-updates-and-backups), and plays the [arcade games](4-apps/23-games.md#the-arcade-games), above all Overclock.
 
 These tests of the owner are open:
 
@@ -48,7 +48,7 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | How Loud a Voice in Messages Is, on the Speaker and with Headphones | Only the numbers were checked. Someone has to listen. |
 | [Low Battery](6-hardware-tests.md#16-the-battery-warning), with the Turn Off at 3% | The battery has to run down. |
 | [The New Games](4-apps/23-games.md), with Their Sounds | They keep their pace on the device, but nobody has noted how they feel with two thumbs: both ways to drive in Road Fighter, and W A S D with Space in Tank Battle. Someone has to play and listen. |
-| [The Arcade Games](4-apps/23-games.md#the-arcade-games), with Their Sounds | They run on the device, but only programs have played them there, without the screen. Someone has to say whether the keys lie well under two thumbs, whether the first minute is easy enough, and whether the later ones are fair. |
+| [The Arcade Games](4-apps/23-games.md#the-arcade-games), with Their Sounds | They run on the device, but only programs have played them there, without the screen. Someone has to say whether the keys lie well under two thumbs, whether the first minute is easy enough, and whether the later ones are fair. In Overclock it is also whether the combo, the warm cache and the warnings are easy to notice, and whether the new sounds are pleasant. |
 | [Camera](4-apps/12-camera.md) | The picture is newer than before. Someone has to say whether the delay is gone to the eye. |
 | [Tank Battle for Two](6-hardware-tests.md#20-tank-battle-for-two) | It needs a second device. Over the radio both need the same cap. |
 | [Firework at Midnight](6-hardware-tests.md#21-new-year-with-firework) | The countdown comes only on Dec 31. |
@@ -137,6 +137,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 26 | We reviewed everything once more, and fixed what was found. No app or part of the system replaces a file of yours that it couldn't read. Remove, Store and `./qubix` take turns, and touch only the app that you saw. Recorder keeps a take after a crash. Whoever waits in Tank Battle learns why and for how long. Messages keeps your call sign in front of a text that waits, and shows every text of Public. This ran in tests and with simulated radios. Two devices still have to try it. |
 | Dec 27 | We reviewed everything once more, and took up what the owner had noticed. Games take W A S D under the left thumb and Space or Enter under the right one. Road Fighter drives by itself and only needs steering, or has the gas under the thumb. Its road, Snake and Tank Battle go on without an end. Firework has the colours of Qubix. The greetings know the right year. Apps keep an even pace, and the picture of Camera is much newer. Each app for a radio names the cap or receiver that it needs. `./qubix mirror` shows the screen of the device in a window. Tank Battle for two has new packets, so both devices need this version. |
 | Dec 29 | We added five [arcade games](4-apps/23-games.md#the-arcade-games) in Rust, on a page of Home of their own: Starwave, Brickfall, Apex, Gridlock and Overclock. They share their keys, their pages for the menu, the pause and the end, and one fixed step for the rules. They ran on the device without its screen. Nobody has played them there yet. |
+| Dec 29 | Christmas Tree, Firework and Settings name colours after what you see. Overclock has new rules: a warm cache makes a task faster, a combo and deadlines met in a row pay off, warnings come in time, and the first waves are easier. [Arcade Games](../1-using-qubix-os/6-apps/27-arcade-games.md) has a page of its own with a first minute for each game. Qubix OS starts with the device again after it was removed and installed, and `qubix-update` names the right version to go back to. This ran in tests, in a container and on a computer. Nobody has tried it on the device yet. |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 

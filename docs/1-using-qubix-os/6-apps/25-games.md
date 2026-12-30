@@ -6,13 +6,13 @@
 | **Trace** | **Bank Shot** | **Key Lab** |
 | ![A trace goes around the chips and has reached two of five contacts.](../../pictures/trace-hard.png) | ![The beam has bounced off a mirror into the first of three receivers.](../../pictures/bank-shot-hard.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-There are six games on the page of games, five [arcade games](#arcade-games) on the page after it, and three demos. In all of them **Fn+H** shows the keys. **F X Z C** are up, down, left and right, as everywhere. In all games except Key Lab **W A S D** do the same,
+There are six games on the page of games, five [arcade games](27-arcade-games.md) on the page after it, and three demos. In all of them **Fn+H** shows the keys. **F X Z C** are up, down, left and right, as everywhere. In all games except Key Lab **W A S D** do the same,
 where the left thumb lies: **W** is **F**, **A** is **Z**, **S** is **X**, and **D** is **C**.
 
 | Page of Home | What Is on It |
 | --- | --- |
 | Games | Trace, Bank Shot, Key Lab, Snake, Tank Battle and Road Fighter |
-| Arcade Games | [Starwave](#starwave), [Brickfall](#brickfall), [Apex](#apex), [Gridlock](#gridlock) and [Overclock](#overclock) |
+| Arcade Games | [Starwave](27-arcade-games.md#starwave), [Brickfall](27-arcade-games.md#brickfall), [Apex](27-arcade-games.md#apex), [Gridlock](27-arcade-games.md#gridlock) and [Overclock](27-arcade-games.md#overclock) |
 | [The Last Page](../3-home-screen.md#the-last-page) | [Catalogue](#catalogue), and around New Year [Christmas Tree](#christmas-tree) and [Firework](#firework). [All Apps](../3-home-screen.md#all-apps) and Search have them all year. |
 
 If a game says `Not Saved`, your choice or your score lasts only until you leave: the disk may be full, or the file of the game can't be read. A file that can't be read stays as it is, so older scores in it aren't lost. If one of Snake, Tank Battle, Road
@@ -206,158 +206,7 @@ The race pauses by itself when you go to another app.
 
 ## Arcade Games
 
-Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their own. They have no end: they get harder until you lose, and they keep your best score. Their keys lie in the same places:
-
-| Key | What It Does |
-| --- | --- |
-| **F X Z C** or **W A S D** | Move, steer or choose, with the left thumb. |
-| **Space** | Do the main thing of the game, with the right thumb. |
-| **Enter**, **K**, **L** | Do the other things, with the right thumb too. |
-| **P** | Pause, or go on. |
-| **R** | Start over, in a pause or after the end. After the end **Enter** does it too. |
-| **M** | Turn the sound on or off, in the menu, in a pause or in the game. |
-| **Fn+H** | Show all keys. |
-| **Esc** | Pause. Press it again for the menu, and once more to leave. |
-
-In the menu, **F** and **X** choose a row, **Z** and **C** change it, and **Enter** starts. A game pauses by itself when you go to another app. When you go on, `Ready` stands at the bottom for a moment, and a key that you held before has to be pressed again.
-
-In Brickfall, Gridlock and Overclock the row **Start** says where you begin, and each value has its own best score. A score counts even if you leave the game early.
-
-## Starwave
-
-A formation of ships comes down. Stop it with your one ship.
-
-![Starwave has a formation with gaps, a saucer above it, three shields with holes, and your ship, which fires.](../../pictures/starwave.png)
-
-| Key | What It Does |
-| --- | --- |
-| **Z C** or **A D** | Steer while you hold the key. |
-| **Space** | Fire. Hold it to fire again and again. |
-| **Enter** | Fire and steer slowly at once, to aim. |
-| **K**, **X** or **S** | Steer slowly without firing. |
-
-- **The formation** gets faster with each ship that you hit. When it reaches the ground, the game is over, however many ships you have left.
-- **A ship with an arrow over it** dives at you. It gives three times the points.
-- **The shields** stop all shots, also yours. Each hit takes a piece, and a new wave brings whole ones.
-- **A saucer** flies by at the top now and then. It gives 100 to 300 points and drops a gift. Some of the ships that dive drop one too.
-- **You start with three ships,** and get another one for each 4,000 points, up to five. A shot that only grazes your ship does no harm.
-
-| Gift | What It Does |
-| --- | --- |
-| Two Lines | You fire two shots at once for 12 seconds. |
-| An Arrow with Two Heads | You fire faster for 12 seconds. |
-| A Ship | You have one more ship. |
-
-**Fire** in the menu is Hold or Auto. With Auto the ship fires by itself, and you only steer. Each of the two has its own best score.
-
-## Brickfall
-
-Pieces fall into a well. Fill a line without a gap, and it goes away.
-
-![Brickfall has a well with pieces in seven patterns, the outline of where the piece will land, and the next three pieces at the right.](../../pictures/brickfall.png)
-
-| Key | What It Does |
-| --- | --- |
-| **Z C** or **A D** | Move the piece. Hold the key to move on. |
-| **X** or **S** | Let it fall faster while you hold the key. |
-| **K** · **L** | Turn it to the left, or to the right. **F** and **W** turn it to the right too. |
-| **Space** | Drop it at once. |
-| **E** | Hold: Keep this piece for later, and take the one that you kept. |
-
-- **The outline** in the well shows where the piece will land.
-- **On the ground** a piece waits for half a second. Until then you can still move and turn it.
-- **Hold** works once for each piece. Then the kept piece is only an outline until the next one comes. **E** is far from **Space**, so you don't drop a piece that you want to keep.
-- **More lines at once** give more points: 100, 300, 500 or 800, times the level. Lines with several pieces in a row give more too.
-- **Every ten lines** the level goes up, and the pieces fall faster. **Start** in the menu is Level 1, 5 or 10.
-
-Each kind of piece has its own pattern, so you don't need the colours to tell them apart.
-
-## Apex
-
-Drive a rally up a road without an end, and slide through its bends. Each checkpoint gives you more time.
-
-![In Apex an orange car slides on gravel, and a sign with two arrows announces a bend to the right.](../../pictures/apex.png)
-
-| Key | What It Does |
-| --- | --- |
-| **Z C** or **A D** | Steer while you hold the key. |
-| **Space** | Pull the handbrake. A short tap starts a slide. |
-| **K**, **X** or **S** | Brake. **K** is for the right thumb, so you can steer meanwhile. |
-| **Enter**, **F** or **W** | Accelerate, with Gas on By Hand. |
-
-- **The road always leads up,** so **Z** is always left on the screen, also in a slide.
-- **To drift,** steer into the bend and tap **Space**. Steer on to hold the slide, and let go to end it.
-- **A drift gives points,** and drifts in quick succession multiply them, up to x5. They count when the car is straight again. If you hit a wall hard, you lose them.
-- **The sign at the top** shows the nearest bend, also when a sharper one follows. One arrow is a gentle bend, and three are a sharp one.
-- **The panel at the left** has the time, the stage with its checkpoints, and the road. **Wet** roads have dashes, and **Gravel** has dots. The car slides more on both.
-- **The outline of a car** is your own fastest run of this stage. The first six stages of each rally have one.
-
-| Row in the Menu | What You Can Choose |
-| --- | --- |
-| Rally | 1 to 9. A rally is the same road each time, with its own best score. |
-| Gas | With Auto the car accelerates by itself. With By Hand you do it. |
-
-## Gridlock
-
-You have the lights of a crossing. Let everybody through before a queue gets too long.
-
-![In Gridlock east and west have green, a car with a mark has broken down, an ambulance waits in the south, and Tow and Siren have a frame.](../../pictures/gridlock.png)
-
-| Key | What It Does |
-| --- | --- |
-| **F** or **W** | Give green to north and south, straight on. |
-| **X** or **S** | Give green to north and south, to turn left. |
-| **C** or **D** | Give green to east and west, straight on. |
-| **Z** or **A** | Give green to east and west, to turn left. |
-| **Space** | Flip: Give green to the other direction, straight on. |
-| **Enter** | Siren: Give the way to the ambulance that has stood longest. |
-| **K** | Rush: Everybody drives faster while the charge lasts. |
-| **L** | Tow: Take away a car that has broken down. |
-
-- **North is up on the screen.** The box at the top left shows each key with its arrows, and the one with green is filled.
-- **Rush, Tow and Siren** have a frame around their name when you can use them. Rush and Siren are filled while they go on. While Siren is filled, the light stays with the ambulance, and the keys for the lights do nothing.
-- **After each change** come amber and red, and nobody drives. So changing all the time costs you more than it gives.
-- **A bar at the edge** of each lane shows how full it is. When it stays full for 5 seconds, you get a strike. An ambulance that stands for 9 seconds gives one too. The third strike ends the game.
-- **Vehicles that follow each other closely** are a chain and multiply the points, up to x5.
-- **A shift** takes 45 seconds, and each has more traffic. In every third one it rains, and everybody needs more room to stop. **Start** in the menu is Shift 1, 4 or 8.
-
-## Overclock
-
-You are the scheduler of a computer with two cores: you decide which task runs where. The game uses the terms of real schedulers.
-
-![Overclock has an idle core C0, core C1 with a hung task, five tasks in the queue, a table with two zombies, and a timeline of both cores.](../../pictures/overclock.png)
-
-| Key | What It Does |
-| --- | --- |
-| **F X** or **W S** | Choose a task in the queue. |
-| **Z** · **C**, or **A** · **D** | Send it to core C0 at the left, or C1 at the right. |
-| **Space** | Run both cores at twice the speed, or stop that. |
-| **K** | Cool down at half the speed, or stop that. |
-| **L** | Change the order of the queue. |
-| **Enter** | Reap: End a hung task, or clear a zombie. |
-
-| Task | What It Is |
-| --- | --- |
-| RT | It is a real-time task. It has to be done before its time is up. |
-| IO | It works for a moment, waits for a device, and comes back. |
-| CPU | It computes for long, and has no deadline. |
-
-- **SLA** is the promise to those who wait. A missed deadline, a task that waits for more than 16 seconds and a full table cost some of it, and each task that is done gives a little back. At 0% the game is over.
-- **A task for a busy core** takes the place of the one that runs. This is a context switch: it takes a moment, and the other task goes back into the queue.
-- **C0** or **C1** beside a task is the core where it ran last. It goes on faster there, as its data is still in the cache.
-- **A zombie** is a task that is done but still has its number, its PID. The table has room for 12. Reap them before it is full. In the table a zombie has a cross, a task that runs has a hole, and one that waits is a full square.
-- **A core that says `Hung`** does nothing and takes no other task until you reap the one that hangs.
-- **Heat** rises at twice the speed. At the end of the bar the clock drops to half until the cores have cooled down.
-- **The timeline** at the bottom shows what both cores have done.
-
-| Order | What Comes First |
-| --- | --- |
-| FIFO | The task that came first. |
-| SJF | The shortest task. |
-| EDF | The task with the nearest deadline. |
-| RR | The task that came first. Each runs for 2 seconds, and then the others have their turn. |
-
-A wave takes 30 seconds, and each brings the tasks faster. **Start** in the menu is Wave 1, 4 or 8.
+[Arcade Games](27-arcade-games.md) says how to play Starwave, Brickfall, Apex, Gridlock and Overclock, with a first minute for each.
 
 ## Christmas Tree
 

@@ -1,6 +1,6 @@
 # Games and Demos
 
-There are six games, five [arcade games](#the-arcade-games), two shows for the season and the Catalogue. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md)
+There are six games, five [arcade games](#the-arcade-games), two shows for the season and the Catalogue. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md) · [How to Play the Arcade Games](../../1-using-qubix-os/6-apps/27-arcade-games.md)
 
 | Snake | Tank Battle | Road Fighter |
 | --- | --- | --- |
@@ -232,17 +232,25 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 
 ### Overclock
 
-[Source](../../../apps/overclock). You are the scheduler of a computer with two cores. [Its README](../../../apps/overclock/README.md) explains the tasks, the policies and the heat.
+[Source](../../../apps/overclock). You are the scheduler of a computer with two cores. [Its README](../../../apps/overclock/README.md) explains the tasks, the policies, the combo and the heat.
 
-![Overclock has an idle core C0, core C1 with a hung task, five tasks in the queue, a table with two zombies, and a timeline of both cores.](../../pictures/overclock.png)
+![In Overclock core C0 has just earned 212 points, C1 runs a task with a warm cache, five tasks wait, and a message says Clean Burst: Cooler Now.](../../pictures/overclock.png)
 
 | Choice | Why |
 | --- | --- |
 | Z sends a task to C0 at the left, and C to C1 at the right. | The key lies on the side of its core. |
 | The terms are the real ones, such as FIFO, EDF and zombie. | Whoever plays learns how a scheduler works. |
 | The policy only orders the queue, and you send every task. | A policy that sends them itself would play the game for you. |
-| Enter reaps a hung task first, and then the oldest zombie. | One key is enough, and a hung core is the more urgent one. |
-| A core with a hung task takes no other one. | Otherwise sending a task there would do the work of a reap. |
+| Enter ends a hung task first. Without one it clears all zombies, and many at once give far more points. | One key is enough, and a hung core is the more urgent one. A key for each zombie was only work. Now you decide how long you dare to wait. |
+| A core with a hung task takes no other one, and a message names the key. | Otherwise sending a task there would do the work of a reap. |
+| A task that goes back to its own core works faster, and not only without a penalty. | The cache is then something to aim for. The core, a sound and the timeline show it. |
+| A mistake halves the combo, and doesn't end it. | One slip shouldn't take away what a minute has built. A full combo still loses two steps of the multiplier. |
+| Three deadlines met in a row cool the cores. | The fast clock meets deadlines and heats the cores, so good play pays for the next burst of speed. |
+| Points are worth more at 2x. | The heat is a risk that somebody should want to take. |
+| Whatever will cost some of the SLA is announced once, a few seconds before: by a stripe, a message and a sound. | You lose to a choice, and not to something that you didn't see. |
+| A game begins with EDF. | Then the two keys of the cores are enough for the first wave. |
+| Wave 1 has no zombies, Wave 2 brings them, and tasks hang from Wave 3 on. | There is one new thing to learn at a time. |
+| A message has a plate of its own over the timeline. | Nobody could read it over a full one. |
 | The clock changes only how fast tasks work. A slice and a switch take the same time at 0.5x and 2x. | A second of the timer is a second, as on a real computer, and the numbers in the guide always hold. |
 | Each kind of task has its own pattern, also in the timeline. In the table a task that runs has a hole. | It is readable without the colours. |
 | The chosen task has a frame, and a dark edge around its bar. | The bar stays readable on the row, whatever colours the theme has. |
@@ -309,7 +317,7 @@ change says `Not Saved`.
 ## Tested
 
 - **Headless,** without a screen, all of them are tested: whole games by simple players, thousands of random keys, saved files, and in Road Fighter a way through all traffic. The Catalogue's tests are in [its template](../3-system/17-app-templates.md).
-- **The arcade games** ran on the device without its screen and without sound, with a fixed row of keys for 20 seconds each (Dec 29, 2026). They used nothing in a pause, and their memory stayed at about 3.5 MB. Snake used 27% in the same run, as more keys were pressed than in the table below. The tests of their rules passed there on the same day. Nobody has played them there or heard their sounds yet:
+- **The arcade games** ran on the device without its screen and without sound, with a fixed row of keys for 20 seconds each (Dec 29, 2026). They used nothing in a pause, and their memory stayed at about 3.5 MB. Snake used 27% in the same run, as more keys were pressed than in the table below. The tests of their rules passed there on the same day. Nobody has played them there or heard their sounds yet. Overclock has got new rules since then, which ran only in tests and in the program for a computer. The numbers are from before:
 
 | App | One Core | App | One Core |
 | --- | --- | --- | --- |

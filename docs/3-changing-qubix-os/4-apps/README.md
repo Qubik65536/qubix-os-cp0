@@ -33,7 +33,7 @@ The apps are in the order of Home. The name leads to the page about the design, 
 | [Editor](21-editor.md) | It edits text and code. | | [Editor](../../1-using-qubix-os/6-apps/02-editor.md) |
 | [Python, OCaml, Rust, Go](22-programming-languages.md) | They run code in each language. | The Tools of the Language | [Python, OCaml, Rust and Go](../../1-using-qubix-os/6-apps/22-programming-languages.md) |
 | [Trace, Bank Shot, Key Lab, Snake, Tank Battle, Road Fighter](23-games.md) | They are games. | | [Games and Demos](../../1-using-qubix-os/6-apps/25-games.md) |
-| [Starwave, Brickfall, Apex, Gridlock, Overclock](23-games.md#the-arcade-games) | They are arcade games without an end. | | [Arcade Games](../../1-using-qubix-os/6-apps/25-games.md#arcade-games) |
+| [Starwave, Brickfall, Apex, Gridlock, Overclock](23-games.md#the-arcade-games) | They are arcade games without an end. | | [Arcade Games](../../1-using-qubix-os/6-apps/27-arcade-games.md) |
 | [Tank Battle for Two](24-tank-battle-for-two.md) | Two devices play together. | A Second Device, and for the Radio [the Same Cap](../5-hardware.md) | [Tank Battle for Two](../../1-using-qubix-os/6-apps/26-tank-battle-for-two.md) |
 | [Catalogue, Christmas Tree, Firework](23-games.md) | They show what the screen can do. | | [Games and Demos](../../1-using-qubix-os/6-apps/25-games.md) |
 

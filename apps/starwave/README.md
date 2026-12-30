@@ -1,7 +1,7 @@
 # Starwave
 
 In Starwave a formation of ships comes down, and you stop it with one ship. The game is written in Rust.
-[How to Play](../../docs/1-using-qubix-os/6-apps/25-games.md#starwave) · [Design](../../docs/3-changing-qubix-os/4-apps/23-games.md#starwave)
+[How to Play](../../docs/1-using-qubix-os/6-apps/27-arcade-games.md#starwave) · [Design](../../docs/3-changing-qubix-os/4-apps/23-games.md#starwave)
 
 ## Parts
 

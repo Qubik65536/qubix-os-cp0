@@ -129,4 +129,4 @@ Infrared is light, as from a remote control. It doesn't go through walls, hands 
 
 **Who can see it?** Over your own network the game isn't encrypted, so others there could follow it. Tailscale and Bluetooth encrypt everything. The other player sees the name of your device.
 
-**Next:** [Troubleshooting](../7-troubleshooting.md) · **Back:** [Games and Demos](25-games.md)
+**Next:** [Arcade Games](27-arcade-games.md) · **Back:** [Games and Demos](25-games.md)
