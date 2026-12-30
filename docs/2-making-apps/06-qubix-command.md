@@ -247,9 +247,9 @@ Without `--install` you get only the file, and need no device:
 
 ```console
 $ ./qubix package
-/home/ada/qubix-os/zig-out/package/qubix-os_0.1.1_arm64.deb has 4 MB.
+/home/ada/qubix-os/zig-out/package/qubix-os_0.1.2_arm64.deb has 4 MB.
 Over USB, ./qubix package --install builds and installs it in one go.
-Without USB, copy it, its .sha256 file and packaging/qubix-update to the device, and type there: sudo ./qubix-update --file ./qubix-os_0.1.1_arm64.deb
+Without USB, copy it, its .sha256 file and packaging/qubix-update to the device, and type there: sudo ./qubix-update --file ./qubix-os_0.1.2_arm64.deb
 ```
 
 The file with the checksum lies beside the package, `….deb.sha256`. Don't install your own package with `apt`, as that may take the one of our repository instead. [Build the Package Yourself](../1-using-qubix-os/1-install.md#build-the-package-yourself) has the commands for Wi-Fi.

@@ -20,7 +20,7 @@ Rust or OCaml.
 - **`./qubix`** is one command to make apps and to put them and Qubix OS on the device.
 
 > [!IMPORTANT]
-> **Qubix OS is young. [Version 0.1.1](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) is its second release.** It first ran on a CardputerZero on Dec 21, 2026, and has been used on one device.
+> **Qubix OS is young. [Version 0.1.2](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) is its third release.** It first ran on a CardputerZero on Dec 21, 2026, and has been used on one device.
 > The apps for caps, tags and remotes ran mostly with simulated hardware. With real caps, a tag was read, and texts in Public of Messages
 > arrived between it and the official chat apps. Private channels and voice weren't tried between two devices. The page of each app says what was tried and what
 > doesn't work yet.
@@ -71,11 +71,11 @@ the [UI Kit Catalogue](docs/catalogue.html) with **Download raw file** on GitHub
 
 ## Put It on a Device
 
-Download `qubix-os_0.1.1_arm64.deb` from the [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest), copy it to the device, and type this there:
+Download `qubix-os_0.1.2_arm64.deb` from the [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest), copy it to the device, and type this there:
 
 ```sh
 sudo apt update
-sudo apt install ./qubix-os_0.1.1_arm64.deb
+sudo apt install ./qubix-os_0.1.2_arm64.deb
 ```
 
 **From the source:** You also need OCaml 5 with dune for `./qubix`, `xz` for the package, and `adb`: see [Set Up Your Computer](docs/2-making-apps/01-set-up-your-computer.md). Switch ADB on in the
