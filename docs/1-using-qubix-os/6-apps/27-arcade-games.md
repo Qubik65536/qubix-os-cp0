@@ -246,7 +246,7 @@ You are the scheduler of a computer with two cores: you decide which task runs w
 | The Queue | The bar of a task is its work, and the line below it is how long it waits. The seconds are the time that it still has. |
 | C0 or C1 beside a Task | It ran there last, and its data is still in that cache. |
 | A Stripe That Blinks beside a Task | It needs a core now, or it costs some of the SLA. |
-| `x2` and the Line below It | `x2` is the multiplier: what your points are multiplied by, up to x5. The line is the combo on its way to the next one, and is full after six steps. |
+| `x2` and the Line below It | `x2` is the multiplier: what your points are multiplied by, up to x5. The line is the combo on its way to the next one. It begins anew with every sixth step, and stays full only at 29 steps, the most that there are. |
 | Heat | At the end of the bar the clock drops to half until the cores have cooled down. The bar and its frame blink before that. |
 | PID | This is the table of tasks, with room for 12. A cross is a zombie, a hole is a task that runs, and a full square is one that waits. Two arrows beside it blink before a load spike. |
 | The Timeline at the Bottom | It shows what both cores have done. A light line above the work means a warm cache. |
@@ -266,7 +266,7 @@ You are the scheduler of a computer with two cores: you decide which task runs w
 - **A clean burst** cools the cores down, and gives back some of the SLA and points.
 - **The fast clock** makes each task that is done at that moment worth half as much again. It also heats the cores.
 - **A task for a busy core** takes the place of the one that runs. This is a context switch: it takes a moment, and the other task goes back into the queue. Do it for a deadline, and not without a reason.
-- **A zombie** is a task that is done but still has its number, its PID. One **Enter** clears all of them, and many at once give far more points than one after the other. But when the table is full, each new task costs some of the SLA.
+- **A zombie** is a task that is done but still has its number, its PID. One **Enter** clears all of them, unless a core says `Hung`: then it ends that task first. Many at once give far more points than one after the other. But when the table is full, each new task costs some of the SLA.
 - **A core that says `Hung`** does nothing and takes no other task until you press **Enter**. This happens from Wave 3 on.
 
 | Order | What Comes First |

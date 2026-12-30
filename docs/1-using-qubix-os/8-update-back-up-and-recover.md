@@ -92,6 +92,7 @@ previous 0dde841cd2c938764ebd192dedd02ebb5dc33afbac548413b185fe6e0a888f4e 0.1.1
 ```
 
 - Right after `sudo qubix-update --install`, `--rollback` installs the package after `previous`. Right after `sudo apt upgrade` to a newer version, it installs the one after `current`.
+- **When a line begins with `pending`,** the list wasn't finished after the last installation, and `previous` can name the wrong package. Type `qubix-update --check` then. The version after `Rollback` is the one that `--rollback` installs.
 - The checksum in this example is that of the released 0.1.1. Each [release](https://github.com/Qubik65536/qubix-os-cp0/releases) from 0.1.1 on has its own in the `.sha256` file.
 - If it is another one and you want the released version, download that and [install it with `--file`](#recover).
 
@@ -181,8 +182,10 @@ Over ADB you are root, so add `--user ada` with the name of your user to `qubix-
 | `… was changed while it was read` | Something wrote into the backup while it was restored, such as a copy that wasn't finished. Nothing was restored. Wait for it, and try again. |
 | `Version … needs at least …` | Your version is too old to go straight to the newest one. Install the version that it names first, with `--file`. |
 | `… files couldn't go back` | Restoring a backup stopped halfway. The files from before are in the folder `qubix-replaced-…` that it names. Don't delete it, and copy them back by hand. |
-| `apt couldn't install` | The whole story is in `/var/cache/qubix-updates/last-install.log`. Type `sudo qubix-update --rollback`. After going back to 0.1.0 there is no `qubix-update`, so the message has the command for `apt` that you type instead. |
+| `apt couldn't install …, and … is still there` | Your version still works, so don't go back. The end of `/var/cache/qubix-updates/last-install.log` says why, such as a package that Qubix OS needs and `apt` can't install. Put that right, such as with `sudo apt update` or `sudo apt --fix-broken install`, and try the update again. |
+| `apt couldn't install …`, without `is still there` | The new version may be there only in part. The whole story is in `/var/cache/qubix-updates/last-install.log`. Type `sudo qubix-update --rollback`. After going back to 0.1.0 there is no `qubix-update`, so the message has the command for `apt` that you type instead. |
 | `The card didn't confirm what was written` | The card is full or has a fault. Nothing was installed. Look at Settings, Device, Storage, and save your files. Then try again. |
+| `The card didn't confirm which packages are kept` | The new version is installed all the same. Look at Settings, Device, Storage, as the card is full or has a fault. `qubix-update --check` says what you can go back to. |
 | `… is damaged, so nobody knows what the packages in … are for` | Nothing was changed. Type `sudo rm /var/cache/qubix-updates/kept` to go on. The version from before can't come back with `--rollback` then, so copy its package from the folder `packages` first if you want it. |
 | `Another program is changing Qubix OS` | `apt` is at work. Wait until it has ended, and type `qubix-update --check` again. |
 

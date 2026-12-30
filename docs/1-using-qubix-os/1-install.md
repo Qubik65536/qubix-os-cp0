@@ -144,6 +144,7 @@ the releases after 0.1.0, and says how to save your files and how to go back to 
    ```
 
    The stock launcher comes back at once, and starts with the device again. If Qubix OS started with it before and you install it again, it does so again from the next restart on.
+   Only 0.1.2 and later remember that when you remove them. If you removed 0.1.1 or 0.1.0, type `qubix launcher set qubix` after you have installed Qubix OS again.
 2. Restart the device once, so that Wi-Fi uses its own settings again.
 
 **If it says that a test copy runs,** nothing is removed and nothing has changed. A [test copy](../2-making-apps/06-qubix-command.md#send-a-test-copy) is a second Qubix OS,
@@ -161,7 +162,7 @@ also your settings and installed apps. `sudo apt purge qubix-os` keeps them too.
 
 ## What Changes on the Device
 
-The package with all apps takes 4 MB to download and 66 MB of storage. The programs that `apt` installs with it come on top.
+The package with all apps takes about 4.5 MB to download and 75 MB of storage. The programs that `apt` installs with it come on top.
 
 | What It Adds | What It Is For |
 | --- | --- |

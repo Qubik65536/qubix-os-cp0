@@ -38,7 +38,7 @@ The work comes in three waves:
 | Our key signs the manifest too. | A mirror hands out both the checksum and the package, so its word alone proves nothing. |
 | `--install` never installs an older version. | An old manifest of ours is signed too. Going back needs `--rollback` or `--file`. Only for these `apt` gets `--allow-downgrades`, and for all others `dpkg` gets `--refuse-downgrade`. |
 | `apt` installs only what else a package needs, and `dpkg` the package itself. | `apt` takes two builds with the same version and size for the same package. It would install the one from the repository, and not the file that was checked. |
-| What is written reaches the card before anything depends on it. | After a power cut a file could otherwise have its new name, but not its contents. When the card doesn't confirm it, nothing is installed and nothing is deleted. |
+| What is written reaches the card before anything depends on it. | After a power cut a file could otherwise have its new name, but not its contents. When the card doesn't confirm it before `dpkg` unpacks the package, Qubix OS isn't changed. Only the last list, `kept`, is written after that. If that one fails, the new version stays installed, no package is deleted, and the next run [settles](#after-a-run-that-was-cut-off) what they are for. |
 | Each run has a folder of its own for its log and its answer. | Another installation can begin as soon as the first one ends, and would otherwise replace the answer before somebody has read it. |
 | `--file` needs a file with the checksum. | A copy that was cut off shouldn't get as far as `apt`. |
 | Without the secrets the deployment fails here, and is skipped only in a fork. | A release that no device hears of has to be seen. |
@@ -135,8 +135,8 @@ Whoever controls a mirror could still show an old manifest of ours, and so hide 
 In the third case the package that was `previous`, such as 0.1.0, is deleted although nothing was installed. `--rollback` then goes from one 0.1.1 to the other. These cases were tried in a container with the published 0.1.1 (Dec 30, 2026).
 [What Rollback Installs](../../1-using-qubix-os/8-update-back-up-and-recover.md#what-rollback-installs) tells users how to see which package they have.
 
-**`--rollback` installs `current`** when anything else is installed than that, when only half of it is, or when its files are damaged. Otherwise it installs `previous`, and then the two change places. So a second `--rollback` goes forward again only when `kept` names both versions. After an update with `apt` it doesn't have the new one: the first `--rollback` installs `current`, and the second one the older `previous`. When `current` is missing and `previous` is what is installed, there is nothing to go back to.
-There is one exception. `apt` may put another build with the same number in the place of `current`, such as the release over a build of your own. When that one is whole, `--rollback` installs `previous`, if it has another number. "Back to 0.1.2" would be no way back from 0.1.2. The build that `apt` installed isn't kept. So going forward again after that brings your own build back, and the release comes with `--file` or `sudo apt install --reinstall qubix-os`.
+**`--rollback` installs `current`** when anything else is installed than that, when only half of it is, or when its files are damaged. An intact `working` comes before it, see [below](#after-a-run-that-was-cut-off). Otherwise it installs `previous`, and then the two change places. So a second `--rollback` goes forward again only when `kept` names both versions. After an update with `apt` it doesn't have the new one: the first `--rollback` installs `current`, and the second one the older `previous`. When `current` is missing and `previous` is what is installed, there is nothing to go back to.
+There is one exception. `apt` may put another build with the same number in the place of `current`, such as the release over a build of your own. When that one is whole, `--rollback` installs `previous`, if that is intact and has another number. "Back to 0.1.2" would be no way back from 0.1.2. The build that `apt` installed isn't kept. So going forward again after that brings your own build back, and the release comes with `--file` or `sudo apt install --reinstall qubix-os`.
 
 #### After a Run That Was Cut Off
 
@@ -147,7 +147,7 @@ The power may go at any moment. `kept` is always replaced whole, so it never say
 | dpkg still has the list of files from `mark`. | It never got to the pending package, which is dropped. |
 | The pending package is installed, and its files are right. | It becomes `current`, as if the run had ended. |
 | Another package is installed, and its files are right. | `apt` or `dpkg` has installed it since, so nothing is left of the pending one that dpkg could finish. It is dropped. |
-| Anything else is there, such as half of it. | Nobody knows whether it works. It stays `pending` until another one is installed, and `--rollback` installs `current`. |
+| Anything else is there, such as half of it. | Nobody knows whether it works. It stays `pending` until another one is installed. `--rollback` installs `working` if its package is intact, and else `current`. The two can be different builds of the same version. |
 
 - **`--check` uses the same function,** and only doesn't write the result down. So `rollback_version` is always what `--rollback` then installs. It looks after the servers have answered, and again when `apt` has changed something meanwhile.
 - **`dpkg` needs its own lists.** Without its list of files or of checksums, `dpkg --verify` compares nothing and finds no fault. So a version whose lists are missing or empty counts as damaged.
@@ -188,7 +188,7 @@ With `--json` the answer is one object on the standard output, and notes for peo
 | `newer_format`, `too_old` | The manifest needs a newer tool, or the installed version is older than `min_upgrade_from`. `--check` says both too. |
 | `incomplete` | The installed version is only half installed or damaged, and the servers only have an older one. Nothing has changed. |
 | `changed` | Another program installed another version or build during the download. This one changed nothing. |
-| `apt_failed` | The installation failed. `last-install.log` says why, and `--rollback` helps. If the version that is there now has no `qubix-update`, the message has the command for `apt`. |
+| `apt_failed` | The installation failed. `last-install.log` says why. If the message says that the installed version `is still there`, that one works, and one solves the problem and tries again. Otherwise `--rollback` helps. If the version that is there now has no `qubix-update`, the message has the command for `apt`. |
 | `no_rollback`, `launcher_failed` | There is no whole package to go back to, or the screen couldn't be given back. |
 | `no_result` | Only `--last-result` says this: nothing was installed yet, or the last time was cut off. |
 | `internal` | Something happened that nobody expected. |
@@ -222,7 +222,7 @@ It looks twice whether Qubix OS runs, before it reads and right before it replac
 
 ### The Scripts of the Package
 
-No script starts or stops a launcher for an update, so there are never two owners of the display. Files in home folders are touched by none of them.
+No script starts or stops a launcher for an update, so there are never two owners of the display. In home folders they change only [the choice of the launcher](20-launcher-and-package.md#the-two-files): removing the package deletes `launcher` and `launcher-reason` in `~/.config/qubix`, and installing it again brings the choice back, but not the reason.
 
 | When | What Happens |
 | --- | --- |

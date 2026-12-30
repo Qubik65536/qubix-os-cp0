@@ -842,20 +842,20 @@ follow [Recover](../1-using-qubix-os/8-update-back-up-and-recover.md#recover) ov
 The package and its `.sha256` file are in `/var/cache/qubix-updates` on the device. `./qubix package` makes both in `zig-out/package`. Steps 1 to 10 need no repository. Step 11 needs the first release after 0.1.0. Steps 12 and 13 need the second one,
 as the version that you start from has to have `qubix-update` already, and 0.1.0 doesn't.
 
-**Step 3 needs two different packages,** and `apt` in step 1 kept none. Download [0.1.0](../1-using-qubix-os/8-update-back-up-and-recover.md#go-back-to-010-by-hand) into the same folder without installing it. 0.1.0 has no `qubix-update`, so a copy of the tool does the work:
+**Step 3 needs two different packages,** and `apt` in step 1 kept none. Download [0.1.0](../1-using-qubix-os/8-update-back-up-and-recover.md#go-back-to-010-by-hand) into the same folder without installing it. 0.1.0 has no `qubix-update`, so a copy of the tool does the work. Write the exact name of the package from step 1 after `new=`, as packages of other versions may be in the folder too:
 
 ```sh
 cd /var/cache/qubix-updates
 echo "7bb05b27902f220c0c00e8ccc1ceb313c60054fd9583ae8d40a4ecf116385465  qubix-os_0.1.0_arm64.deb" | sudo tee qubix-os_0.1.0_arm64.deb.sha256
-sha256sum -c qubix-os_0.1.0_arm64.deb.sha256
-cp /usr/bin/qubix-update ~/qubix-update
-new=$(ls qubix-os_*_arm64.deb | grep -v _0.1.0_)
-sudo ~/qubix-update --file qubix-os_0.1.0_arm64.deb
+new=qubix-os_0.1.2_arm64.deb
+cp /usr/bin/qubix-update ~/qubix-update &&
+sha256sum -c qubix-os_0.1.0_arm64.deb.sha256 "$new.sha256" &&
+sudo ~/qubix-update --file qubix-os_0.1.0_arm64.deb &&
 sudo ~/qubix-update --file "$new"
 cat kept
 ```
 
-`sha256sum -c` has to say `OK`, as this is the checksum of the published package. The last line has to show the new version after `current`, 0.1.0 after `previous`, and two different checksums.
+`sha256sum -c` has to say `OK` for both packages. If it doesn't, nothing is installed. The checksum of 0.1.0 is that of the published package. The last line has to show the new version after `current`, 0.1.0 after `previous`, and two different checksums.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
