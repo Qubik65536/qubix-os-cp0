@@ -195,12 +195,21 @@ settle() {
       mark=
     elif is_whole "$pending" && is_installed "$pending" && is_healthy; then
       become_current "$pending"
+    elif is_healthy; then
+      # apt or dpkg has installed another package whole since then, so there is nothing left of the pending one that dpkg could finish.
+      pending=
+      mark=
     fi
     # Otherwise nobody knows whether it works, and it stays pending until another package is installed.
   fi
   # When something else is installed than what worked last, or that is damaged, one goes back to that.
   if is_whole "$current" && ! { is_installed "$current" && is_healthy; }; then
     back=$current
+    # apt put another build with the same number in its place, such as the release over a build of our own. That number is no way back, so
+    # the version before it is.
+    if is_healthy && [ "$(version_in "$current")" = "$installed" ] && is_whole "$previous" && [ "$(version_in "$previous")" != "$installed" ]; then
+      back=$previous
+    fi
   elif is_whole "$previous"; then
     back=$previous
   fi

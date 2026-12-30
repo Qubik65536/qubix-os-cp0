@@ -6,6 +6,8 @@ This page says what changed for people who use Qubix OS. The newest version is a
 
 - **Names of Colours:** Christmas Tree and Firework name their colours in the same way, after the two that you see most, such as Slate-Orange. What you chose before stays. [Colours](docs/1-using-qubix-os/6-apps/25-games.md#colours) has the list.
 - **Themes in Settings:** The two themes are named after their main colours, `#56728B` and `#FF7E30`.
+- **After Removing and Installing Again** Qubix OS starts with the device again if you had chosen that. It used to stay away after the restart. This counts from the first removal of this version on.
+- **Going Back:** After `apt` had replaced a build of your own with the release of the same number, `qubix-update` offered that number to go back to. Now it offers the version before.
 
 ## 0.1.1
 

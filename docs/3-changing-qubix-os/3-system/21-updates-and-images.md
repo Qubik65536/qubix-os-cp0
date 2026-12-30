@@ -121,6 +121,7 @@ Whoever controls a mirror could still show an old manifest of ours, and so hide 
 5. **Only when dpkg has configured exactly this package and finds its files right,** that one becomes `current`, and the one before becomes `previous`. After a failure both stay as they were. When the package is `current` already, both stay too. At the end every package is deleted that `kept` doesn't name, also after a failure.
 
 **`--rollback` installs `current`** when anything else is installed than that, when only half of it is, or when its files are damaged. Otherwise it installs `previous`, and then the two change places.
+There is one exception. `apt` may put another build with the same number in the place of `current`, such as the release over a build of your own. When that one is whole, `--rollback` installs `previous`, if it has another number. "Back to 0.1.2" would be no way back from 0.1.2. The build that `apt` installed isn't kept. So going forward again after that brings your own build back, and the release comes with `--file` or `sudo apt install --reinstall qubix-os`.
 
 #### After a Run That Was Cut Off
 
@@ -130,6 +131,7 @@ The power may go at any moment. `kept` is always replaced whole, so it never say
 | --- | --- |
 | dpkg still has the list of files from `mark`. | It never got to the pending package, which is dropped. |
 | The pending package is installed, and its files are right. | It becomes `current`, as if the run had ended. |
+| Another package is installed, and its files are right. | `apt` or `dpkg` has installed it since, so nothing is left of the pending one that dpkg could finish. It is dropped. |
 | Anything else is there, such as half of it. | Nobody knows whether it works. It stays `pending` until another one is installed, and `--rollback` installs `current`. |
 
 - **`--check` uses the same function,** and only doesn't write the result down. So `rollback_version` is always what `--rollback` then installs.
@@ -205,11 +207,11 @@ No script starts or stops a launcher for an update, so there are never two owner
 
 | When | What Happens |
 | --- | --- |
-| Installing | `preinst` brings back the file of the repository that a removal has put aside. `postinst` makes `/var/cache/qubix-updates`. |
+| Installing | `preinst` brings back the file of the repository that a removal has put aside. `postinst` makes `/var/cache/qubix-updates`, and Qubix OS the default again for whoever had chosen it before a removal. |
 | Updating | The same, and nothing else changes. Qubix OS goes on with the old programs. |
 | Unpacking Fails | dpkg brings the old files back, and the version from before is still there. `postrm` puts the file of the repository aside only if the key is missing. |
 | Configuring Fails | **The new files stay, and the package is half configured.** dpkg doesn't go back by itself. `sudo dpkg --configure -a` tries it again, `sudo qubix-update --install` does with a newer version too, and `sudo qubix-update --rollback` installs the version from before. |
-| Removing | `prerm` gives the screen back. `postrm` puts the file of the repository aside. The packages for a rollback stay. |
+| Removing | `prerm` gives the screen back, and notes who had chosen Qubix OS for the next start. `postrm` puts the file of the repository aside. The packages for a rollback stay. |
 | Purging | `postrm` also deletes that file and `/var/cache/qubix-updates`. |
 
 [Launcher and Package](20-launcher-and-package.md#the-parts-of-the-package) has the other parts.

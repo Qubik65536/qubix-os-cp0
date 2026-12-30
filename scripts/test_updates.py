@@ -702,14 +702,17 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
                 self.assertGreater(last, 3)
 
     def test_a_pending_package_that_nobody_knows(self):
-        """Something was unpacked, but not what is pending. It stays until another one is installed."""
+        """Something was unpacked, but not what is pending. It stays until another one is installed whole."""
         first, second = self.fake_deb("0.2.0"), self.fake_deb("0.2.0") + b"second\n"
         self.put("installed", "0.2.0")
         self.keep("1:1:1", current=first, pending=second)
         self.put("build", self.fake_deb("0.2.0") + b"third\n")
         self.publish("0.2.0")
+        self.put("state", "unpacked")
         self.assertEqual(self.update("--check")["rollback_version"], "0.2.0")
-        self.assertFalse(self.update("--install")["changed"])
+        # This one has the lock and tidies up, but installs nothing, as the file has no checksum.
+        self.put("odd.deb", "odd")
+        self.assertEqual(self.update("--file", self.at / "odd.deb", status=1)["rollback_version"], "0.2.0")
         self.assertEqual(self.packages(), {"current": first, "pending": second})
         # dpkg finishes it later, and then it counts.
         self.put("build", second)
@@ -724,6 +727,38 @@ cat "$FAKE/web/${url#https://}" >"$output"''')
         self.update("--install")
         self.assertEqual(self.packages(), {"current": second, "previous": self.fake_deb("0.1.0")})
         self.assertEqual(len(list((self.cache / "packages").iterdir())), 2)
+
+    def test_apt_replaces_a_build_of_our_own(self):
+        """A build of ours with the number of the next release was installed, or only tried, and then apt installed the release itself."""
+        own, release, older = self.fake_deb("0.2.0") + b"our own\n", self.fake_deb("0.2.0"), self.fake_deb("0.1.0")
+        self.publish("0.2.0")
+        for kept, left, back in [
+            # The number that is installed is no way back, so the version before it is.
+            (dict(current=own, previous=older), dict(current=own, previous=older), "0.1.0"),
+            # Our own one was tried and never worked. It doesn't stay pending for ever.
+            (dict(current=older, pending=own), dict(current=older), "0.1.0"),
+            (dict(current=own, previous=older, pending=own + b"second\n"), dict(current=own, previous=older), "0.1.0"),
+            # There is nothing else to go back to, and then the build of our own is better than nothing.
+            (dict(current=own), dict(current=own), "0.2.0"),
+            (dict(current=own, previous=own + b"second\n"), dict(current=own, previous=own + b"second\n"), "0.2.0"),
+            (dict(pending=own), {}, None),
+        ]:
+            with self.subTest(kept=kept.keys(), back=back):
+                self.put("installed", "0.2.0")
+                self.put("build", release)
+                self.keep(*(["1:1:1"] if "pending" in kept else []), **kept)
+                self.assertEqual(self.update("--check")["rollback_version"], back)
+                self.assertFalse(self.update("--install")["changed"])
+                self.assertEqual(self.packages(), left)
+                if back:
+                    said = self.update("--rollback")
+                    self.assertEqual((said["installed_version"], self.packages()["current"]), (back, older if back == "0.1.0" else own))
+        # A damaged one is no reason to go further back than to what worked last.
+        self.put("installed", "0.2.0")
+        self.put("build", release)
+        self.put("verify", "??5??????   /usr/lib/qubix/qubix-system\n")
+        self.keep(current=own, previous=older)
+        self.assertEqual(self.update("--check")["rollback_version"], "0.2.0")
 
     def test_a_damaged_build_of_the_same_version(self):
         first, second = self.fake_deb("0.2.0"), self.fake_deb("0.2.0") + b"second\n"
@@ -1813,6 +1848,8 @@ class Maintainer(Scratch):
         # The unpacking fails, and the key doesn't come.
         self.script("postrm", "abort-install", "0.1.0")
         self.assertEqual((self.source.exists(), self.aside.exists()), (False, True))
+        # Who had chosen Qubix OS is no longer of use after a purge.
+        (self.updates / "launcher-1000").touch()
         self.script("postrm", "purge")
         self.assertEqual((self.aside.exists(), self.updates.exists()), (False, False))
 
