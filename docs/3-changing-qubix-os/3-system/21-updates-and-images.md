@@ -219,7 +219,8 @@ No script starts or stops a launcher for an update, so there are never two owner
 | Going Back to 0.1.0 | `postrm` puts the file of the repository aside, as that version has no key for it. It does so before anything can fail, as nobody is left to do it later. |
 | Unpacking Fails | dpkg brings the old files back, and the version from before is still there. `postrm` puts the file of the repository aside only if the key is missing. |
 | Configuring Fails | **The new files stay, and the package is half configured.** dpkg doesn't go back by itself. `sudo dpkg --configure -a` tries it again, `sudo qubix-update --install` does with a newer version too, and `sudo qubix-update --rollback` installs the version from before. |
-| Removing | `prerm` gives the screen back, and notes who had chosen Qubix OS for the next start. `postrm` puts the file of the repository aside. The packages for a rollback stay. |
+| Removing | `prerm` notes who had chosen Qubix OS for the next start, and stops it. `postrm` starts the stock launcher for the user who had the display. `postrm` puts the file of the repository aside. The packages for a rollback stay. |
+| Removing Stops Halfway | `postinst` brings the choice and the screen back, see [When a Removal Stops](20-launcher-and-package.md#when-a-removal-stops). |
 | Purging | `postrm` also deletes that file and `/var/cache/qubix-updates`. |
 
 [Launcher and Package](20-launcher-and-package.md#the-parts-of-the-package) has the other parts.

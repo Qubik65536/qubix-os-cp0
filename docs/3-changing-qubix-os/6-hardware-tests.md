@@ -707,7 +707,7 @@ The results are from Dec 22, 2026, over ADB with written key events.
 
 **What Changed Since Then**
 
-Steps 1 to 4 need the package of this change. Step 5 needs a second user with `sudo adduser`, step 6 the internet and 100 MB of storage, and steps 7, 8, 10, 12 and 13 the repository on a computer with a USB cable.
+Steps 1 to 4 need the package of this change. Steps 5 and 16 need a second user with `sudo adduser`, step 6 the internet and 100 MB of storage, and steps 7, 8, 10, 12 and 13 the repository on a computer with a USB cable.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
@@ -726,6 +726,7 @@ Steps 1 to 4 need the package of this change. Step 5 needs a second user with `s
 | 13 | Run `./qubix push` again while the test copy runs, and pull the cable while the files are copied. | The launcher from before is on the screen and stays there. After another push the new test copy runs. | |
 | 14 | Run `qubix launcher set stock --now --help`. | It shows how the command is used, and nothing changes. | |
 | 15 | Run `mkfifo ~/recordings/feed.wav`, open Recorder, and delete that file again. | Recorder starts at once and doesn't list it. | |
+| 16 | Log in as the second user over SSH too, while Qubix OS has the screen. Then run `sudo apt remove qubix-os` as the first user over SSH. | The stock launcher comes once, for the first user, and nothing draws over it. | |
 
 ## 16. The Battery Warning
 

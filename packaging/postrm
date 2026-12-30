@@ -1,6 +1,6 @@
 #!/bin/sh
 # After removing: Wi-Fi has its own settings again from the next restart on, sessions forget the services,
-# and the stock launcher starts if nothing has the screen. Files in home folders stay, also after purging.
+# and the stock launcher starts where prerm has stopped Qubix OS. Files in home folders stay, also after purging.
 # For an update it does nothing, except before 0.1.0, which can't use the APT repository.
 set -e
 root=${DPKG_ROOT:-}
@@ -18,6 +18,29 @@ whose() {
 # It ends with the status of pgrep: 0 if one runs, and 1 if none does. With any other one, such as 127 for a missing pgrep, nobody knows.
 test_copy_runs() {
   pgrep -f '^(/[^ ]*/qubix-dev/bin/qubix-system|[^ ]*sh /[^ ]*/qubix-dev/device\.sh run)( |$)' >/dev/null 2>&1
+}
+# prerm, postinst and postrm have the next three functions, as dpkg runs postrm when all other files are gone. A test compares them.
+# The user ID of everyone with a session. IDs below 1000 are root and services, and an account can be gone while its folder is still there.
+sessions() {
+  for folder in /run/user/*; do
+    uid=${folder##*/}
+    case $uid in '' | 0* | *[!0-9]*) continue ;; esac
+    if [ "$uid" -ge 1000 ] && [ -S "$folder/bus" ] && getent passwd "$uid" >/dev/null; then echo "$uid"; fi
+  done
+}
+# Runs a program as the user with the ID $1. In a session it reaches the services of that one, whoever typed the command for dpkg.
+as_user() {
+  entry=$(getent passwd "$1") || return 1
+  folder="/run/user/$1"
+  shift
+  runuser -u "${entry%%:*}" -- env HOME="$(echo "$entry" | cut -d: -f6)" XDG_RUNTIME_DIR="$folder" DBUS_SESSION_BUS_ADDRESS="unix:path=$folder/bus" "$@"
+}
+# Whether the service $2 of the user with the ID $1 has ended, or isn't there. No answer is a no, as two launchers must never draw at once.
+has_ended() {
+  case "$(as_user "$1" systemctl --user show --property=ActiveState "$2" 2>/dev/null)" in
+  ActiveState=inactive | ActiveState=failed) return 0 ;;
+  *) return 1 ;;
+  esac
 }
 source="$root/etc/apt/sources.list.d/qubix-os.sources"
 case "$1" in
@@ -48,17 +71,27 @@ if [ "$1" = remove ]; then
   fi
   # The sessions here aren't those of a system in another folder.
   if [ -n "$root" ]; then exit 0; fi
-  for folder in /run/user/*; do
-    uid=${folder##*/}
-    if [ "$uid" = '*' ] || [ "$uid" -lt 1000 ] || [ ! -S "$folder/bus" ]; then continue; fi
-    session() { runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user "$@"; }
-    session daemon-reload || true
-    if session is-active --quiet qubix.service || session is-active --quiet APPLaunch.service; then continue; fi
-    found=0
-    test_copy_runs || found=$?
-    # The package is gone already, so this is no error. But only a clear no starts a launcher, as two must never draw at once.
-    if [ $found -gt 1 ]; then
-      echo "qubix-os: The stock launcher wasn't started, as pgrep is missing or fails and a test copy of Qubix OS may have the screen. If the screen is empty, restart the device." >&2
-    elif [ $found = 1 ] && session is-enabled --quiet APPLaunch.service 2>/dev/null; then session start APPLaunch.service || true; fi
+  # Everyone is asked before anything starts, as there is one display for all of them.
+  users=$(sessions)
+  ended=yes
+  for uid in $users; do
+    as_user "$uid" systemctl --user daemon-reload || true
+    if ! has_ended "$uid" qubix.service || ! has_ended "$uid" APPLaunch.service; then ended=no; fi
   done
+  # prerm wrote down whose Qubix OS it has stopped, and first the one that had the display. Without that note the screen stays as it is.
+  owner=$(sed 1q /run/qubix-os-stopped 2>/dev/null) || true
+  rm -f /run/qubix-os-stopped
+  if [ -z "$owner" ] || ! echo "$users" | grep -qx "$owner"; then exit 0; fi
+  if [ $ended = no ]; then
+    echo "qubix-os: The stock launcher wasn't started, as another launcher may have the screen. If the screen is empty, restart the device." >&2
+    exit 0
+  fi
+  found=0
+  test_copy_runs || found=$?
+  # The package is gone already, so this is no error. But only a clear no starts a launcher, as two must never draw at once.
+  if [ $found -gt 1 ]; then
+    echo "qubix-os: The stock launcher wasn't started, as pgrep is missing or fails and a test copy of Qubix OS may have the screen. If the screen is empty, restart the device." >&2
+  elif [ $found = 1 ] && as_user "$owner" systemctl --user is-enabled --quiet APPLaunch.service 2>/dev/null; then
+    as_user "$owner" systemctl --user start APPLaunch.service || true
+  fi
 fi

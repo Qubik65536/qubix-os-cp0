@@ -1969,7 +1969,7 @@ let light_pin () =
       List.iter (fun name -> Unix.putenv name "") movers;
       brightness_with "nothing moved" 20;
       (* A light that doesn't say its range stays as it is, and the launcher comes. Few steps are never darkness. *)
-      put [ "path"; "systemctl" ] ~mode:0o755 "#!/bin/sh\ncase \"$*\" in *is-failed*) exit 1;; *start*|*stop*) echo \"$*\" >> \"$FAKE/asked\";; esac\n";
+      put [ "path"; "systemctl" ] ~mode:0o755 "#!/bin/sh\ncase \"$*\" in *is-failed*) exit 1;; *show*) echo ActiveState=inactive;; *start*|*stop*) echo \"$*\" >> \"$FAKE/asked\";; esac\n";
       let light () = Files.read (at [ "lights"; "backlight"; "brightness" ]) in
       List.iter
         (fun (max, chosen, half) ->
@@ -2013,7 +2013,9 @@ let shared_functions () =
   in
   let same name files = check ("one rule: " ^ name) (List.length (List.sort_uniq compare (functions name files)) = 1) in
   same "test_copy_runs" [ "qubix"; "prerm"; "postrm" ];
-  same "whose" [ "postinst"; "postrm" ]
+  same "whose" [ "postinst"; "postrm" ];
+  same "display_programs" [ "qubix"; "prerm" ];
+  List.iter (fun name -> same name [ "prerm"; "postinst"; "postrm" ]) [ "sessions"; "as_user"; "has_ended" ]
 
 (* Who gets the screen when something fails: the launcher comes first, then what is saved about it. *)
 let launchers () =
@@ -2028,7 +2030,10 @@ for word in $(cat "$FAKE/refused" 2>/dev/null); do case " $* " in *" $word "*) e
 case "$1" in
 is-failed) [ "$(cat "$FAKE/state")" = failed ] ;;
 is-active) [ "$(cat "$FAKE/state")" = active ] ;;
-*) echo "$*" >>"$FAKE/asked" ;;
+show) if [ "$(cat "$FAKE/state")" = unknown ]; then exit 1; fi; echo "ActiveState=$(cat "$FAKE/state")" ;;
+*)
+  echo "$*" >>"$FAKE/asked"
+  if [ "$1" = stop ] && [ "$(cat "$FAKE/state")" != unknown ]; then echo inactive >"$FAKE/state"; fi ;;
 esac|} );
       ("pgrep", pgrep);
     ]
@@ -2070,6 +2075,20 @@ esac|} );
       check "the default changes all the same" (not (there (config @ [ "launcher" ])));
       ignore (is "a stop that fails while Qubix OS runs" [ "stop qubix.service (refused)" ] 1 (asked ~refused:"stop" [ "return" ]));
       check "Qubix OS keeps the screen" (there marker);
+      List.iter
+        (fun refused ->
+          let _, said, status = asked ~state:"unknown" ~refused [ "return" ] in
+          check (Printf.sprintf "no answer about Qubix OS: %S" said) (status = 1 && there marker && Str_find.contains said "may still have the screen" && not (Str_find.contains (Files.read (at [ "asked" ])) "APPLaunch")))
+        [ ""; "stop" ];
+
+      (* postinst brings the choice back, also for a user whose services don't answer. *)
+      List.iter
+        (fun refused ->
+          let _, said, status = asked ~has_screen:false ~refused [ "restore" ] in
+          check (Printf.sprintf "restore: %S" said) (said = "" && status = 0 && Files.read (at (config @ [ "launcher" ])) = "qubix\n" && not (there marker)))
+        [ ""; "qubix-launcher.service" ];
+      let _, _, status = asked ~saves:false [ "restore" ] in
+      check "a choice that can't be saved" (status <> 0);
 
       let session = "start qubix-launcher.service" and opens = "start --no-block qubix.service" and returns = "start --no-block qubix-return.service" in
       ignore (is "open" [ session; opens ] 0 (asked ~has_screen:false [ "open"; "qubix" ]));
@@ -2351,116 +2370,267 @@ echo hello
 
 (* Before Qubix OS starts, its service ends the stock launcher. One that goes on keeps the screen. *)
 let service () =
-  with_stand_ins "service" [ ("systemctl", {|echo "$*" >>"$FAKE/asked"; case "$2" in stop) exit "$(cat "$FAKE/stops")" ;; is-active) exit "$(cat "$FAKE/active")" ;; esac|}) ] (fun ~at ~put ~run ->
+  with_stand_ins "service" [ ("systemctl", {|case "$2" in stop) exit "$(cat "$FAKE/stops")" ;; show) cat "$FAKE/shown"; grep -q . "$FAKE/shown" ;; esac|}) ] (fun ~at ~put ~run ->
       let before = "ExecStartPre=/bin/sh -c '" in
       let lines = String.split_on_char '\n' (Files.read (Filename.concat (repository ()) "packaging/qubix.service")) in
       let line = List.find (String.starts_with ~prefix:before) lines in
       let start = String.length before in
       put [ "before" ] (Commands.replace_all [ ("/usr/bin/systemctl", "systemctl") ] (String.sub line start (String.length line - start - 1)));
-      let tried ~stops ~active =
+      let tried ~stops shown =
         put [ "stops" ] (string_of_int stops);
-        put [ "active" ] (string_of_int active);
-        put [ "asked" ] "";
+        put [ "shown" ] shown;
         let said, status = run (at [ "before" ]) [] in
         check ("the service says nothing: " ^ said) (said = "");
-        (List.length (String.split_on_char '\n' (String.trim (Files.read (at [ "asked" ])))), status)
+        status = 0
       in
-      check "a launcher that stops, asked once" (tried ~stops:0 ~active:3 = (1, 0));
-      check "no such launcher" (tried ~stops:5 ~active:4 = (2, 0));
-      check "a launcher that goes on" (tried ~stops:1 ~active:0 = (2, 1)))
+      check "a launcher that stops" (tried ~stops:0 "ActiveState=inactive\n");
+      check "one that failed before" (tried ~stops:0 "ActiveState=failed\n");
+      check "no such launcher" (tried ~stops:5 "ActiveState=inactive\n");
+      check "a launcher that goes on" (not (tried ~stops:1 "ActiveState=active\n"));
+      check "one that is still ending" (not (tried ~stops:1 "ActiveState=deactivating\n"));
+      check "one that starts again" (not (tried ~stops:1 "ActiveState=activating\n"));
+      check "no answer" (not (tried ~stops:1 "") && not (tried ~stops:0 "")))
 
 (* The scripts of the package ask the sessions of this system only when it is this system that changes. *)
 let maintainers () =
   if not Sys.win32 then
-    with_stand_ins "dpkg" [ ("runuser", {|echo "$*" >>"$FAKE/asked"; case "$*" in *" is-active "*) exit 1 ;; *" launcher status") echo "Running    Qubix"; echo "Next Boot  $(cat "$FAKE/next" 2>/dev/null)" ;; esac|}); ("id", "echo ada"); ("getent", "echo ada:x:1000:1000::/home/ada:/bin/sh"); ("pgrep", pgrep) ] (fun ~at ~put ~run ->
+    let programs =
+      [
+        (* The services and the choice of each user are files. "deaf" has the users whose services don't answer, "stuck" those whose Qubix OS
+           goes on, and "full" those whose home folder can't be written. *)
+        ( "runuser",
+          {|echo "$*" >>"$FAKE/asked"
+for word; do case $word in XDG_RUNTIME_DIR=*) uid=${word##*/} ;; esac; done
+listed() { grep -qx "$uid" "$FAKE/$1" 2>/dev/null; }
+case "$*" in
+*" launcher status") echo "Running    Any"; echo "Next Boot  $(cat "$FAKE/next-$uid" 2>/dev/null || echo Stock)" ;;
+*" launcher set stock") echo Stock >"$FAKE/next-$uid" ;;
+*" launcher restore") if listed full; then exit 1; fi; echo Qubix >"$FAKE/next-$uid" ;;
+*" launcher open qubix") if listed deaf; then exit 1; fi; : >"$FAKE/run/$uid/qubix-launcher"; echo active >"$FAKE/unit-$uid-qubix.service" ;;
+*" systemctl --user "*)
+  if listed deaf; then exit 1; fi
+  for unit; do :; done
+  case "$*" in
+  *" show "*) echo "ActiveState=$(cat "$FAKE/unit-$uid-$unit" 2>/dev/null || echo inactive)" ;;
+  *" stop "*) if listed stuck; then exit 1; fi; rm -f "$FAKE/unit-$uid-$unit" ;;
+  *" start "*) echo active >"$FAKE/unit-$uid-$unit" ;;
+  esac ;;
+esac|} );
+        (* 1002 has no account any more, and nobody can say it for 1003. *)
+        ("getent", {|case $2 in 0) echo root:x:0:0::/root:/bin/sh ;; 999) echo service:x:999:999::/:/bin/false ;; 1000) echo ada:x:1000:1000::/home/ada:/bin/sh ;; 1001) echo eve:x:1001:1001::/home/eve:/bin/sh ;; 1003) exit 3 ;; *) exit 2 ;; esac|});
+        (* The processes in the stand-in for /proc have the number of their user. *)
+        ("stat", {|echo "${3##*/}"|});
+        ("pgrep", pgrep);
+      ]
+    in
+    with_stand_ins "dpkg" programs (fun ~at ~put ~run ->
+        let sockets = List.map (fun uid ->
+            let socket = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+            Files.make_folder (at [ "run"; uid ]);
+            (* The whole path may be too long for a socket. *)
+            let here = Sys.getcwd () in
+            Sys.chdir (at [ "run"; uid ]);
+            Unix.bind socket (Unix.ADDR_UNIX "bus");
+            Sys.chdir here;
+            socket) [ "0"; "999"; "1000"; "1002"; "name" ]
+        in
+        let there path = Sys.file_exists (at path) in
+        let marker uid = [ "run"; uid; "qubix-launcher" ] and unit uid name = [ Printf.sprintf "unit-%s-%s.service" uid name ] in
+        let note uid = [ "updates"; "launcher-" ^ uid ] and stopped = [ "run"; "qubix-os-stopped" ] in
+        let next uid = String.trim (Files.read (at [ "next-" ^ uid ])) in
+        let runs uid = there (unit uid "qubix") and stock_runs uid = there (unit uid "APPLaunch") in
+        let outside = "0::/user.slice\n" and inside = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/qubix.service\n" in
+        let cgroup text = Files.remove (at [ "proc"; "self" ]); put [ "proc"; "self"; "cgroup" ] text in
+        let others_are_left_alone () = check "no session of root, a service or nobody" (List.for_all (fun uid -> there (marker uid)) [ "0"; "999"; "1002"; "name" ]) in
+        (* Nothing was removed yet, and Qubix OS has the screen of these users, who have chosen it. *)
+        let begin_anew users =
+          List.iter
+            (fun uid ->
+              List.iter (fun path -> Files.remove (at path)) [ unit uid "qubix"; unit uid "APPLaunch"; note uid; [ "next-" ^ uid ]; [ "proc"; uid ] ];
+              if there [ "run"; uid ] then Files.remove (at (marker uid)))
+            [ "1000"; "1001"; "1003" ];
+          List.iter (fun name -> Files.remove (at [ name ])) [ "updates"; "deaf"; "stuck"; "full"; "processes" ];
+          Files.remove (at stopped);
+          cgroup outside;
+          List.iter (fun uid -> put (marker uid) "") [ "0"; "999"; "1002"; "name" ];
+          List.iter (fun uid -> put (marker uid) ""; put (unit uid "qubix") "active\n"; put [ "next-" ^ uid ] "Qubix\n") users
+        in
+        let script ?(root = "") name arguments =
+          put [ "asked" ] "";
+          (* No system may be touched, neither its sessions nor its firmware. *)
+          put [ name ]
+            (Commands.replace_all
+               [ ("/run/user", at [ "run" ]); ("/run/qubix-os-stopped", at stopped); ("/usr/lib/firmware", at [ "firmware" ]); ("/proc/", at [ "proc" ] ^ "/"); ("/var/cache/qubix-updates", at [ "updates" ]); ("/etc/apt/sources.list.d", at [ "sources" ]) ]
+               (Files.read (Filename.concat (repository ()) ("packaging/" ^ name))));
+          Unix.putenv "DPKG_ROOT" root;
+          let said, status = run (at [ name ]) arguments in
+          Unix.putenv "DPKG_ROOT" "";
+          (said, status, Files.read (at [ "asked" ]))
+        in
+        let quiet label name arguments =
+          let said, status, asked = script name arguments in
+          check (Printf.sprintf "%s: %s says nothing, %S, %d" label name said status) (said = "" && status = 0);
+          asked
+        in
+        let says label text ?(ends = 0) name arguments =
+          let said, status, asked = script name arguments in
+          check (Printf.sprintf "%s: %S, %d" label said status) (Str_find.contains said text && status = ends);
+          asked
+        in
+        let keeps_the_screen label uid = check (label ^ ": Qubix OS keeps the screen") (runs uid && there (marker uid) && not (stock_runs uid)) in
+        Files.make_folder (at [ "root" ]);
+
+        (* Another system, an update, and a package that dpkg only configures again later: nobody here is asked or stopped. *)
+        begin_anew [ "1000" ];
+        List.iter (fun (name, argument) -> check (name ^ " for another system") (script ~root:(at [ "root" ]) name [ argument ] = ("", 0, "")))
+          [ ("prerm", "remove"); ("prerm", "deconfigure"); ("postrm", "remove"); ("postinst", "configure"); ("postinst", "abort-remove") ];
+        List.iter (fun (name, argument) -> check (name ^ " " ^ argument) (quiet argument name [ argument ] = ""))
+          [ ("prerm", "upgrade"); ("prerm", "deconfigure"); ("postinst", "abort-deconfigure"); ("postinst", "abort-remove"); ("postinst", "triggered") ];
+        check "after installing, only the services are read again" (List.length (String.split_on_char '\n' (String.trim (quiet "installing" "postinst" [ "configure" ]))) = 1);
+        keeps_the_screen "an update" "1000";
+        check "the choice stays" (next "1000" = "Qubix");
+
+        (* Removing from outside, and coming back. *)
+        ignore (quiet "removing" "prerm" [ "remove" ]);
+        check "Qubix OS has ended" (not (runs "1000") && not (there (marker "1000")) && next "1000" = "Stock" && there (note "1000"));
+        others_are_left_alone ();
+        ignore (quiet "removing" "postrm" [ "remove" ]);
+        check "the stock launcher has the screen" (stock_runs "1000" && not (there stopped));
+        ignore (script ~root:(at [ "root" ]) "postinst" [ "configure" ]);
+        ignore (quiet "a new firmware" "postinst" [ "triggered" ]);
+        check "neither another system nor a new firmware counts" (there (note "1000") && next "1000" = "Stock");
+        ignore (quiet "coming back" "postinst" [ "configure" ]);
+        check "the choice is back, and the screen stays" (next "1000" = "Qubix" && not (there (note "1000")) && stock_runs "1000" && not (runs "1000"));
+        put [ "next-1000" ] "Stock\n";
+        ignore (quiet "a second time" "postinst" [ "configure" ]);
+        ignore (quiet "a second time" "prerm" [ "remove" ]);
+        ignore (quiet "a second time" "postinst" [ "configure" ]);
+        check "it counts only once" (next "1000" = "Stock");
+
+        (* Whoever is logged out by then gets the choice back too. The folder of the notes may be gone, and one that can't be made costs nothing. *)
+        begin_anew [ "1000" ];
+        ignore (quiet "without the folder" "prerm" [ "remove" ]);
+        check "the note is there all the same" (there (note "1000"));
+        Unix.rename (at [ "run"; "1000"; "bus" ]) (at [ "bus" ]);
+        put [ "full" ] "1000\n";
+        ignore (says "a card without room" "couldn't be saved for the user with the ID 1000" "postinst" [ "configure" ]);
+        check "the note waits" (there (note "1000") && next "1000" = "Stock");
+        Files.remove (at [ "full" ]);
+        put (note "1002") "";
+        put (note "1003") "";
+        put [ "full" ] "1003\n";
+        ignore (says "nobody knows the user" "the ID 1003" "postinst" [ "configure" ]);
+        check "logged out" (next "1000" = "Qubix" && not (there (note "1000")));
+        check "the note of an account that is gone goes, and one that nobody can look up stays" (not (there (note "1002")) && there (note "1003"));
+        Unix.rename (at [ "bus" ]) (at [ "run"; "1000"; "bus" ]);
+        begin_anew [ "1000" ];
+        put [ "updates" ] "no folder";
+        ignore (quiet "no note" "prerm" [ "remove" ]);
+        check "without a note the choice stays where it is" (next "1000" = "Qubix" && not (runs "1000"));
+
+        (* The removal stops after prerm has done its work. *)
+        begin_anew [ "1000" ];
+        ignore (quiet "a removal that stops" "prerm" [ "remove" ]);
+        ignore (quiet "a second try" "prerm" [ "remove" ]);
+        check "both notes stay" (there (note "1000") && Files.read (at stopped) = "1000\n");
+        ignore (quiet "the removal has stopped" "postinst" [ "abort-remove" ]);
+        keeps_the_screen "a removal that stops" "1000";
+        check "everything is as before" (next "1000" = "Qubix" && not (there (note "1000")) && not (there stopped));
+        ignore (quiet "a removal that stops" "prerm" [ "remove" ]);
+        put (unit "1000" "APPLaunch") "active\n";
+        ignore (says "somebody has opened the stock launcher" "wasn't opened again" "postinst" [ "abort-remove" ]);
+        check "it stays" (stock_runs "1000" && not (runs "1000") && next "1000" = "Qubix");
+
+        (* Typed in the Terminal of the installed Qubix OS, or nobody knows. *)
+        List.iter
+          (fun (label, group, text) ->
+            begin_anew [ "1000" ];
+            (match group with Some text -> cgroup text | None -> Files.remove (at [ "proc"; "self" ]));
+            let asked = says label text "prerm" [ "remove" ] in
+            check (label ^ ": nothing stops") (next "1000" = "Stock" && not (Str_find.contains asked " stop "));
+            ignore (quiet label "postrm" [ "remove" ]);
+            keeps_the_screen label "1000")
+          [ ("in Terminal", Some inside, "Qubix stays on the screen until you restart"); ("no answer of grep", None, "It can't be known whether this runs in Qubix's own Terminal") ];
+
+        (* A Qubix OS that goes on, or whose services don't answer, keeps the file and the screen. *)
+        List.iter
+          (fun name ->
+            begin_anew [ "1000" ];
+            put [ name ] "1000\n";
+            ignore (says name "Qubix OS couldn't be stopped" "prerm" [ "remove" ]);
+            keeps_the_screen name "1000";
+            ignore (says name "another launcher may have the screen" "postrm" [ "remove" ]);
+            keeps_the_screen name "1000")
+          [ "stuck"; "deaf" ];
+
+        (* Two users, and one display. *)
         let socket = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
-        Files.make_folder (at [ "run"; "1000" ]);
-        (* The whole path may be too long for a socket. *)
+        Files.make_folder (at [ "run"; "1001" ]);
         let here = Sys.getcwd () in
-        Sys.chdir (at [ "run"; "1000" ]);
+        Sys.chdir (at [ "run"; "1001" ]);
         Unix.bind socket (Unix.ADDR_UNIX "bus");
         Sys.chdir here;
-        put [ "cgroup" ] "0::/user.slice\n";
-        let runs root (name, argument) =
-          put [ "asked" ] "";
-          put [ "run"; "1000"; "qubix-launcher" ] "";
-          (* No system may be touched, neither its sessions nor its firmware. *)
-          put [ name ] (Commands.replace_all [ ("/run/user", at [ "run" ]); ("/usr/lib/firmware", at [ "firmware" ]); ("/proc/self/cgroup", at [ "cgroup" ]); ("/var/cache/qubix-updates", at [ "updates" ]); ("/etc/apt/sources.list.d", at [ "sources" ]) ] (Files.read (Filename.concat (repository ()) ("packaging/" ^ name))));
-          Unix.putenv "DPKG_ROOT" root;
-          let said, status = run (at [ name ]) [ argument ] in
-          Unix.putenv "DPKG_ROOT" "";
-          (said, status, Files.read (at [ "asked" ]), Sys.file_exists (at [ "run"; "1000"; "qubix-launcher" ]))
-        in
-        let asked root ((name, _) as script) =
-          let _, status, asked, marked = runs root script in
-          check (name ^ " ends well") (status = 0);
-          (asked <> "", marked)
-        in
-        Files.make_folder (at [ "root" ]);
+        let draws uid = Files.make_folder (at [ "proc"; uid; "fd" ]); Unix.symlink "/dev/fb0" (at [ "proc"; uid; "fd"; "3" ]) in
         List.iter
-          (fun ((name, _) as script) ->
-            check (name ^ " on the device") (asked "" script = (true, name <> "prerm"));
-            check (name ^ " for another system") (asked (at [ "root" ]) script = (false, true)))
-          [ ("prerm", "remove"); ("prerm", "deconfigure"); ("postrm", "remove"); ("postinst", "configure") ];
-        check "an update stops nothing" (asked "" ("prerm", "upgrade") = (false, true));
-        (* Who had chosen Qubix OS gets it back at the next start when the package comes back, but only once, and nothing changes now. *)
-        let note = [ "updates"; "launcher-1000" ] and again = "launcher set qubix" in
-        let noted () = Sys.file_exists (at note) in
-        let requests root script = let said, status, requests, _ = runs root script in check (fst script ^ " says nothing") (said = "" && status = 0); requests in
-        put [ "next" ] "Qubix";
-        check "the stock launcher is the default" (Str_find.contains (requests "" ("prerm", "remove")) "launcher set stock" && noted ());
-        ignore (requests "" ("postrm", "remove"));
-        check "another system leaves the note" (requests (at [ "root" ]) ("postinst", "configure") = "" && noted ());
-        check "a new firmware too" (requests "" ("postinst", "triggered") = "" && noted ());
-        check "the choice is back" (Str_find.contains (requests "" ("postinst", "configure")) again && not (noted ()));
-        check "only once" (not (Str_find.contains (requests "" ("postinst", "configure")) again));
-        put [ "next" ] "Stock";
-        put note "";
-        ignore (requests "" ("prerm", "remove"));
-        check "an old note is gone" (not (noted ()));
-        check "the stock launcher stays" (not (Str_find.contains (requests "" ("postinst", "configure")) again));
-        (* Typed in the Terminal of the installed Qubix OS. *)
-        put [ "cgroup" ] "0::/user.slice/user-1000.slice/user@1000.service/app.slice/qubix.service\n";
-        let said, status, requests, marked = runs "" ("prerm", "remove") in
-        check "Qubix OS stays until the restart" (status = 0 && marked && Str_find.contains said "until you restart" && Str_find.contains requests "launcher set stock" && not (Str_find.contains requests "stop"));
+          (fun (label, users, drawing, owner, other) ->
+            begin_anew users;
+            draws drawing;
+            ignore (quiet label "prerm" [ "remove" ]);
+            ignore (quiet label "postrm" [ "remove" ]);
+            check (label ^ ": one stock launcher") (stock_runs owner && not (stock_runs other) && not (runs owner) && not (runs other));
+            others_are_left_alone ())
+          [ ("the first", [ "1000" ], "1000", "1000", "1001"); ("the second", [ "1001" ], "1001", "1001", "1000"); ("both, and the second draws", [ "1000"; "1001" ], "1001", "1001", "1000") ];
+        begin_anew [ "1000"; "1001" ];
+        ignore (quiet "both" "prerm" [ "remove" ]);
+        ignore (quiet "both" "postinst" [ "abort-remove" ]);
+        List.iter (keeps_the_screen "both, and the removal stops") [ "1000"; "1001" ];
+        begin_anew [ "1000" ];
+        cgroup inside;
+        ignore (says "in Terminal, beside a second user" "Qubix stays" "prerm" [ "remove" ]);
+        ignore (quiet "in Terminal, beside a second user" "postrm" [ "remove" ]);
+        check "nobody else gets the screen" (runs "1000" && not (stock_runs "1001"));
+        begin_anew [ "1000" ];
+        put (unit "1001" "APPLaunch") "active\n";
+        ignore (quiet "the other one has the stock launcher" "prerm" [ "remove" ]);
+        ignore (says "the other one has the stock launcher" "another launcher may have the screen" "postrm" [ "remove" ]);
+        check "it stays the only one" (not (stock_runs "1000"));
 
         (* In the Terminal of a test copy, and in a shell beside it. It would come back to a launcher that is gone. *)
         List.iter
           (fun (line, group) ->
+            begin_anew [ "1000" ];
             put [ "processes" ] (String.concat "\n" no_test_copies ^ "\n" ^ line ^ "\n");
-            put [ "cgroup" ] group;
-            List.iter
-              (fun argument ->
-                let said, status, requests, marked = runs "" ("prerm", argument) in
-                check (Printf.sprintf "%s beside %s: %S" argument line said) (status = 1 && requests = "" && marked && Str_find.contains said "End the test copy with ./qubix stop"))
-              [ "remove"; "deconfigure" ];
-            (* dpkg says so to postinst then. *)
-            List.iter (fun argument -> check ("postinst " ^ argument) (runs "" ("postinst", argument) = ("", 0, "", true))) [ "abort-remove"; "abort-deconfigure" ];
-            check "an update goes on" (asked "" ("prerm", "upgrade") = (false, true) && asked "" ("postinst", "configure") = (true, true));
-            check "another system changes" (asked (at [ "root" ]) ("prerm", "remove") = (false, true));
-            let _, status, requests, _ = runs "" ("postrm", "remove") in
-            check "no launcher starts beside it" (status = 0 && Str_find.contains requests "daemon-reload" && not (Str_find.contains requests " start ")))
-          (List.concat_map (fun line -> [ (line, "0::/system.slice/run-r1.service\n"); (line, "0::/user.slice\n") ]) test_copies);
+            cgroup group;
+            check "nothing has changed" (says ("beside " ^ line) "End the test copy with ./qubix stop" ~ends:1 "prerm" [ "remove" ] = "");
+            check "nor is anything restored" (quiet line "postinst" [ "abort-remove" ] = "");
+            check "an update goes on" (quiet line "prerm" [ "upgrade" ] = "" && quiet line "postinst" [ "configure" ] <> "");
+            keeps_the_screen line "1000";
+            Files.remove (at (unit "1000" "qubix"));
+            put stopped "1000\n";
+            let asked = quiet line "postrm" [ "remove" ] in
+            check "no launcher starts beside it" (Str_find.contains asked "daemon-reload" && not (stock_runs "1000")))
+          (List.concat_map (fun line -> [ (line, "0::/system.slice/run-r1.service\n"); (line, outside) ]) test_copies);
+        begin_anew [ "1000" ];
         put [ "processes" ] (String.concat "\n" no_test_copies ^ "\n");
-        let _, status, requests, marked = runs "" ("prerm", "remove") in
-        check "other programs don't count" (status = 0 && (not marked) && Str_find.contains requests "stop qubix.service");
-        let _, _, requests, _ = runs "" ("postrm", "remove") in
-        check "the stock launcher starts" (Str_find.contains requests " start APPLaunch.service");
+        ignore (quiet "other programs don't count" "prerm" [ "remove" ]);
+        ignore (quiet "other programs don't count" "postrm" [ "remove" ]);
+        check "the stock launcher starts" (stock_runs "1000");
         (* A refusal would come back at every try. So the package goes, and whoever has the screen keeps it until the restart. *)
         with_broken_tools ~at [ "pgrep" ] (fun broken ->
-            List.iter
-              (fun argument ->
-                let said, status, requests, marked = runs "" ("prerm", argument) in
-                check (Printf.sprintf "%s goes on, and %s: %S" argument broken said)
-                  (status = 0 && marked && Str_find.contains said "It can't be known whether a test copy of Qubix OS runs" && Str_find.contains said "until you restart the device"
-                  && Str_find.contains requests "launcher set stock" && not (Str_find.contains requests " stop ")))
-              [ "remove"; "deconfigure" ];
-            let said, status, requests, _ = runs "" ("postrm", "remove") in
-            check (Printf.sprintf "no launcher starts, and %s: %S" broken said)
-              (status = 0 && Str_find.contains said "The stock launcher wasn't started" && Str_find.contains requests "daemon-reload" && not (Str_find.contains requests " start "));
-            check "an update says nothing of it" (runs "" ("prerm", "upgrade") = ("", 0, "", true));
-            check "nor does another system" (runs (at [ "root" ]) ("prerm", "remove") = ("", 0, "", true) && runs (at [ "root" ]) ("postrm", "remove") = ("", 0, "", true)));
-        Unix.close socket)
+            begin_anew [ "1000" ];
+            let asked = says broken "It can't be known whether a test copy of Qubix OS runs" "prerm" [ "remove" ] in
+            check (broken ^ ": the removal goes on") (next "1000" = "Stock" && not (Str_find.contains asked " stop "));
+            keeps_the_screen broken "1000";
+            ignore (quiet broken "postrm" [ "remove" ]);
+            keeps_the_screen broken "1000";
+            (* It broke only after prerm had stopped Qubix OS. *)
+            Files.remove (at (unit "1000" "qubix"));
+            put stopped "1000\n";
+            ignore (says broken "The stock launcher wasn't started" "postrm" [ "remove" ]);
+            check "no launcher starts" (not (stock_runs "1000"));
+            check "an update says nothing of it" (quiet broken "prerm" [ "upgrade" ] = "");
+            check "nor does another system" (script ~root:(at [ "root" ]) "prerm" [ "remove" ] = ("", 0, "") && script ~root:(at [ "root" ]) "postrm" [ "remove" ] = ("", 0, "")));
+        List.iter Unix.close (socket :: sockets))
 
 (* What compare reads from an app, with scripts in place of apps, and what it leaves behind. *)
 let comparing () =

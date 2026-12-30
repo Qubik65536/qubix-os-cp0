@@ -139,8 +139,8 @@ the releases after 0.1.0, and says how to save your files and how to go back to 
 **If it says that a test copy runs,** nothing is removed and nothing has changed. A [test copy](../2-making-apps/06-qubix-command.md#send-a-test-copy) is a second Qubix OS,
 which somebody who changes Qubix OS sent from a computer. End it there with `./qubix stop`, or restart the device. Then remove the package.
 
-**If it says that this can't be known,** the package is removed all the same. The screen stays as it is until you restart the device, and then the stock
-launcher is back.
+**If it says that something can't be known, or that Qubix OS couldn't be stopped,** the package is removed all the same. The screen stays as it is until you
+restart the device, and then the stock launcher is back.
 
 You can also type `sudo apt remove qubix-os` in Qubix's own Terminal. Qubix OS then stays on the screen until you restart the
 device.

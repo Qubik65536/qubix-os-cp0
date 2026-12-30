@@ -1,10 +1,34 @@
 #!/bin/sh
 # After installing: running sessions learn of the new services, and Wi-Fi leaves Bluetooth its time.
-# Neither launcher is started or stopped. After an update of the firmware dpkg runs this again, see triggers.
+# Neither launcher is started or stopped, except that Qubix OS comes back when its removal has stopped halfway. After an update of the
+# firmware dpkg runs this again, see triggers.
 set -e
-# A removal that was refused or stopped has left everything here as it was.
-case "$1" in abort-remove | abort-deconfigure) exit 0 ;; esac
+# prerm has changed nothing then.
+if [ "$1" = abort-deconfigure ]; then exit 0; fi
 root=${DPKG_ROOT:-}
+# prerm, postinst and postrm have the next three functions, as dpkg runs postrm when all other files are gone. A test compares them.
+# The user ID of everyone with a session. IDs below 1000 are root and services, and an account can be gone while its folder is still there.
+sessions() {
+  for folder in /run/user/*; do
+    uid=${folder##*/}
+    case $uid in '' | 0* | *[!0-9]*) continue ;; esac
+    if [ "$uid" -ge 1000 ] && [ -S "$folder/bus" ] && getent passwd "$uid" >/dev/null; then echo "$uid"; fi
+  done
+}
+# Runs a program as the user with the ID $1. In a session it reaches the services of that one, whoever typed the command for dpkg.
+as_user() {
+  entry=$(getent passwd "$1") || return 1
+  folder="/run/user/$1"
+  shift
+  runuser -u "${entry%%:*}" -- env HOME="$(echo "$entry" | cut -d: -f6)" XDG_RUNTIME_DIR="$folder" DBUS_SESSION_BUS_ADDRESS="unix:path=$folder/bus" "$@"
+}
+# Whether the service $2 of the user with the ID $1 has ended, or isn't there. No answer is a no, as two launchers must never draw at once.
+has_ended() {
+  case "$(as_user "$1" systemctl --user show --property=ActiveState "$2" 2>/dev/null)" in
+  ActiveState=inactive | ActiveState=failed) return 0 ;;
+  *) return 1 ;;
+  esac
+}
 
 # qubix-update keeps downloads and the version from before here, on the card. /tmp of the device is in its memory. Only purging the
 # package deletes the folder.
@@ -15,20 +39,34 @@ fi
 
 # The sessions here aren't those of a system in another folder.
 if [ "$1" != triggered ] && [ -z "$root" ]; then
-  for folder in /run/user/*; do
-    uid=${folder##*/}
-    [ "$uid" != '*' ] && [ -S "$folder/bus" ] || continue
-    runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user daemon-reload || true
-    # Removing the package made the stock launcher the default, and prerm noted who had chosen Qubix OS. Without the choice the next start
-    # makes no file qubix-launcher in $folder, and systemd skips qubix.service. That file itself says who has the screen now, so it isn't
-    # made here: nothing changes before the next start.
-    if [ -f "/var/cache/qubix-updates/launcher-$uid" ]; then
-      runuser -u "$(id -nu "$uid")" -- env HOME="$(getent passwd "$uid" | cut -d: -f6)" XDG_RUNTIME_DIR="$folder" /usr/bin/qubix launcher set qubix >/dev/null || true
-    fi
+  if [ "$1" != abort-remove ]; then
+    for uid in $(sessions); do as_user "$uid" systemctl --user daemon-reload || true; done
+  fi
+  # Removing the package made the stock launcher the default, and prerm noted who had chosen Qubix OS, whether they are logged in now or
+  # not. Without the choice the next start makes no file qubix-launcher in /run/user, and systemd skips qubix.service. That file itself says
+  # who has the screen now, so it isn't made here: nothing changes before the next start.
+  for note in /var/cache/qubix-updates/launcher-*; do
+    uid=${note##*/launcher-}
+    case $uid in '' | 0* | *[!0-9]*) continue ;; esac
+    known=0
+    getent passwd "$uid" >/dev/null || known=$?
+    # A note counts once. Later it could undo what somebody has chosen since. So it goes with the choice, and with an account that is gone (2).
+    if [ $known = 2 ] || as_user "$uid" /usr/bin/qubix launcher restore; then rm -f "$note"
+    else echo "qubix-os: The choice of Qubix OS couldn't be saved for the user with the ID $uid. The next installation tries it again, or that user types qubix launcher set qubix." >&2; fi
   done
-  # A note counts once. Later it could undo what somebody has chosen since.
-  rm -f /var/cache/qubix-updates/launcher-*
+  # prerm had stopped Qubix OS for these users, and postrm, which deletes the note, never came. Where the stock launcher runs by now, somebody
+  # has opened it.
+  if [ -f /run/qubix-os-stopped ]; then
+    for uid in $(cat /run/qubix-os-stopped); do
+      if ! { has_ended "$uid" APPLaunch.service && as_user "$uid" /usr/bin/qubix launcher open qubix; }; then
+        echo "qubix-os: Qubix OS wasn't opened again. If the screen is empty, restart the device." >&2
+      fi
+    done
+    rm -f /run/qubix-os-stopped
+  fi
 fi
+# Everything else is as it was before the removal.
+if [ "$1" = abort-remove ]; then exit 0; fi
 
 # Wi-Fi and Bluetooth share one antenna. The settings that come with Wi-Fi's firmware let it send
 # whenever it likes, which breaks the sound of a phone. Linux reads a file in updates/ instead of

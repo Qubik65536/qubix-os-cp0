@@ -23,7 +23,7 @@ Usage: qubix <command>
 EOF
 }
 
-# ./qubix has the same two functions for its commands, in scripts/qubix/lib/device.ml. A test compares them.
+# ./qubix has the same two functions for its commands, in scripts/qubix/lib/device.ml, and prerm has the first. A test compares them.
 # The programs that draw on the display, each with its process ID and its user's ID. Users below 1000 are services, such
 # as the one of the picture at the start.
 display_programs() {
@@ -63,6 +63,13 @@ default="$HOME/.config/qubix/launcher"
 reason="$HOME/.config/qubix/launcher-reason"
 
 manager() { systemctl --user "$@"; }
+# Whether a service has ended, or isn't there. No answer is a no, as two launchers must never draw at once.
+has_ended() {
+  case "$(manager show --property=ActiveState "$1" 2>/dev/null)" in
+  ActiveState=inactive | ActiveState=failed) return 0 ;;
+  *) return 1 ;;
+  esac
+}
 has_stock() { manager cat "$stock" >/dev/null 2>&1; }
 name_of() { if [ "$1" = qubix ]; then echo Qubix; else echo Stock; fi; }
 
@@ -192,15 +199,13 @@ give_back() {
   ended=0
   crashed=no
   if manager is-failed --quiet qubix.service && has_stock; then crashed=yes; fi
-  rm -f "$now" || say "The file $now couldn't be removed, so the stock launcher may refuse to start."
-  if ! manager stop qubix.service; then
-    say "Qubix OS couldn't be stopped."
-    # Two launchers must never draw at once. The file says again who has the screen.
-    if manager is-active --quiet qubix.service; then
-      { make_place "$now" && true >"$now"; } || true
-      exit 1
-    fi
+  manager stop qubix.service || say "Qubix OS couldn't be stopped."
+  # The file says who has the screen, so it stays until Qubix OS has surely ended.
+  if ! has_ended qubix.service; then
+    say "Qubix OS may still have the screen, so the stock launcher doesn't start."
+    exit 1
   fi
+  rm -f "$now" || say "The file $now couldn't be removed, so the stock launcher may refuse to start."
   light_up
   # Without another launcher the screen would stay empty.
   if has_stock; then
@@ -264,6 +269,12 @@ case "$# ${2:-} ${3:-} ${4:-}" in
   fi
   ;;
 "2 return  ") give_back ;;
+# For postinst: brings back the choice of Qubix OS that prerm has taken away. The user may not be logged in, or their services may not
+# answer, so this needs no service. It says yes only when the choice is on the card.
+"2 restore  ")
+  begin_session 2>/dev/null || true
+  set_default qubix && sync "$default" "${default%/*}"
+  ;;
 *)
   usage >&2
   exit 2

@@ -10,9 +10,9 @@ StartLimitBurst=4
 OnFailure=qubix-return.service
 
 [Service]
-# Two launchers must never draw at once, so a stock launcher that goes on ends this start. After a few of them it keeps the screen. One
-# that isn't there can't be stopped either, and that is no reason to leave the screen empty.
-ExecStartPre=/bin/sh -c '/usr/bin/systemctl --user stop APPLaunch.service || ! /usr/bin/systemctl --user is-active --quiet APPLaunch.service'
+# Two launchers must never draw at once, so this start goes on only when the stock launcher has surely ended or isn't there. Otherwise it
+# ends, and after a few of them the stock launcher keeps the screen. The stop alone doesn't say it: it also fails for one that isn't there.
+ExecStartPre=/bin/sh -c '/usr/bin/systemctl --user stop APPLaunch.service; /usr/bin/systemctl --user show --property=ActiveState APPLaunch.service | grep -qxE "ActiveState=(inactive|failed)"'
 # The picture at the start of the device keeps the display for itself until the stock launcher runs. Whatever
 # Qubix OS drew would stay invisible.
 ExecStartPre=-/usr/bin/systemctl --no-ask-password stop fb_load.service

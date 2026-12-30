@@ -44,7 +44,9 @@ With a word too many, the command shows its usage and changes nothing.
 | After four ends within a minute the stock launcher is back, and is the default again. | A Qubix OS that can't start would leave the device without a screen at every boot. |
 | Giving the screen back comes before saving the default and the reason. | A full or damaged card must not leave the screen empty. |
 | Removing the package gives the screen and the next boot back, and keeps the user's files. | Removing a program must not delete recordings. |
-| Installing it again brings the choice of Qubix OS back, from the next start on. A package that was purged forgets it. | Removing had made the stock launcher the default, so Qubix OS stayed away after the restart, and nothing said why. |
+| Installing it again brings the choice of Qubix OS back, from the next start on, also for a user who has logged out. A package that was purged forgets it. | Removing had made the stock launcher the default, so Qubix OS stayed away after the restart, and nothing said why. |
+| A removal that stops halfway brings Qubix OS and the choice back. | A package that is still installed must not leave the screen empty. |
+| Removing starts the stock launcher for one user at most: the one whose Qubix OS had the display. | There is one display for all users, and two launchers must never draw at once. |
 | While a [test copy](#the-test-copy) runs, the package can't be removed, and nothing changes. It can be updated. | The stock launcher would draw over the test copy, and the launcher from before would be gone when the test copy ends. |
 | The package depends on `procps`, the package with `pgrep` and `pkill`. | Without them nobody can tell whether a test copy has the screen. Every image of Raspberry Pi OS has it. |
 | When nobody can tell whether a test copy runs, no launcher opens and `./qubix` changes nothing. The package can be removed all the same. | A guess could put two launchers on the screen. A refused removal would be refused for ever where `pgrep` can't be repaired. |
@@ -85,24 +87,42 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 | [`rime-ice`](../../../packaging/rime-ice) | It adds and removes the [larger Chinese dictionary](10-chinese-input.md), for `qubix rime-ice`. |
 | `qubix-launcher.service` | It runs once before either launcher. If the first file says `qubix`, it makes the second one, sets the pin of the display's light low with `light-pin`, and sets the brightness of `settings.conf`. It finds and reads that file as [settings.zig](../../../kit/settings.zig) does, also when `XDG_CONFIG_HOME` moves it for the user's services, or when it is longer than [8 KB](../4-apps/README.md#rules-for-all-apps). Without a valid one it is 100%. A light that doesn't say its brightest value stays as it is, and the launcher starts all the same. The stock launcher does the last two itself. |
 | [`light-pin`](../../../packaging/light-pin) | It sets the level that the [pin of the light](../5-hardware.md#checked-on-a-device) rests at, with `gpioset` of Debian's `gpiod`. Low is dark at a brightness of 0, and high is lit. The user's group `gpio` may do this. Without that chip it does nothing. When the chips can't be listed or the pin can't be set, it says so in the log, and the launcher starts all the same. |
-| `qubix.service` | It is the service of Qubix OS. systemd, which starts the services of Linux, starts it only if the second file exists. It first ends the stock launcher and `fb_load.service`, the [picture at the start](../5-hardware.md#checked-on-a-device). If the stock launcher is there and doesn't end, Qubix OS doesn't start, and after four tries the stock launcher keeps the screen and is the default again. A device without the stock launcher starts all the same. A Qubix OS that ends is started again after a second. When it is stopped, it closes its apps first, and has 10 seconds. |
+| `qubix.service` | It is the service of Qubix OS. systemd, which starts the services of Linux, starts it only if the second file exists. It first ends the stock launcher and `fb_load.service`, the [picture at the start](../5-hardware.md#checked-on-a-device). Qubix OS starts only when systemd says that the stock launcher has ended or isn't there. Otherwise the start fails, and after four tries the stock launcher keeps the screen and is the default again. A device without the stock launcher starts all the same. A Qubix OS that ends is started again after a second. When it is stopped, it closes its apps first, and has 10 seconds. |
 | `APPLaunch.service.d/50-qubix.conf` | It starts the stock launcher only while the second file is missing. So an update that starts it can't take the screen. |
-| `qubix-return.service` | It removes the second file, stops Qubix OS and starts the stock launcher. systemd runs it after four ends within a minute, and `qubix launcher open stock` runs it too. Only then does it save the default and the reason. What fails is in its log. If Qubix OS can't be stopped, the second file stays, as only one may draw. |
+| `qubix-return.service` | It stops Qubix OS, removes the second file and starts the stock launcher. systemd runs it after four ends within a minute, and `qubix launcher open stock` runs it too. Only then does it save the default and the reason. What fails is in its log. The second file stays, and the stock launcher doesn't start, until systemd says that Qubix OS has ended, as only one may draw. |
 | [`qubix-leaving@.service`](../../../packaging/qubix-leaving@.service) | It counts down the seconds while the device [turns off or restarts](07-screen-lock-and-battery.md#from-turn-off-to-no-power), as `qubix-system --leaving`. It is a service of the system, as those of the user end first. |
 | [`dark-when-off`](../../../packaging/dark-when-off) | As `/usr/lib/systemd/system-shutdown/qubix-dark` it makes the display black and turns its light off once the card is closed. For a restart it keeps the light on. It is the last step before the device is off. |
 | `60-qubix.rules` | It lets a user in the groups `netdev` and `sudo` do [a few things without a password](#what-the-rule-allows). |
-| `postinst`, `postrm` | They write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`, and the second has a checksum of the rest. The file is ours only if both lines are in their places and the checksum is right. An older version wrote no checksum, and its file counts as ours too. Any other file with our name in it was changed by someone and stays: with a note above or between the two lines, or with a damaged checksum. Both scripts have the same function for this, `whose`. After a removal that was refused, `postinst` does nothing. |
+| `postinst`, `postrm` | They write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`, and the second has a checksum of the rest. The file is ours only if both lines are in their places and the checksum is right. An older version wrote no checksum, and its file counts as ours too. Any other file with our name in it was changed by someone and stays: with a note above or between the two lines, or with a damaged checksum. Both scripts have the same function for this, `whose`. |
 | [`qubix-update`](../../../packaging/qubix-update), [`qubix-backup`](../../../packaging/qubix-backup) | They [update Qubix OS](21-updates-and-images.md#qubix-update) and [save the user's files](21-updates-and-images.md#qubix-backup). |
 | [`qubix-os.sources`](../../../packaging/apt/qubix-os.sources) and the Key | They tell `apt` where [our repository](21-updates-and-images.md#the-site) is. |
 | `preinst`, `postinst`, `postrm` | They also look after the file of the repository and the folder for updates. [The Scripts of the Package](21-updates-and-images.md#the-scripts-of-the-package) says when. |
 | `triggers` | It asks dpkg to run `postinst` again after a package changed something in `/usr/lib/firmware`. This is a *file trigger*. Only the copy of the settings is written again then. |
-| `prerm` | It makes the stock launcher the default again, for every user who is logged in, and stops Qubix OS. For each one who had chosen Qubix OS it leaves an empty file `launcher-<number of the user>` in `/var/cache/qubix-updates`. `postinst` makes that choice again when the package comes back, and deletes the file, so it counts only once. It never makes the second file, which would say that Qubix OS has the screen now. While a test copy of any user runs, or its script, it refuses before it changes anything, and dpkg keeps the package. It looks for the processes, not for a file, so nothing that a crash left can block a removal. When [nobody can tell](#when-nobody-can-tell-what-runs), it goes on, but stops no launcher. Before an update it does nothing. |
+| `prerm` | It makes the stock launcher the default again, for every user who is logged in, and stops Qubix OS. While a test copy of any user runs, or its script, it refuses before it changes anything, and dpkg keeps the package. It looks for the processes, not for a file, so nothing that a crash left can block a removal. When [nobody can tell](#when-nobody-can-tell-what-runs), it goes on, but stops no launcher. Before an update it does nothing, and neither when another package only makes dpkg configure this one again later. |
+| The Two Notes of `prerm` | They tell `postinst` and `postrm` [what a removal has changed](#when-a-removal-stops). |
 
 When a start of Qubix OS is refused, `qubix launcher open qubix` deletes the second file again if it has made it. `prerm`, `postinst` and `postrm` leave all
 sessions alone when dpkg works on a system in another folder (`DPKG_ROOT`), as for an image.
 
 Stopping a launcher ends everything that it started, which may be the command itself. So the change runs as a service of its own.
-For the same reason, removing the package from Qubix's own Terminal leaves Qubix OS running until the next start.
+For the same reason, removing the package from Qubix's own Terminal leaves Qubix OS running until the next start. `prerm` finds this out from its own
+*control group*, the group in which Linux keeps the processes of a service. When it can't read that, it leaves Qubix OS running too.
+
+### When a Removal Stops
+
+dpkg runs `prerm` first, and can still stop after it. So `prerm` writes down what it changes:
+
+| Note | What It Says | Who Uses It |
+| --- | --- | --- |
+| `/var/cache/qubix-updates/launcher-<ID of the user>` | This user had chosen Qubix OS. It is on the card before the choice changes, and without it the choice stays. | `postinst` makes the choice again when the removal stops or the package comes back, whether or not the user is logged in. It deletes the note only when the choice is on the card, or when the account is gone. So the note counts once, and a second try of the same removal keeps it. |
+| `/run/qubix-os-stopped` | It has the users whose Qubix OS was stopped, and first the one that had the display. It is in memory. | When the removal stops, `postinst` opens Qubix OS again, unless the stock launcher runs by now. After the removal, `postrm` starts the stock launcher for the first of them, if no launcher of any user runs. |
+
+`postinst` calls `qubix launcher restore` for the choice, which needs no service of the user. After an installation it doesn't make the second file, which
+would say that Qubix OS has the screen now.
+
+All three scripts look at a session in the same way, with the same function: its folder in `/run/user` has a number of 1000 or more, an account and a bus,
+through which its services answer. A launcher counts as ended only when systemd says `inactive` or `failed`. A failed question is no answer, so the second
+file stays and nothing starts.
 
 ### When Nobody Can Tell What Runs
 
@@ -116,7 +136,7 @@ when it can't be run or is missing. Those are no answer, so they never count as 
 | `./qubix package --install` | It doesn't ask, as it starts and stops nothing. `apt` installs `procps` with the package. |
 | `qubix launcher status` | It says `Unknown` if no service of a launcher runs either, and why. |
 | `qubix launcher open` and `set … --now` | They open nothing. `set` still saves the choice. |
-| `prerm` | It makes the stock launcher the default, and leaves whatever has the screen alone until the restart. |
+| `prerm` | It makes the stock launcher the default, and leaves whatever has the screen alone until the restart. It does the same when it can't tell whether it runs in Qubix's own Terminal. |
 | `postrm` | It starts no launcher, and says that a restart helps if the screen is empty. |
 
 ### Whose Session Is Meant
@@ -242,13 +262,14 @@ that it doesn't know, takes the padding off the rows and gives the pictures to `
 ## Tested
 
 - **Automatically:** `dune test` runs the scripts of the package and of the device in a scratch folder, with stand-ins for the programs of the
-  system. It covers whose session is meant, the start and end of a test copy with launchers and programs that don't end or don't start, a push whose transfer breaks, removing and updating the package beside a test copy, all of this with `pgrep` and `pkill` missing or failing, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
+  system. It covers whose session is meant, the start and end of a test copy with launchers and programs that don't end or don't start, a push whose transfer breaks, removing and updating the package beside a test copy, removals that stop halfway, with two users, without room for a note and with services that don't answer, all of this with `pgrep` and `pkill` missing or failing, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
   each step.
 - **On the Device:** The package, both ways of switching and the start straight into Qubix OS were tested on Dec 22, 2026.
   [Test 15](../6-hardware-tests.md#15-the-installed-package) has the steps and results.
 - **In a Container:** 38 checks ran with Debian 13 and systemd, with [stand-ins](../../glossary.md) for the stock launcher, `fb_load` and the Wi-Fi settings.
   They cover things such as switching both ways, a restart, updates of both packages, one crash, many crashes, and removing it from
   outside and from inside. The scripts of the package also ran there with dpkg, without systemd: removing, updating and deconfiguring it beside a program with the path
-  of a test copy.
+  of a test copy. On Dec 30, 2026 they ran with dpkg and systemd, two users and a stand-in for Qubix OS: removing from outside and from its Terminal,
+  removals that stop, a user who has logged out, a home folder that can't be written, and services that don't answer.
 
 **Next:** [Updates and Images](21-updates-and-images.md) · **Back:** [Changing Qubix OS](../README.md)

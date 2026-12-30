@@ -1,7 +1,9 @@
 #!/bin/sh
-# Before removing: the stock launcher gets the screen and the next start back. While a test copy runs, nothing is removed. For whoever had
-# chosen Qubix OS for the next start, a note stays, and postinst makes that choice again if the package comes back.
+# Before removing: Qubix OS leaves the screen, and the stock launcher is the default again. While a test copy runs, nothing is removed.
+# Two notes say what has changed, for postinst when the removal stops or the package comes back, and for postrm.
 set -e
+# Before an update nothing changes. Neither does it when another package only makes dpkg configure this one again later (deconfigure).
+if [ "$1" != remove ]; then exit 0; fi
 # While a system in another folder is made or changed, the sessions here aren't those of that system.
 if [ -n "${DPKG_ROOT:-}" ]; then exit 0; fi
 # The command qubix and postrm have this function too. A test compares them.
@@ -9,42 +11,95 @@ if [ -n "${DPKG_ROOT:-}" ]; then exit 0; fi
 test_copy_runs() {
   pgrep -f '^(/[^ ]*/qubix-dev/bin/qubix-system|[^ ]*sh /[^ ]*/qubix-dev/device\.sh run)( |$)' >/dev/null 2>&1
 }
-if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
-  # The test copy starts the launcher from before when it ends. That one may be gone by then, and the stock launcher must not come beside it.
-  found=0
-  test_copy_runs || found=$?
-  if [ $found = 0 ]; then
-    echo "qubix-os: A test copy of Qubix OS runs, so the package stays and nothing has changed. End the test copy with ./qubix stop on your computer, or restart the device. Then try again." >&2
-    exit 1
-  fi
+# prerm, postinst and postrm have the next three functions, as dpkg runs postrm when all other files are gone. A test compares them.
+# The user ID of everyone with a session. IDs below 1000 are root and services, and an account can be gone while its folder is still there.
+sessions() {
   for folder in /run/user/*; do
     uid=${folder##*/}
-    if [ "$uid" = '*' ] || [ "$uid" -lt 1000 ] || [ ! -S "$folder/bus" ]; then continue; fi
-    launcher() {
-      runuser -u "$(id -nu "$uid")" -- env HOME="$(getent passwd "$uid" | cut -d: -f6)" XDG_RUNTIME_DIR="$folder" /usr/bin/qubix launcher "$@"
-    }
-    # Purging deletes the note with its folder. One of an earlier removal doesn't count any more.
-    note="/var/cache/qubix-updates/launcher-$uid"
-    rm -f "$note" || true
-    case "$(launcher status 2>/dev/null)" in *"Next Boot  Qubix"*) { true >"$note"; } 2>/dev/null || true ;; esac
-    launcher set stock >/dev/null || true
+    case $uid in '' | 0* | *[!0-9]*) continue ;; esac
+    if [ "$uid" -ge 1000 ] && [ -S "$folder/bus" ] && getent passwd "$uid" >/dev/null; then echo "$uid"; fi
   done
-  # Nobody knows whether a test copy runs. A refusal would come again at every try, and dpkg has no way around it, so where pgrep can't be
-  # repaired the package could never be removed. So the removal goes on. It stops no launcher, as none may start in its place now: two must
-  # never draw at once. The restart ends every test copy, and the stock launcher is the default by then.
-  if [ $found -gt 1 ]; then
-    echo "qubix-os: It can't be known whether a test copy of Qubix OS runs, as pgrep is missing or fails, so the screen stays as it is until you restart the device. Then the stock launcher is back." >&2
-    exit 0
-  fi
-  # Typed in Qubix's own Terminal, this would end with Qubix, halfway through.
-  if grep -q '/qubix\.service' /proc/self/cgroup; then
-    echo "Qubix stays on the screen until you restart the device. Then the stock launcher is back."
-    exit 0
-  fi
-  for folder in /run/user/*; do
-    uid=${folder##*/}
-    if [ "$uid" = '*' ] || [ ! -S "$folder/bus" ]; then continue; fi
-    rm -f "$folder/qubix-launcher"
-    runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user stop qubix.service || true
-  done
+}
+# Runs a program as the user with the ID $1. In a session it reaches the services of that one, whoever typed the command for dpkg.
+as_user() {
+  entry=$(getent passwd "$1") || return 1
+  folder="/run/user/$1"
+  shift
+  runuser -u "${entry%%:*}" -- env HOME="$(echo "$entry" | cut -d: -f6)" XDG_RUNTIME_DIR="$folder" DBUS_SESSION_BUS_ADDRESS="unix:path=$folder/bus" "$@"
+}
+# Whether the service $2 of the user with the ID $1 has ended, or isn't there. No answer is a no, as two launchers must never draw at once.
+has_ended() {
+  case "$(as_user "$1" systemctl --user show --property=ActiveState "$2" 2>/dev/null)" in
+  ActiveState=inactive | ActiveState=failed) return 0 ;;
+  *) return 1 ;;
+  esac
+}
+# The command qubix has this function too. A test compares them.
+# The programs that draw on the display, each with its process ID and its user's ID. Users below 1000 are services, such
+# as the one of the picture at the start.
+display_programs() {
+  ls -ld /proc/[0-9]*/fd/* 2>/dev/null | sed -n -E 's,.* /proc/([0-9]+)/fd/[0-9]+ -> /dev/fb(0|_lcd)$,\1,p' | sort -u |
+    while read -r process; do echo "$process $(stat -c %u "/proc/$process" 2>/dev/null)"; done | awk '$2 >= 1000'
+}
+
+# The test copy starts the launcher from before when it ends. That one may be gone by then, and the stock launcher must not come beside it.
+found=0
+test_copy_runs || found=$?
+if [ $found = 0 ]; then
+  echo "qubix-os: A test copy of Qubix OS runs, so the package stays and nothing has changed. End the test copy with ./qubix stop on your computer, or restart the device. Then try again." >&2
+  exit 1
 fi
+
+# The first note is for each user who had chosen Qubix OS. It is on the card before the choice changes. One that is there already is from a
+# removal that stopped halfway, as postinst deletes each note that it has followed. So it stays, though the choice is no longer Qubix OS.
+updates=/var/cache/qubix-updates
+for uid in $(sessions); do
+  note="$updates/launcher-$uid"
+  case "$(as_user "$uid" /usr/bin/qubix launcher status 2>/dev/null)" in
+  *"Next Boot  Qubix"*)
+    # Without a note the choice stays in the home folder. Nothing reads it there until the package comes back.
+    if ! { mkdir -p "$updates" && true >"$note" && sync "$note" "$updates" "${updates%/*}"; } 2>/dev/null; then
+      rm -f "$note" 2>/dev/null || true
+      continue
+    fi
+    ;;
+  *"Next Boot  Stock"*) ;;
+  *) continue ;;
+  esac
+  as_user "$uid" /usr/bin/qubix launcher set stock >/dev/null || true
+done
+
+# Nobody knows whether a test copy runs. A refusal would come again at every try, and dpkg has no way around it, so where pgrep can't be
+# repaired the package could never be removed. So the removal goes on. It stops no launcher, as none may start in its place now: two must
+# never draw at once. The restart ends every test copy, and the stock launcher is the default by then.
+if [ $found -gt 1 ]; then
+  echo "qubix-os: It can't be known whether a test copy of Qubix OS runs, as pgrep is missing or fails, so the screen stays as it is until you restart the device. Then the stock launcher is back." >&2
+  exit 0
+fi
+# Typed in Qubix's own Terminal, this would end with Qubix, halfway through. Only a clear no of grep, its status 1, lets it go on.
+inside=0
+grep -q '/qubix\.service' /proc/self/cgroup 2>/dev/null || inside=$?
+if [ $inside = 0 ]; then
+  echo "Qubix stays on the screen until you restart the device. Then the stock launcher is back."
+  exit 0
+elif [ $inside != 1 ]; then
+  echo "qubix-os: It can't be known whether this runs in Qubix's own Terminal, so the screen stays as it is until you restart the device. Then the stock launcher is back." >&2
+  exit 0
+fi
+
+# The second note has the users whose Qubix OS is stopped here. The first of them had the display, and only that one gets the stock launcher.
+# It is in the memory, as a restart decides anew. One of an earlier try stays when nothing runs any more.
+drawing=" $(display_programs | awk '{ print $2 }' | tr '\n' ' ') "
+owners=
+others=
+for uid in $(sessions); do
+  if has_ended "$uid" qubix.service; then continue; fi
+  case $drawing in *" $uid "*) owners="$owners $uid" ;; *) others="$others $uid" ;; esac
+done
+if [ -n "$owners$others" ]; then echo $owners $others | tr ' ' '\n' >/run/qubix-os-stopped; fi
+for uid in $(sessions); do
+  if ! has_ended "$uid" qubix.service; then as_user "$uid" systemctl --user stop qubix.service || true; fi
+  # The file says who has the screen, and keeps the stock launcher away from it.
+  if has_ended "$uid" qubix.service; then rm -f "/run/user/$uid/qubix-launcher"
+  else echo "qubix-os: Qubix OS couldn't be stopped, so the screen stays as it is until you restart the device. Then the stock launcher is back." >&2; fi
+done
