@@ -39,7 +39,7 @@ Restart the device when it suits you. From then on you have the tools below.
 
 ## Update with qubix-update
 
-`qubix-update` finds the newest version, checks it, installs it and keeps the version before.
+`qubix-update` finds the newest version, checks it and installs it. It also keeps the version before, if it can. [What Rollback Installs](#what-rollback-installs) says which one that is.
 
 ```console
 $ qubix-update --check
@@ -55,7 +55,7 @@ Qubix OS is up to date.
 | `sudo qubix-update --install` | It downloads the newest version, compares its checksum and installs it. |
 | `sudo qubix-update --file <path>` | It installs a package that is already on the device. The file with the checksum, `<path>.sha256`, has to be beside it. |
 | `qubix-update --last-result` | It says how the last installation ended. |
-| `sudo qubix-update --rollback` | It installs the version again that worked before the last update. A second time it goes forward again. |
+| `sudo qubix-update --rollback` | It installs an earlier version that is kept on the device. A second time it goes forward again only [if the newer one is kept too](#what-rollback-installs). |
 | `qubix-update --restore-launcher` | It gives Qubix OS the screen and the next start back. See [Recover](#recover). |
 
 - **It asks three servers in turn:** `apt.qubik65536.top`, and its official mirrors `apt.ixor.tech` and `apt.qubik.top`. When none answers, it asks GitHub. It believes a mirror only what has our signature.
@@ -63,6 +63,37 @@ Qubix OS is up to date.
 - **You may close Terminal when it says so,** after a second or two. The download and the installation go on by themselves. Later, `qubix-update --last-result` says how it ended. Don't turn the device off.
 - **A version that doesn't work** is never the one to go back to, however often you try to install it.
 - **It never installs an older version by itself.** For that there are `--rollback` and `--file`.
+
+### What Rollback Installs
+
+`qubix-update --check` names the version after `Rollback`. This depends on how you made the last update:
+
+| Last Update | First Rollback | Second Rollback |
+| --- | --- | --- |
+| `sudo qubix-update --install` | It installs the version from before, if its package is kept. | It goes forward again. |
+| `sudo apt upgrade` | It installs the package that `qubix-update` installed last. If there is none, it stops and changes nothing. | It goes back further or stops, as `qubix-update` doesn't have the package from `apt`. |
+
+**To get the newest version again,** type `sudo qubix-update --install`. If you are back at 0.1.0, which has no `qubix-update`, follow [Update from 0.1.0](#update-from-010).
+
+**An update from 0.1.1** is done by the `qubix-update` of 0.1.1. If it didn't install your 0.1.1 itself, it first fetches the released package of 0.1.1 from GitHub:
+
+| What Happens | What Rollback Installs Afterwards |
+| --- | --- |
+| It gets the package, and your 0.1.1 is the released one. | It installs the released 0.1.1. |
+| It says that the package `couldn't be found` or `couldn't be downloaded`, or that your 0.1.1 `isn't the released one`. | It installs the package that `qubix-update` installed last. That can be a test build, also one with the number 0.1.1. |
+| It says the same, and `qubix-update` has never installed anything. | There is nothing to go back to, and `--check` says `None`. |
+
+**Two packages can have the same number,** and only the checksum tells them apart. After the update, look at the list of kept packages:
+
+```console
+$ cat /var/cache/qubix-updates/kept
+current 5b1f… 0.1.2
+previous 0dde841cd2c938764ebd192dedd02ebb5dc33afbac548413b185fe6e0a888f4e 0.1.1
+```
+
+- Right after `sudo qubix-update --install`, `--rollback` installs the package after `previous`. Right after `sudo apt upgrade` to a newer version, it installs the one after `current`.
+- The checksum in this example is that of the released 0.1.1. Each [release](https://github.com/Qubik65536/qubix-os-cp0/releases) from 0.1.1 on has its own in the `.sha256` file.
+- If it is another one and you want the released version, download that and [install it with `--file`](#recover).
 
 ## Update with apt
 
@@ -130,6 +161,7 @@ Over ADB you are root, so add `--user ada` with the name of your user to `qubix-
 | What Happened | What to Do |
 | --- | --- |
 | The new version is worse than the one before. | Type `sudo qubix-update --rollback`, and restart the device. |
+| You went back, and want the newest version again. | Type `sudo qubix-update --install`. From 0.1.0, follow [Update from 0.1.0](#update-from-010). |
 | There is no package to go back to. | Download an older one and its `.sha256` file from the [releases](https://github.com/Qubik65536/qubix-os-cp0/releases) into one folder, and type `sudo qubix-update --file <path>`. For 0.1.0 see [below](#go-back-to-010-by-hand). |
 | `apt update` complains about a missing key after you went back to 0.1.0. | That version has no key for the repository. Type the last line of [Go Back to 0.1.0 by Hand](#go-back-to-010-by-hand). |
 | Terminal was closed during an update. | Type `qubix-update --last-result`. If an installation still runs, it says so. |

@@ -124,7 +124,18 @@ Whoever controls a mirror could still show an old manifest of ours, and so hide 
    Then `apt` says what else the package needs and installs that, if there is room for all of it. When that fails, also only in a program that `apt` starts afterwards, nothing more is installed. **`dpkg` unpacks exactly the stored file,** while `qubix-update` holds the lock that `apt` and `dpkg` share. It waits two minutes for that lock, and then looks at the free space once more.
 5. **Only when dpkg has configured exactly this package and finds its files right,** that one becomes `current`, and the one before becomes `previous`. After a failure both stay as they were, and `--rollback` installs `working` if there is one. When the package is `current` already, both stay too. At the end every package is deleted that `kept` doesn't name, also after a failure.
 
-**`--rollback` installs `current`** when anything else is installed than that, when only half of it is, or when its files are damaged. Otherwise it installs `previous`, and then the two change places. When `current` is missing and `previous` is what is installed, there is nothing to go back to.
+**The line `working` protects only updates that `qubix-update` from 0.1.2 on does itself.** An update from 0.1.1 to 0.1.2 runs with the tool of 0.1.1, which can't be repaired any more. When `apt` had put the release over a build of your own, that tool does this:
+
+| What Happens | `current` | `previous` |
+| --- | --- | --- |
+| It gets the released 0.1.1, and the update works. | The New Version | The Released 0.1.1 |
+| It can't get the released 0.1.1, and the update works. | The New Version | Your Own Build |
+| It gets the released 0.1.1, but not the new version. | The Released 0.1.1 | Your Own Build |
+
+In the third case the package that was `previous`, such as 0.1.0, is deleted although nothing was installed. `--rollback` then goes from one 0.1.1 to the other. These cases were tried in a container with the published 0.1.1 (Dec 30, 2026).
+[What Rollback Installs](../../1-using-qubix-os/8-update-back-up-and-recover.md#what-rollback-installs) tells users how to see which package they have.
+
+**`--rollback` installs `current`** when anything else is installed than that, when only half of it is, or when its files are damaged. Otherwise it installs `previous`, and then the two change places. So a second `--rollback` goes forward again only when `kept` names both versions. After an update with `apt` it doesn't have the new one: the first `--rollback` installs `current`, and the second one the older `previous`. When `current` is missing and `previous` is what is installed, there is nothing to go back to.
 There is one exception. `apt` may put another build with the same number in the place of `current`, such as the release over a build of your own. When that one is whole, `--rollback` installs `previous`, if it has another number. "Back to 0.1.2" would be no way back from 0.1.2. The build that `apt` installed isn't kept. So going forward again after that brings your own build back, and the release comes with `--file` or `sudo apt install --reinstall qubix-os`.
 
 #### After a Run That Was Cut Off

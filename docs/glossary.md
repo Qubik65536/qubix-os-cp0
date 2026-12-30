@@ -21,7 +21,7 @@ This page says what the words in Qubix OS and in these pages mean. Each thing ha
 | **Home Folder**, `~` | It is the folder with your own files, such as `/home/ada`. |
 | **Mirror** | It is another server with the same files. It helps when the first one can't be reached. |
 | **Qubix OS** | It is the system that these pages are about: a home screen and its apps. It is installed on the device and stays there. |
-| **Rollback** | It installs the version from before the last update again. |
+| **Rollback** | It installs an earlier version that is kept on the device. |
 | **Root**, **`sudo`** | Root is the user who may change everything. `sudo` lets you do one thing as root, after your password. |
 | **Power Switch** | It is the slide switch that gives the device its power. Use [Turn Off](1-using-qubix-os/3-home-screen.md#turn-off-or-restart) first. |
 | **Side Switch** | It is the switch on the case with two positions. On **Host** the device uses keyboards, USB sticks and Ethernet. On **Slave** a computer can use the device. |

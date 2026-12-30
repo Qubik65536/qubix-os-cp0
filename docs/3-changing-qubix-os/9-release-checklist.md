@@ -53,7 +53,7 @@ Push the tag, such as `v0.1.0`. The [release workflow](../../.github/workflows/r
 
 - **Publish a fixed version with a higher number.** `apt` never goes back by itself, so taking a release away helps only those who haven't updated.
 - Until then, mark the bad release as a *prerelease* on GitHub and start **apt-repo** by hand. The repository then offers the version before.
-- Users go back with `sudo qubix-update --rollback`.
+- Users go back with `sudo qubix-update --rollback`. Whoever has only used `apt` has [nothing to go back to](../1-using-qubix-os/8-update-back-up-and-recover.md#what-rollback-installs), and installs an older package with `--file`.
 
 **The key ends on Dec 27, 2029.** Before that, extend it, replace [the public key](../../packaging/apt/qubix-os-archive-keyring.asc) and its checksum in [test_qubix.ml](../../scripts/qubix/test/test_qubix.ml), and publish a release early enough that devices get it through the old key.
 
