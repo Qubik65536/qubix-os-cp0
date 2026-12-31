@@ -50,7 +50,7 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | [Camera](4-apps/12-camera.md) | The picture is newer than before. Someone has to say whether the delay is gone to the eye. |
 | [Tank Battle for Two](6-hardware-tests.md#20-tank-battle-for-two) | It needs a second device. Over the radio both need the same cap. |
 | [Firework at Midnight](6-hardware-tests.md#21-new-year-with-firework) | The countdown comes only on Dec 31. |
-| [Updates and Backups](6-hardware-tests.md#22-updates-and-backups) | A test package was installed, taken back and removed on the device. The update from one published version to the next worked (Dec 30, 2026). Going back after it, backups and a power cut are open. |
+| [Updates and Backups](6-hardware-tests.md#22-updates-and-backups) | A test package was installed, taken back and removed on the device. The update from one published version to the next worked, with `qubix-update --install` and in Settings, so steps 12 and 13 are done (Dec 30, 2026). `--rollback` wasn't run again in that pass. Backups and a power cut are open. |
 
 Nobody has tried the emulator on Linux and Windows by hand, or apps in OCaml on the device, which have no build for it.
 
