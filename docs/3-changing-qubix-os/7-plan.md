@@ -8,10 +8,9 @@ A step is done when its tests pass, the documents match, and it was tried in the
 
 ## Now
 
-**We publish 0.1.3** (Dec 30, 2026). It is 0.1.2 with one change: in [Brickfall](4-apps/23-games.md#brickfall) F is the hard drop and no longer turns the piece. It is built and tested on a computer, and nobody has tried it on the device yet. The [Changelog](../../CHANGELOG.md) has the changes of both. The owner has said yes to the version tag.
+**0.1.3 is published** (Dec 30, 2026). It is 0.1.2 with one change: in [Brickfall](4-apps/23-games.md#brickfall) F is the hard drop and no longer turns the piece. The owner updated the device to it, and that worked. The [Changelog](../../CHANGELOG.md) has the changes of both.
 
-1. We follow the [Release Checklist](9-release-checklist.md), and update the device from the published repository.
-2. The owner tries the open steps of [updates and backups](6-hardware-tests.md#22-updates-and-backups), and plays the [arcade games](4-apps/23-games.md#the-arcade-games), above all Overclock.
+The owner tries the open steps of [updates and backups](6-hardware-tests.md#22-updates-and-backups), and plays the [arcade games](4-apps/23-games.md#the-arcade-games), above all Overclock.
 
 These tests of the owner are open:
 
@@ -51,7 +50,7 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | [Camera](4-apps/12-camera.md) | The picture is newer than before. Someone has to say whether the delay is gone to the eye. |
 | [Tank Battle for Two](6-hardware-tests.md#20-tank-battle-for-two) | It needs a second device. Over the radio both need the same cap. |
 | [Firework at Midnight](6-hardware-tests.md#21-new-year-with-firework) | The countdown comes only on Dec 31. |
-| [Updates and Backups](6-hardware-tests.md#22-updates-and-backups) | A test package was installed, taken back and removed on the device. Backups, a power cut and the update from one published version to the next are open. |
+| [Updates and Backups](6-hardware-tests.md#22-updates-and-backups) | A test package was installed, taken back and removed on the device. The update from one published version to the next worked (Dec 30, 2026). Going back after it, backups and a power cut are open. |
 
 Nobody has tried the emulator on Linux and Windows by hand, or apps in OCaml on the device, which have no build for it.
 

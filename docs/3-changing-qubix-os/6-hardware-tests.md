@@ -34,7 +34,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [19. The Cap on the Lock Screen](#19-the-cap-on-the-lock-screen) | It is done. | You need a cap, better both, and five minutes. |
 | [20. Tank Battle for Two](#20-tank-battle-for-two) | It is open. A device and a computer have played over Wi-Fi. | You need a second device, and for the radio the same cap on both. |
 | [21. New Year with Firework](#21-new-year-with-firework) | It is open. | You need the device at midnight on Dec 31. |
-| [22. Updates and Backups](#22-updates-and-backups) | It is open. Both tools ran only with stand-ins for the system. | You need a package of the next version, ADB or SSH, a charger and half an hour. |
+| [22. Updates and Backups](#22-updates-and-backups) | The update from one published version to the next worked for the owner (Dec 30, 2026). The steps below are open. | You need a package of the next version, ADB or SSH, a charger and half an hour. |
 
 ## Safety
 
