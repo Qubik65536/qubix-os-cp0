@@ -32,7 +32,7 @@ In Brickfall pieces fall into a well. A line without a gap goes away and makes r
 | One, Two, Three or Four Lines at Once | 100, 300, 500 or 800, times the Level |
 | A Line with Each of Several Pieces in a Row | 50 more for Each Piece Before, times the Level |
 | Hold X | 1 for Each Row That Is New for the Piece |
-| Drop with F or Space | 2 for Each Row |
+| Drop with F, W or Space | 2 for Each Row |
 
 **The speed** begins with 800 ms for a row. Each level takes 16% off, down to 20 ms. A level has ten lines, and there is no last one.
 
@@ -40,7 +40,7 @@ In Brickfall pieces fall into a well. A line without a gap goes away and makes r
 
 ## Files and Settings
 
-`~/.config/qubix/brickfall.conf` keeps `level`, `sound`, and the best score for each first level: `best-1`, `best-5` and `best-10`.
+`~/.config/qubix/brickfall.conf` keeps `level`, `sound`, `guide-seen`, and the best score for each first level: `best-1`, `best-5` and `best-10`.
 
 ## Run and Test
 

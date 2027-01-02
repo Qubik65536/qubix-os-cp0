@@ -16,6 +16,7 @@ Two devices can play together, over the network, Bluetooth, the radio of a cap o
 | [screen.rs](src/screen.rs) | It lists the screens: [the menu](src/menu.rs), [the game for one](src/play.rs) and [the game for two](src/two.rs), with [what comes before it](src/connect.rs). |
 | [net](src/net) | It has the connections, and the game for two on top of them. [Two Devices](#two-devices) lists its files. |
 | [help.rs](src/help.rs) · [ui.rs](src/ui.rs) | They have the cards of Fn+H, and small parts that the screens share. |
+| [practice.rs](src/practice.rs) | It is the guide of the game for one: a battle where a player who is learning can't lose. |
 | [shared.rs](src/shared.rs) | It keeps the choices and the best scores. |
 
 ## How It Works

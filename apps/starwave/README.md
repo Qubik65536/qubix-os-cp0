@@ -37,7 +37,7 @@ In Starwave a formation of ships comes down, and you stop it with one ship. The 
 
 ## Files and Settings
 
-`~/.config/qubix/starwave.conf` keeps `auto-fire`, `sound`, and the best scores: `best` for the fire key and `best-auto` for a ship that fires by itself.
+`~/.config/qubix/starwave.conf` keeps `auto-fire`, `sound`, `guide-seen`, and the best scores: `best` for the fire key and `best-auto` for a ship that fires by itself.
 
 ## Run and Test
 

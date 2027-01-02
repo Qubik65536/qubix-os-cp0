@@ -6,13 +6,34 @@
 | **Trace** | **Bank Shot** | **Key Lab** |
 | ![A trace goes around the chips and has reached two of five contacts.](../../pictures/trace-hard.png) | ![The beam has bounced off a mirror into the first of three receivers.](../../pictures/bank-shot-hard.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-There are six games on the page of games, five [arcade games](27-arcade-games.md) on the page after it, and three demos. In all of them **Fn+H** shows the keys. **F X Z C** are up, down, left and right, as everywhere. In all games except Key Lab **W A S D** do the same,
-where the left thumb lies: **W** is **F**, **A** is **Z**, **S** is **X**, and **D** is **C**.
+There are six games on the page of games, five [arcade games](27-arcade-games.md) on the page after it, and three demos. [How the Games Work](29-how-the-games-work.md) says how each one makes its levels, how the opponents think, and how to play it well.
+
+## In Every Game
+
+| Key | What It Does |
+| --- | --- |
+| **F X Z C** or **W A S D** | Up, down, left and right, with the left thumb. **W** does what **F** does, **A** what **Z** does, **S** what **X** does, and **D** what **C** does. |
+| **Esc** | Pause, or go on. |
+| **P** | The same as **Esc**. Trace and Bank Shot have no clock, so there **M** opens the menu instead. |
+| **Fn+H** | Show the keys. **Enter** opens the guide from there. In Trace and Bank Shot the guide is in the menu instead. |
+| **M** | Turn the sound on or off, in a game that has sounds. |
+
+**Esc never ends a game.** It opens the menu of the pause, and the next press goes on. To leave, choose **Quit to Menu** there with **X** and press **Enter**. In Trace and Bank Shot the row is called **Quit**. In the start menu of a game **Esc** leaves it. In [a game for two](26-tank-battle-for-two.md#leave-a-game) it asks first, as the other player can't be stopped.
+
+![A game stands still behind the menu of the pause, which has Go On, Restart, How to Play and Quit to Menu.](../../pictures/game-pause.png)
+
+**A guide opens the first time.** It explains one thing at a time, and then you try it in a practice game where nothing counts. **Z** and **C** turn its pages, and **Esc** skips it. It comes only once. **How to Play** in the menu of the pause opens it again.
+
+![The first card of the guide of Snake says what to do, with the field of the practice game behind it.](../../pictures/game-guide.png)
+
+Key Lab is no game, so it has no pause. Its guide is the text that you see until you press a key.
+
+## What There Is
 
 | Page of Home | What Is on It |
 | --- | --- |
 | Games | Trace, Bank Shot, Key Lab, Snake, Tank Battle and Road Fighter |
-| Arcade Games | [Starwave](27-arcade-games.md#starwave), [Brickfall](27-arcade-games.md#brickfall), [Apex](27-arcade-games.md#apex), [Gridlock](27-arcade-games.md#gridlock) and [Overclock](27-arcade-games.md#overclock) |
+| Arcade Games | [Starwave](27-arcade-games.md#starwave), [Brickfall](27-arcade-games.md#brickfall), [Apex](28-apex.md), [Gridlock](27-arcade-games.md#gridlock) and [Overclock](27-arcade-games.md#overclock) |
 | [The Last Page](../3-home-screen.md#the-last-page) | [Catalogue](#catalogue), and around New Year [Christmas Tree](#christmas-tree) and [Firework](#firework). [All Apps](../3-home-screen.md#all-apps) and Search have them all year. |
 
 If a game says `Not Saved`, your choice or your score lasts only until you leave: the disk may be full, or the file of the game can't be read. A file that can't be read stays as it is, so older scores in it aren't lost. If one of Snake, Tank Battle, Road
@@ -24,10 +45,10 @@ Draw one line through all round contacts. It can't cross itself or the chips.
 
 | Key | What It Does |
 | --- | --- |
-| **F X Z C** | Draw the line. |
+| **F X Z C** or **W A S D** | Draw the line. |
 | **Space** | Take back a step. |
 | **Enter** | Start over, or go to the next board when this one is done. |
-| **M** | Open [the menu](#more-boards). |
+| **Esc** or **M** | Open [the menu](#more-boards), or close it. |
 
 The title counts the contacts, such as `1/3`. Steps that you took back don't count at the end.
 
@@ -37,20 +58,20 @@ Hit all round receivers with a beam. The mirrors turn the beam, and the walls st
 
 | Key | What It Does |
 | --- | --- |
-| **Z C** | Turn left or right. |
-| **F X** | Drive forward or back. |
+| **Z C** or **A D** | Turn left or right. |
+| **F X** or **W S** | Drive forward or back. |
 | **Space** | Fire the beam. |
 | **Enter** | Start over, or go to the next board when this one is done. |
-| **M** | Open [the menu](#more-boards). |
+| **Esc** or **M** | Open [the menu](#more-boards), or close it. |
 
 The title counts the receivers, such as `1/2`. Each turn, each cell that you drive and each shot is a step.
 
 ## More Boards
 
-![The menu has New Board, Start Over, Classic, Easy, Normal, Hard, Expert and Enter a Code.](../../pictures/trace-menu.png)
+![The menu begins with New Board, Start Over, Classic, Easy, Normal, Hard and Expert.](../../pictures/trace-menu.png)
 
 Trace and Bank Shot start with a board called Classic. After it, **Enter** brings one new board after the other, and all of them can be solved. At the end
-`Done in 40. Par 31.` says how many steps you took, and how few are enough. **M** opens the menu:
+`Done in 40. Par 31.` says how many steps you took, and how few are enough. **Esc** or **M** opens the menu:
 
 | Choice | What It Does |
 | --- | --- |
@@ -58,6 +79,8 @@ Trace and Bank Shot start with a board called Classic. After it, **Enter** bring
 | **Start Over** | It begins this one again. Beside it are par and your best. |
 | **Classic**, **Easy**, **Normal**, **Hard**, **Expert** | They change the difficulty. Beside them is how many you have done. |
 | **Enter a Code** | It opens the board with this code. |
+| **How to Play** | It opens the guide again. Your board stays as it is. |
+| **Quit** | It leaves the game. The board is still there the next time, but your line or your shots aren't. |
 
 | Difficulty | Trace | Bank Shot |
 | --- | --- | --- |
@@ -88,11 +111,10 @@ Steer the snake to its food. It grows with each meal, and must hit neither a wal
 | Key | What It Does |
 | --- | --- |
 | **F X Z C** or **W A S D** | Steer. Hold the direction in which the snake goes, and it hurries. |
-| **Space** or **P** | Pause, or go on. |
+| **Space**, **P** or **Esc** | Pause, or go on. |
 | **Enter** | Start, or start again after the end. |
 | **M** | Turn the sound on or off. |
 | **Fn+H** | Show all keys. |
-| **Esc** | Pause. Press it again for the menu, and once more to leave. |
 
 In the menu, **F** and **X** choose a row, and **Z** and **C** change it:
 
@@ -117,14 +139,12 @@ Drive your tank over a field of bricks and steel, and keep your base safe from w
 
 | Key | What It Does |
 | --- | --- |
-| **F X Z C** | Drive while you hold the key, with the left thumb. In the menu, **F X** choose the game, and **Z C** the map. |
+| **F X Z C** or **W A S D** | Drive while you hold the key, with the left thumb. In the menu, **F X** choose the game, and **Z C** the map. |
 | **Space** or **Enter** | Fire, with the right thumb. Hold it to fire again and again. **L** and **K** fire too. |
-| **W A S D** | They do the same as F X Z C. |
 | **Enter** | In the menu, start the game. |
-| **P** | Pause, or go on. |
+| **Esc** or **P** | Pause, or go on. |
 | **M** | Turn the sound on or off. |
 | **Fn+H** | Show the keys, the pickups and the tanks. |
-| **Esc** | Pause, and press it again to go back to the menu. |
 
 The game ends when your base takes three hits, or when you have no tank left. You start with three tanks, and each takes two hits. The bars at the right show the hits that your tank and your base still
 take. Your own shells don't hurt the base. Every third wave gives you one more tank, up to five.
@@ -164,10 +184,9 @@ Race up the road through the traffic, and catch the fuel cars before your tank i
 | **Z C** or **A D** | Steer while you hold it. At the start they choose Easy, Normal or Hard. |
 | **F X** or **W S** | At the start they choose how you drive. In a race they accelerate and brake. |
 | **Enter** | Start a race. |
-| **P** | Pause, or go on. |
+| **Esc** or **P** | Pause, or go on. |
 | **M** | Turn the sound on or off. |
 | **Fn+H** | Show all keys. |
-| **Esc** | Pause. Press it again to leave the race, and once more to leave the game. |
 
 **There are two ways to drive.** In both, the left thumb steers and the right thumb has the speed. The bar below the race shows the keys. The game remembers your choice, and the best scores are the same for both.
 
@@ -206,7 +225,7 @@ The race pauses by itself when you go to another app.
 
 ## Arcade Games
 
-[Arcade Games](27-arcade-games.md) says how to play Starwave, Brickfall, Apex, Gridlock and Overclock, with a first minute for each.
+[Arcade Games](27-arcade-games.md) says how to play Starwave, Brickfall, Apex, Gridlock and Overclock, with a first minute for each. [Apex](28-apex.md) has a page of its own.
 
 ## Christmas Tree
 

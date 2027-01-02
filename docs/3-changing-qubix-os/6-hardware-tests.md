@@ -37,6 +37,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [22. Updates and Backups](#22-updates-and-backups) | The update from one published version to the next worked for the owner, so steps 12 and 13 are done (Dec 30, 2026). `--rollback` wasn't run again in that pass. Steps 1 to 11 have no written result. | You need a package of the next version, ADB or SSH, a charger and half an hour. |
 | [23. Outputs and Microphones](#23-outputs-and-microphones) | It is open. Only the built-in microphone was measured. | You need earphones without a microphone, a wired headset, and Bluetooth headphones. |
 | [24. Camera and Pictures](#24-camera-and-pictures) | It is open. Only times were measured, in a dark room. | You need daylight, a JPEG from a phone, and ten minutes. |
+| [25. Games under Two Thumbs](#25-games-under-two-thumbs) | It is open. Only programs have played the games on the device. | You need half an hour, and headphones or a place where sound is fine. |
 
 ## Safety
 
@@ -915,5 +916,24 @@ After a recording, listen whether your voice is in it. In Terminal, `amixer -c E
 | 4 | Open Files, go to `photos`, and press Enter on a photo. Hold C, and then press Z a few times. | Each photo fills in from the top in less than half a second. The keys never wait, and the title has the name of the picture that shows. | |
 | 5 | Go to the JPEG in the same way, and press Esc while it says `Reading the Picture`. Open it again, and wait. | Esc works at once. The picture comes after one to four seconds. Note the time. A photo that a phone took upright may lie on its side. | |
 | 6 | Press Fn+J on any screen, and open the new picture in Files. | It is sharp and fills the height between the bars. | |
+
+## 25. Games under Two Thumbs
+
+**State:** It is open. Programs pressed the keys on the device until now, without the display and without sound.
+
+Hold the device with both hands, and play with your thumbs. To see a guide again that you have skipped, choose **How to Play** in the menu of a pause.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Open each game for the first time: Snake, Tank Battle, Road Fighter, Trace, Bank Shot, and the five on the next page. | Its guide opens by itself. Note which step was hard to understand or to do. | |
+| 2 | Leave a guide with Esc, close the game, and open it again. | The guide stays away. | |
+| 3 | In each game press Esc three times while you play. | It pauses, goes on, and pauses. Nothing is lost. Quit to Menu leaves the game. | |
+| 4 | Play one round of each game with F X Z C, and one with W A S D. | Both do the same. Note which one lies better, and whether you ever hit the wrong key. | |
+| 5 | In Brickfall move with Z and C, and drop with F, W and Space. Hold a piece with E. | Note whether you dropped a piece when you wanted to hold it. | |
+| 6 | In Apex drive three laps of Practice on Royal Park in a GT3. | The road moves evenly, without jerks. The sign comes early enough to brake. Note whether you can hold the car in the corners. | |
+| 7 | Race there with Easy, Normal and Hard. | Note your place with each. Easy should be winnable soon, and Hard not at once. | |
+| 8 | Drive F1 in Harbour, and Rally on Lakes and Snowfield. Pull K in a hairpin. | The classes feel different. The car jumps at the crests of Lakes. | |
+| 9 | Drive a whole Weekend. | The board shows who starts where, and the grid of the race is the same. | |
+| 10 | Turn the sound on in each game. | Each sound fits what happens. Note those that disturb. | |
 
 **Next:** [Plan](7-plan.md) · **Back:** [Changing Qubix OS](README.md)

@@ -1,16 +1,16 @@
 # Arcade Games
 
-Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their own. They have no end: they get harder until you lose, and they keep your best score. Apex also has a goal that you can win.
+Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their own. All but Apex have no end: they get harder until you lose, and they keep your best score. In Apex you race, and it keeps your best times.
 
 | Game | What You Do |
 | --- | --- |
 | [Starwave](#starwave) | You steer a ship, and stop a formation that comes down. |
 | [Brickfall](#brickfall) | You turn pieces that fall, and fill lines with them. |
-| [Apex](#apex) | You slide a rally car from checkpoint to checkpoint. |
+| [Apex](#apex) | You race in five classes of cars, on circuits and on rally stages. |
 | [Gridlock](#gridlock) | You have the lights of a crossing. |
 | [Overclock](#overclock) | You give the tasks of a computer to its two cores. |
 
-Each part below has the goal, the keys, what the screen shows, and a first minute that you can follow with the device in your hands.
+Each part below has the goal, the keys, what the screen shows, and a first minute that you can follow with the device in your hands. [How the Games Work](29-how-the-games-work.md) says how they get harder, and how to play them well.
 
 ## Keys of All Five
 
@@ -19,11 +19,12 @@ Each part below has the goal, the keys, what the screen shows, and a first minut
 | **F X Z C** or **W A S D** | Move, steer or choose, with the left thumb. |
 | **Space** | Do the main thing of the game, with the right thumb. |
 | **Enter**, **K**, **L** | Do the other things, with the right thumb too. |
-| **P** | Pause, or go on. In a pause **Enter** and **Space** go on too. |
-| **R** | Start over, in a pause or after the end. After the end **Enter** does it too, as soon as `Again` stands at the bottom. |
+| **Esc** or **P** | Pause, or go on. |
+| **R** | Start over after the end. **Enter** does it too, as soon as `Again` stands at the bottom. |
 | **M** | Turn the sound on or off, in the menu, in a pause or in the game. |
-| **Fn+H** | Show all keys. The game pauses, and stays so when you close them. |
-| **Esc** | Pause. Press it again for the menu, and once more to leave. |
+| **Fn+H** | Show all keys. The game pauses, and stays so when you close them. **Enter** opens the guide from there. |
+
+**In a pause** a menu has **Go On**, **Restart**, **How to Play** and **Quit to Menu**. Choose with **F** and **X**, and press **Enter**. **Esc**, **P** and **Space** always go on, so a press too many never costs you a game. [In Every Game](25-games.md#in-every-game) says more, also about the guide that opens the first time.
 
 In the menu, **F** and **X** choose a row, **Z** and **C** change it, and **Enter** starts. A game pauses by itself when you go to another app. When you go on, `Ready` stands at the bottom for a moment, and a key that you held before has to be pressed again.
 
@@ -88,8 +89,8 @@ Pieces fall into a well. Fill a line without a gap, and it goes away. The game e
 | --- | --- |
 | **Z C** or **A D** | Move the piece. Hold the key to move on. |
 | **X** or **S** | Let it fall faster while you hold the key. |
-| **K** · **L** | Turn it to the left, or to the right. **W** turns it to the right too. |
-| **F** or **Space** | Hard Drop: Drop it at once. It locks there, and you can't move it any more. |
+| **K** · **L** | Turn it to the left, or to the right. |
+| **F**, **W** or **Space** | Hard Drop: Drop it at once. It locks there, and you can't move it any more. |
 | **E** | Hold: Keep this piece for later, and take the one that you kept. |
 
 **How to think of it:** You don't build up, you keep the ground flat. A hole under a piece costs more than a line gives, because you have to clear everything above it first.
@@ -104,13 +105,13 @@ Pieces fall into a well. Fill a line without a gap, and it goes away. The game e
 **Your first minute:**
 
 1. Hold **Z** or **C** to move the first piece to a wall. If its flat side isn't down, turn it with **K** or **L**.
-2. Look at the outline. When it is where you want it, press **F** or **Space**.
+2. Look at the outline. When it is where you want it, press **F**, **W** or **Space**.
 3. Look at **Next** before you drop, and leave a place where that piece fits.
 4. Fill the lines from one wall, and leave the column at the other wall empty.
 5. Keep a long piece with **E**. When four lines wait for it, press **E** again, turn it and drop it into the empty column.
 
-- **On the ground** a piece waits for half a second before it locks, also after you let it fall with **X**. Until then you can still move and turn it, and each time it waits anew, up to 15 times. After Level 20 the wait gets shorter with each level, down to 0.28 seconds. After **F** or **Space** there is no wait.
-- **Hold** works once until a piece locks. Then you can use it again. **E** is near **F**, which drops the piece, so press it with care.
+- **On the ground** a piece waits for half a second before it locks, also after you let it fall with **X**. Until then you can still move and turn it, and each time it waits anew, up to 15 times. After Level 20 the wait gets shorter with each level, down to 0.28 seconds. After a hard drop there is no wait.
+- **Hold** works once until a piece locks. Then you can use it again. **E** lies beside **W**, which drops the piece, so press it with care.
 - **The end** says `The well is full.`, but much of the well can still be empty. A high pile in the middle is enough: the next piece, or the one that you take back from Hold, has no room where it appears. The game also ends when a piece locks wholly above the part of the well that you see.
 
 | What You Do | Points |
@@ -118,7 +119,7 @@ Pieces fall into a well. Fill a line without a gap, and it goes away. The game e
 | One, Two, Three or Four Lines at Once | 100, 300, 500 or 800, times the Level |
 | Lines with Several Pieces in a Row | 50 more for Each Piece before This One, times the Level |
 | Fall with **X** | 1 for Each Row That Is New for the Piece |
-| Drop with **F** or **Space** | 2 for Each Row |
+| Drop with **F**, **W** or **Space** | 2 for Each Row |
 
 So the third piece in a row that clears one line at Level 2 gives 400 points: 100 and two times 50, times two.
 
@@ -128,50 +129,24 @@ Each kind of piece has its own pattern, so you don't need the colours to tell th
 
 ## Apex
 
-Drive a rally up the road, and slide through its bends. Reach each checkpoint before the time is up. **Finish Stage 5, and you have won the rally.** The road goes on after that, for more points.
+Race on eight circuits and six rally stages, in an F1, a GT3, an LMP, a Hypercar or a rally car. You see the road from behind your car. **Win a race, or a whole weekend of practice, qualifying and race.**
 
-![In Apex an orange car slides on gravel behind the outline of the ghost. A sign with two arrows announces a bend to the left, and the car is 0.2 seconds behind. Below Boost a solid bar runs, and a striped one under it promises more.](../../pictures/apex.png)
+![A Formula car follows a rival to a right corner in the city. The player has place 5 of 8 and drives 214 km/h.](../../pictures/apex.png)
 
 | Key | What It Does |
 | --- | --- |
 | **Z C** or **A D** | Steer while you hold the key. |
-| **Space** | Pull the handbrake. A short tap starts a slide. |
-| **K**, **X** or **S** | Brake. **K** is for the right thumb, so you can steer meanwhile. |
-| **Enter**, **F** or **W** | Accelerate, with Gas on By Hand. |
-
-**How to think of it:** Time keeps you in the race, and slides give points and boost. A wall ends nothing, but it takes your speed for as long as you scrape along it, and a hard hit takes the points of the slides and the boost too. So link clean, short slides from corner to corner.
-
-| On the Screen | What It Says |
-| --- | --- |
-| Time | These are the seconds that you have left. A checkpoint gives more. |
-| Stage | `2/5` is the second of the five stages that you need to win. After that only the number stands there. The bar is your way through the stage, and its two lines are checkpoints. The third one is at its end. |
-| `Ghost` or `Target`, with Seconds | You are so far behind with a plus, and so far ahead with a minus. It compares you with your fastest run of this stage, or with a target speed if there is none yet. At the target speed a checkpoint gives back just the time that the way to it took. |
-| Road | `Wet` roads have dashes, and `Gravel` has dots. The car slides more on both. |
-| The Sign at the Top | It shows the nearest bend, also when a sharper one follows. One arrow is a gentle bend, and three are a sharp one. |
-| Drift | These are the points of your slides that don't count yet, and what multiplies them. The bar is the time in which the next slide has to begin. |
-| Boost | The solid bar at the top is the boost that you have now. The striped one below it is the boost that you will get if you don't hit a wall hard. You can have both at once. |
-| The Outline of a Car | It is the ghost: your own fastest run of this stage. It comes once you have finished the stage, the next time that you drive it. The first six stages of each rally can have one. |
+| **Space** or **Enter** | Brake. With Gas on By Hand, **Space** is the gas. |
+| **K** or **L** | Pull the handbrake of a rally car, or use the boost of F1 and Hypercar. |
 
 **Your first minute:**
 
-1. Let the car drive, and only steer with **Z** and **C**. Use short taps. The road always leads up, so **Z** is always left on the screen.
-2. Watch the sign. At one arrow, steering is enough.
-3. At two or three arrows hold the key of that side, and tap **Space** once. The car slides around the bend.
-4. Let go of the key as soon as the car points up the road. The slide ends, and its points count 1.2 seconds later.
-5. Slide through the next corner before that, and stripes appear below `Boost`. Then drive straight for a moment, and you get the boost.
-6. On `Gravel` and `Wet` begin to steer earlier, and brake with **K** before three arrows.
+1. Choose GT3, Royal Park and the session Practice, and press **Enter**.
+2. Follow the marks on the road with short taps of **Z** and **C**.
+3. When the sign at the top lights up, hold **Space** until it goes out. Then steer into the corner.
+4. After three laps choose the session Race.
 
-- **A chain** is all slides with less than 1.2 seconds between them. Each 160 points of the chain multiply all of it by one more, up to x5. So one long slide can do that too, and not only many short ones. The points count 1.2 seconds after the last slide.
-- **The boost** comes with the end of a chain: one second for each corner after the first one, up to three. Each corner counts once, and only if you slide to its side. The car is then up to a quarter faster while it has gas.
-- **A hard hit** takes the points of the chain, the boost that it would have brought, and the one that you have. The message says `Chain Lost` or `Boost Lost`. A light touch takes only speed.
-- **A checkpoint** gives 100 points, and time: about 12 seconds in the first stage, and less in each later one. The message says how much.
-- **A stage** has three checkpoints. At its end you get 250 points times its number, up to 5,000.
-- **When the time is up,** the card says `You won the rally.` if you have finished Stage 5, and else `Time is up.` Press **Enter** at `Again` to try the same rally once more.
-
-| Row in the Menu | What You Can Choose |
-| --- | --- |
-| Rally | 1 to 9. A rally is the same road each time, with its own best score. |
-| Gas | With Auto the car accelerates by itself. With By Hand you do it. |
+[Apex](28-apex.md) has the classes, the tracks, the sessions, and how to drive well.
 
 ## Gridlock
 
@@ -278,4 +253,4 @@ You are the scheduler of a computer with two cores: you decide which task runs w
 
 A wave takes 30 seconds, and each brings the tasks faster. **Start** in the menu is Wave 1, 4 or 8.
 
-**Next:** [Troubleshooting](../7-troubleshooting.md) · **Back:** [Tank Battle for Two](26-tank-battle-for-two.md)
+**Next:** [Apex](28-apex.md) · **Back:** [Tank Battle for Two](26-tank-battle-for-two.md)

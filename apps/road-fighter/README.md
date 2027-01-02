@@ -37,6 +37,8 @@ nothing jumps. The score, the stage and the distance stop at their highest numbe
 
 **The colours** are mixes of those of the theme. Sand and roofs take the warmer one of its two strong colours, and water and trees the cooler one.
 
+**The guide** is `LESSONS` in [lib.rs](src/lib.rs), and runs in a game of its own, which saves nothing. The guide and the menu of the pause come from [arcade](../arcade). When the guide was there, the file has the line `guide-seen on`.
+
 **What is kept** is in `~/.config/qubix/road-fighter.conf`:
 
 | Line | What It Is |
@@ -44,6 +46,7 @@ nothing jumps. The score, the stage and the distance stop at their highest numbe
 | `level easy` | The level is `easy`, `normal` or `hard`. |
 | `driving auto` | The way to drive is `auto` or `thumb`. Without the line it is `auto`. |
 | `sound on` | The sound is `on` or `off`. |
+| `guide-seen on` | The guide was there, and doesn't open by itself any more. |
 | `best-easy 45210` | This is the best score of a level. The others are `best-normal` and `best-hard`. |
 
 ## How the Traffic Drives

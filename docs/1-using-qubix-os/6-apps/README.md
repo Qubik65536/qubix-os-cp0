@@ -65,5 +65,7 @@ A **cap** is a [module that plugs into the device](../../glossary.md#on-the-devi
 | [Games and Demos](25-games.md) | Snake, Tank Battle, Road Fighter, Trace, Bank Shot, Key Lab, Christmas Tree, Firework and Catalogue |
 | [Tank Battle for Two](26-tank-battle-for-two.md) | How to play it on two devices, over the network, Bluetooth, radio or infrared |
 | [Arcade Games](27-arcade-games.md) | Starwave, Brickfall, Apex, Gridlock and Overclock, with a first minute for each |
+| [Apex](28-apex.md) | The cars, the tracks and the sessions, and how to drive well |
+| [How the Games Work](29-how-the-games-work.md) | How each game makes its levels, how opponents think, the points, and how to play well |
 
 **Next:** [Files](01-files.md) · **Back:** [Using Qubix OS](../README.md)

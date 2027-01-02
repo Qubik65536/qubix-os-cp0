@@ -39,7 +39,7 @@ Tow and Siren aren't used up when there is nothing for them to do. Each of the t
 
 ## Files and Settings
 
-`~/.config/qubix/gridlock.conf` keeps `shift`, `sound`, and the best score for each first shift: `best-1`, `best-4` and `best-8`.
+`~/.config/qubix/gridlock.conf` keeps `shift`, `sound`, `guide-seen`, and the best score for each first shift: `best-1`, `best-4` and `best-8`.
 
 ## Run and Test
 

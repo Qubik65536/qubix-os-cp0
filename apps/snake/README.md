@@ -27,6 +27,8 @@ nothing jumps in a turn.
 
 **Before a crash** the snake stops for 80 ms, and a turn still saves it.
 
+**The guide** is `LESSONS` in [lib.rs](src/lib.rs), and runs in a game of its own, which saves nothing. The guide and the menu of the pause come from [arcade](../arcade). When the guide was there, the file has the line `guide-seen on`.
+
 **Ticks** come every 33 ms while the snake moves and until the end has come to rest. The menu, a pause, the keys and the result ask for none.
 
 ## How a Game Is Made

@@ -79,7 +79,7 @@ The policy only orders the queue. You send every task yourself. A game begins wi
 
 ## Files and Settings
 
-`~/.config/qubix/overclock.conf` keeps `wave`, `sound`, and the best score for each first wave: `best-1`, `best-4` and `best-8`.
+`~/.config/qubix/overclock.conf` keeps `wave`, `sound`, `guide-seen`, and the best score for each first wave: `best-1`, `best-4` and `best-8`.
 
 ## Run and Test
 

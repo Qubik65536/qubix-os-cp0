@@ -12,7 +12,8 @@ In Bank Shot you turn and drive a rover, and bounce its beam off mirrors into al
 | [arena.zig](src/arena.zig) | It has Classic and the rules, without a screen or keys. |
 | [generator.zig](src/generator.zig) | It makes the other arenas, and solves them. |
 | [menu.zig](src/menu.zig) | It has the menu, the field for a code and the result. Trace has the same file. |
-| [screen.zig](src/screen.zig) | It has the keys, the drawing and the travelling beam. |
+| [guide.zig](src/guide.zig) | It has the guide: cards, and a task after each. Trace has the same file. |
+| [screen.zig](src/screen.zig) | It has the keys, the drawing, the travelling beam and the texts of the guide. |
 
 ## How It Works
 
@@ -114,7 +115,9 @@ This is a release build with safety checks. On the device 60 arenas of the tier 
 A code such as `H-0427` is a tier and a number from 1 to 9999: `E` is Easy, `N` Normal, `H` Hard and `X` Expert. An arena comes from its code alone, with random numbers of our own (SplitMix64), as those of a
 standard library may change. So it is the same on every computer. **Whoever changes the generator changes what all codes mean.** A test with known codes says so.
 
-**Enter** goes on to the next number of the tier when an arena is done, and after 9999 comes 1. Everyone begins a tier with number 1. Classic leads to Easy. **M** opens the menu, which is made from parts of the kit. It opens another board, starts over, or takes a code.
+**Enter** goes on to the next number of the tier when an arena is done, and after 9999 comes 1. Everyone begins a tier with number 1. Classic leads to Easy. **Esc** or **M** opens the menu, which is made from parts of the kit, and closes it again. It opens another board, starts over, takes a code, opens the guide, or leaves the game.
+
+**The guide** opens by itself when the file has no line `guide-seen on`. It plays on a arena of its own, so the one behind it stays as it is.
 
 `~/.config/qubix/bank-shot.conf` keeps the arena that opens, the fewest steps for it, and for each tier how many are done and where it goes on. It is written only when one of these changes.
 A line that nobody understands stays out. When saving fails, the menu and the end of the board say `Not Saved`, and the next key tries again. When the file is there but can't be read, the game starts anew, says `Not Saved` too and leaves the file alone. Behind other apps the system pauses the game.

@@ -6,6 +6,12 @@ This page says what changed for people who use Qubix OS. The newest version is a
 
 - **Set by Network** in Settings turns off and on again without an error. Before, Linux asked for the password in a window that nobody could see, and gave up after 25 seconds. Now Settings asks for it.
 - **Long Messages** show whole, on several lines where they need them, in every app. They also stay for as long as it takes to read them.
+- **Apex** is a new game. Race in an F1, a GT3, an LMP, a Hypercar or a rally car, on eight circuits and six rally stages, with up to seven rivals. There are Practice, Qualifying, Race and a whole Weekend. The roads are as narrow as real ones, so the line through a corner counts. [Apex](docs/1-using-qubix-os/6-apps/28-apex.md) has a page of its own. The best times of the old rally no longer show.
+- **Esc in Games** pauses, and the next Esc goes on. To leave, choose **Quit to Menu** in the pause. So one press too many never ends a game.
+- **A Guide in Every Game** opens the first time, and lets you try each key. Esc skips it, and **How to Play** in the pause opens it again.
+- **W A S D** does the same as **F X Z C** in every game. So in Brickfall **W** is the hard drop too, as **F** is, and no longer turns the piece.
+- **Smoother Games:** The arcade games no longer jerk twice a second.
+- **How the Games Work:** A [new page](docs/1-using-qubix-os/6-apps/29-how-the-games-work.md) says how each game makes its levels, how the opponents think, and how to play it well.
 - **Output and Microphone:** Settings has **Output** and **Input** under Sound. Each can be Automatic or a device that is there, and they are chosen apart. Messages and Recorder can have both for themselves, and Scope a microphone. [Settings](docs/1-using-qubix-os/5-settings.md#choose-the-output-and-the-microphone) says how.
 - **Earphones without a Microphone** no longer turn off the built-in microphone in Messages, Recorder and Scope.
 - **Pictures in Files:** **Enter** opens a picture, and **Z** and **C** go to the others in the folder. PNG works by itself, and JPEG, WebP, GIF and BMP with ffmpeg, which the device has.

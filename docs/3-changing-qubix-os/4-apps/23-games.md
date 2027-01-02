@@ -1,18 +1,71 @@
 # Games and Demos
 
-There are six games, five [arcade games](#the-arcade-games), two shows for the season and the Catalogue. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md) · [How to Play the Arcade Games](../../1-using-qubix-os/6-apps/27-arcade-games.md)
+There are six games, five [arcade games](#the-arcade-games), two shows for the season and the Catalogue. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md) · [How to Play the Arcade Games](../../1-using-qubix-os/6-apps/27-arcade-games.md) · [How They Work, for Players](../../1-using-qubix-os/6-apps/29-how-the-games-work.md)
 
 | Snake | Tank Battle | Road Fighter |
 | --- | --- | --- |
 | ![The snake goes around six pillars. There is an apple, and a star worth 36 points.](../../pictures/snake.png) | ![Tanks fight on a frozen lake, and the base with its flag is on the left.](../../pictures/tank-battle.png) | ![An orange car overtakes two others in the city at 359 km/h.](../../pictures/road-fighter.png) |
 | **Trace** | **Bank Shot** | **Key Lab** |
-| ![The trace is two moves from the first contact.](../../pictures/trace.png) | ![The first beam bounced into a receiver, one of two.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
+| ![The trace is three moves from the first contact.](../../pictures/trace.png) | ![The first beam bounced into a receiver, one of two.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
 The games are on two pages of Home: the first six on one, and the arcade games on the next. The [Catalogue](../3-system/17-app-templates.md) is on [the last page](../3-system/01-home-screen.md#the-last-page), and around New Year
 Christmas Tree and Firework are beside it.
 
 **Trace, Bank Shot and Key Lab are in Zig. The others are in Rust**, and each draws its scene pixel by pixel. Snake, Tank Battle, Road Fighter, Firework and the arcade games share [apps/arcade](../../../apps/arcade), which has the picture, the held keys, the notes of the sounds,
 the random numbers and the file of settings. They are one Cargo workspace, so the kit and arcade are built once for all nine.
+
+## What All Games Share
+
+![A game stands still behind the menu of the pause, which has Go On, Restart, How to Play and Quit to Menu.](../../pictures/game-pause.png)
+
+### The Keys
+
+The keyboard of the device has straight columns. **F** lies right above **X**, and **Z** and **C** are at its sides. **W** lies above **S**, and **A** and **D** are at its sides. So the left thumb has the same cross twice, one row apart. On a PC keyboard W A S D is what most people know, and F X Z C what Qubix OS has everywhere.
+
+| Choice | Why |
+| --- | --- |
+| **W is F, A is Z, S is X and D is C,** in every game and its menus. | Nobody has to know which of the two a game takes, and a thumb that rests a row higher still plays. |
+| The left thumb gives a direction and the right one acts, with Space, Enter, K and L. | Space lies at the lower right corner and is the largest key, so it has the action that you need most. No action needs two keys of one thumb at once. |
+| Brickfall drops the piece with W too. | F is the hard drop, by the owner's choice of Dec 30, 2026. W turned the piece before, so it was the only key of all games that did something else than its partner. K and L turn. |
+| In Apex and Road Fighter F and W are the gas only when you drive by hand. | They do nothing else with the gas on Auto, so a slip costs nothing. |
+| Key Lab is the exception. | Each key there shows its own number. |
+
+The shared test of the arcade games plays each of them twice with the same random numbers, once with each group of keys, and compares the pictures.
+
+### The Pause
+
+| Choice | Why |
+| --- | --- |
+| Esc opens the menu of the pause, and Esc closes it again. | Before, a second Esc left the run. Whoever pressed it once too often lost it. |
+| Leaving is a row of its own, the last one, and only Enter takes it. | It needs two different keys and a look at the screen. |
+| The first row is Go On. Space and P go on from every row. | A thumb that still fires or brakes ends nothing. |
+| R starts over only after the end. In a pause it is the row Restart. | R lies beside F. |
+| In Trace and Bank Shot the same key opens their menu of boards, and Quit is its last row. | They have no clock, so the menu is their pause. M still opens it, as before. |
+| In a game for two Esc asks, and Enter leaves. | The other player can't be stopped, so there is no pause. |
+
+### The Guide
+
+![The first card of the guide of Snake says what to do, with the field of the practice game behind it.](../../pictures/game-guide.png)
+
+| Choice | Why |
+| --- | --- |
+| It opens by itself the first time, and never again by itself. The file of the game keeps `guide-seen on`. | Nobody reads a page that they have to look for. Whoever skips it has decided. |
+| It has a card, then a try in the running game, and then the next card. | You remember what your thumbs did. |
+| It runs in a game of its own, which never touches the scores or the run behind it. | You can open it in the middle of a good run. |
+| Enter goes on, Z and C turn the pages, and Esc leaves. After 20 s the bar names the key that goes on without the task. | Nobody gets stuck in a lesson. |
+| The task stands in the bar of the key hints. | The game stays free. |
+| Its last card is the same in all games: Esc, Quit to Menu and Fn+H. | These keys are the same in all games. |
+| Key Lab has two lines of text in place of a guide. They are there until the first key. | It has no run, no goal and one thing to do. |
+
+The guide of the games in Rust is [guide.rs](../../../apps/arcade/src/guide.rs), and that of Trace and Bank Shot is `guide.zig` in both folders. Tests go through every guide without doing anything and with random keys, and check that each line fits.
+
+### The Pace
+
+The five arcade games have steps of 16 ms and a picture each 32 ms, which is always two steps. Before, a picture came each 33 ms, so every sixteenth one was three steps after the last. Whatever moved fast jerked twice a second, and in Apex it was easy to see. A game begins with half a step of time in hand, so a picture that comes some milliseconds early or late changes nothing. The other games keep their 33 ms, which fits the steps that they have.
+
+Copying the finished picture was the largest part of the work of Apex. [Canvas](../../../kit/canvas.zig) now copies a picture of the same size as the screen in one loop, with a table for the colours. The old Apex needed 1.9 s of the processor for 10 s before and 1.6 s after (Jan 1, 2027, on the device).
+
+## The Games
 
 ### Trace
 
@@ -48,7 +101,7 @@ generator makes 9999 boards for each of four tiers: Easy, Normal, Hard and Exper
 | The difficulty is measured on the solution. | Boards with many obstacles can still be easy. |
 | A board has a short code, such as `H-0427`. | You can tell it to someone or come back to it. The same code gives the same board on every computer. |
 | Enter goes on when the board is done, and starts over before that. | One key is enough to keep playing. |
-| The menu is behind M, and the key bar shows it. | Esc still leaves the game at once. |
+| The menu is behind Esc and M, and the key bar shows Esc. | Esc means the same as in the other games, and no longer leaves at once. |
 | At the end the bar shows your steps and the fewest that are possible, called par. | It gives a reason to try once more. |
 | The work for one board is counted, not timed. | A slow device stops at the same place as a fast computer, so a code means the same board on both. |
 | The work for one board has a limit. After it, one of 16 good ones takes its place. | On the device a board of the tier Expert takes about 0.05 s, and the slowest one of 60 took 0.2 s. |
@@ -84,7 +137,6 @@ number. Space replays the last eight keys. It shows only keys that are typed in 
 | The star loses a point with each step, not with time. | It is as fair at Slow as at Fast, and a hurry costs nothing. |
 | Points don't depend on the speed. Each mix of speed, edge and field has its own best score. | You compare only games that were equally hard. |
 | The best score is saved in a pause too, not only at the end. | A game that is left or stopped by the system loses nothing. |
-| Esc pauses first. | A slip of the finger doesn't end a good game. |
 | The panel of a pause or of the end takes the half of the field where the head isn't. | You see what happened, and where you go on. |
 | The colours are those of the theme, and mixes of them. | The game follows the theme, as every screen does. |
 | Nothing ticks in the menu, in a pause and after the end. | The processor sleeps. |
@@ -151,15 +203,14 @@ From stage 31 on, where the limits are reached, it drove 300 stages more at each
 
 ### The Arcade Games
 
-Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their own, after the other games. They share their pages, their keys and their look, which are in [apps/arcade](../../../apps/arcade).
+Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their own, after the other games. They share their pages and their look, which are in [apps/arcade](../../../apps/arcade).
 
 ![The page has the tiles Starwave, Brickfall, Apex, Gridlock and Overclock.](../../pictures/home-arcade.png)
 
 | Choice | Why |
 | --- | --- |
 | The left thumb has F X Z C or W A S D, and the right thumb has Space, Enter, K and L. | Both thumbs stay where they are. No game needs Fn, Shift or two keys of one thumb at once. |
-| Space is always the main action, P pauses, R starts over, and Esc goes back one page. | Whoever knows one game knows the others. |
-| R works only in a pause and after the end. | In a game it lies beside F, and a slip would end the game. |
+| Space is always the main action, and Esc and P pause. | Whoever knows one game knows the others. |
 | After the end, Space does nothing, and Enter and R wait for a moment. The hint for Enter comes when it works. | A thumb that still fires must not skip the score, and a hint must not promise what a key doesn't do. |
 | A key that was held counts no more after a pause, the list of keys or a change of the app. | Otherwise the car would go on steering by itself. What a key asked for and hasn't happened yet is forgotten too, such as a drop that waits for the next piece. |
 | After a pause the game waits for a moment, and says `Ready`. | You need the time to find the keys again. |
@@ -196,31 +247,38 @@ Starwave, Brickfall, Apex, Gridlock and Overclock have a page of Home of their o
 | Choice | Why |
 | --- | --- |
 | K turns to the left and L to the right. | They lie in this order on the keyboard. |
-| Hold is on E, at the other side of the keyboard from Space. | A drop can't be taken back, so the neighbours of Space must be harmless. |
+| Hold is on E, at the other side of the keyboard from Space. | A drop can't be taken back, so the neighbours of Space must be harmless. Beside W it can be hit by mistake, but the piece comes back with the next Hold. |
 | Enter does nothing in the game. | It lies near Space and L, and it starts a game elsewhere. |
-| F is the hard drop, as Space is. W and the upper arrow still turn to the right. | The owner asked for it on Dec 30, 2026. F turned the piece before. The left thumb can now move and drop. |
+| F, W and the upper arrow are the hard drop, as Space is. | The owner asked for F on Dec 30, 2026. The left thumb can now move and drop. W followed, so that it is the same as F [in every game](#the-keys). |
 | Each kind of piece has its own pattern. | A theme has too few colours for seven kinds, and not everybody sees them. |
 
 ### Apex
 
-[Source](../../../apps/apex). You drive a rally up an endless road and slide through its bends. [Its README](../../../apps/apex/README.md) explains the tires, the clock, the boost and the ghost.
+[Source](../../../apps/apex). You race in five classes, on eight circuits and six rally stages. [Its README](../../../apps/apex/README.md) explains the tires, the racing line, the rivals and the tracks. The owner asked for this game on Jan 1, 2027. It took the place of a rally seen from above, which had wide roads, no rivals and a clock.
 
-![In Apex an orange car slides on gravel behind the outline of the ghost. A sign with two arrows announces a bend to the left, and the car is 0.2 seconds behind. Below Boost a solid bar runs, and a striped one under it promises more.](../../pictures/apex.png)
+| A Race in the City | A Rally Stage |
+| --- | --- |
+| ![A Formula car follows a rival to a right corner in the city. The player has place 5 of 8 and drives 214 km/h.](../../pictures/apex.png) | ![A rally car slides through a left corner on gravel. The sign is lit, and boards with arrows stand on the outside.](../../pictures/apex-rally.png) |
 
 | Choice | Why |
 | --- | --- |
-| The view never turns, and the road bends by at most 47° to a side. | Left on the keyboard is always left on the screen. With a car that drives down, it would be the other way around. |
-| The car accelerates by itself, unless you choose By Hand. | Then the right thumb has only the handbrake, and a slide is one tap. |
-| K brakes, and so do X and S. | X and S lie under the thumb that steers, and you brake in a bend. |
-| The sign shows the nearest bend, not the sharpest one in sight. | You steer for the nearest one first. |
-| A tap of the handbrake counts for at least 130 ms. | A short tap would otherwise do nothing that you can feel. |
-| The walls take speed, and don't end the race. A touch costs little, and scraping along costs much. | The clock is the enemy. One mistake shouldn't cost the whole run, but the walls shouldn't steer for you either: without steering nobody finishes the first stage. |
-| Finishing Stage 5 wins the rally, and the road goes on. | You have a goal that a new player can reach, and a good one still has something to do. An end there would have made the best scores of before impossible to beat. |
-| Corners in a row bring a boost, and a hard hit takes it. | A slide costs speed, so points alone made it the wrong choice against the clock. The striped bar shows what you risk. It has a row of its own below the solid one of the boost that runs, as you can have both. |
-| Only a slide to the side of a corner counts, and each corner once. | Sliding about on a straight road would otherwise bring a boost for nothing. |
-| The seconds to the ghost or to the target are always at the top, on both sides of the sign. | You see at once whether a corner was good. The panels at the sides are full, and there it covers little of the road. |
-| The message at the end of a stage has the time first, and the comparison on a second line. | Otherwise one would hide the other. The points of a drift stay out of it for that time, as the panel shows them anyway. |
-| A rally is the same road each time. | You can learn it, and the ghost has the same way. |
+| The view is from behind the car. | The screen is wide and low. From above only a third of a second of road fits at 300 km/h, and from behind it is 300 m. |
+| The road of a circuit is 9 to 12 m wide, and that of a stage 6 to 7 m. A car is 2 m wide. | On the old road, where you drove didn't matter. Now the way through a corner decides. |
+| The car follows the road by itself, as long as its tires hold. | The two keys for steering are on or off. So they choose the place on the road, and the player thinks about the line and the speed, not about staying on. |
+| The speed for a corner comes from one formula for everybody, with the numbers of the class. | F1 with its wings drives in another way than GT3, and not only faster. |
+| A pedal goes down in 0.2 s. | A key has no halfway. With this a short tap brakes a little. |
+| The gas is on Auto at first, and then Space and Enter brake. By Hand Space is the gas and Enter the brake, as in Road Fighter. | The key that you need most is the largest one. |
+| Circuits and stages are two kinds of tracks, and a class belongs to one of them. | A rally car on a circuit and a Formula car on snow would both be dull. |
+| Six circuits and four stages have the character of real ones, and names of their own. The rest is made up. | You recognize the corners. The names and shapes of the real ones belong to others. |
+| The tracks are fixed, and a best time counts for one class on one track. | You can learn them, and a time means something. |
+| Rivals follow the racing line with the same car as yours, and get no help. | You can learn from them. A rival that waits for you makes a win worth nothing. |
+| Who the rivals are, how good a day each has and the grid come from chance. | Two races on one track are different, and the track is the same. |
+| In a rally the rivals are outlines that start with you. | On a real stage the cars start one by one, so you would never see one. |
+| The one who wins the qualifying of a rally starts last. | The first ones sweep the loose stones away, as in real rallies. |
+| Walls and grass take speed and end nothing. A lap beside the road doesn't count as the best one. | A mistake costs places, and cutting a corner brings nothing. |
+| The score is a time, and not points. | It is what races are about. The best ones of the old game stay in the file and do nothing. |
+| The racing line is on the road in the practice, in the guide and with Easy. | It teaches where to brake, and a better driver wants to find out alone. |
+| There is no hum of the engine, as in Road Fighter. | Short notes can't make a good one. |
 
 ### Gridlock
 
@@ -337,11 +395,14 @@ change says `Not Saved`, and so does the title of the list of keys for as long a
 
 | App | One Core | App | One Core |
 | --- | --- | --- | --- |
-| Apex | 29% | Gridlock | 33% |
+| Apex, the Rally of Then | 29% | Gridlock | 33% |
 | Brickfall | 17% | Overclock | 33% |
 | Starwave | 27% | | |
 
-- **On the device** Snake, Tank Battle, Road Fighter, Christmas Tree and Firework ran without its screen and without sound (Dec 27, 2026). A game draws every 33 ms, and Christmas Tree every 16 ms. What a key does was in the frame buffer after 9 to 17 ms. The way to the
+- **The new Apex** ran there the same way for 10 seconds at a time (Jan 1, 2027). It takes 26% of one core on Royal Park and 27% in the city with eight F1 cars, which is about 8 ms for a picture. On the computer a driver with two keys finishes every track in every class, and the rivals get faster with each skill. Nobody has driven it with their thumbs yet.
+- **The guides, the menu of the pause and the keys** (Jan 1, 2027) were tested headless, in both themes: with no key at all, with the right ones, and with random ones. They didn't run on the device's screen.
+
+- **On the device** Snake, Tank Battle, Road Fighter, Christmas Tree and Firework ran without its screen and without sound (Dec 27, 2026). These games draw every 33 ms, and Christmas Tree every 16 ms. What a key does was in the frame buffer after 9 to 17 ms. The way to the
   display comes on top, and nobody has measured that. A game takes up to a quarter of one of the four processor cores, and nothing in a pause:
 
 | App | One Core | App | One Core |
