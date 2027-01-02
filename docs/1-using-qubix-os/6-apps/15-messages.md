@@ -95,6 +95,18 @@ The CC1101 cap sends with less than 9 mW everywhere, and nobody has tested it ne
 
 **If that isn't enough for you, choose L.** Then Messages shows texts and sends nothing, so their writers don't get an `OK` from you. **Enter** in Region changes it back, and **L** works again at any time.
 
+### Choose Where You Talk and Listen
+
+![Audio has Output and Input. System Default is chosen and uses the headphones.](../../pictures/messages-audio.png)
+
+Messages uses the output and the microphone that you [chose in Settings](../5-settings.md#choose-the-output-and-the-microphone). It can also have its own:
+
+1. Press **Esc** for Channels, and open **Audio**, the last row.
+2. Change between **Output** and **Input** with **Z** and **C**.
+3. Select one and press **Enter**. `System Default` goes back to what Settings has.
+
+It counts for the next turn. Earphones without a microphone only change where you listen: you talk into the device as before.
+
 ### Write with the Official Apps
 
 ![Public shows a text from Ada, one from someone without a name, and yours, marked Sent.](../../pictures/messages-public.png)

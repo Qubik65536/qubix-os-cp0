@@ -24,6 +24,8 @@ pub const Row = enum {
     theme,
     volume,
     mute,
+    audio_output,
+    audio_input,
     wifi,
     networks,
     bluetooth,
@@ -62,7 +64,7 @@ pub const Row = enum {
     fn kind(self: Row) Kind {
         return switch (self) {
             .ethernet, .adb, .network_time, .start_with => .linux,
-            .networks, .devices, .battery, .clock, .time_zone, .about, .storage, .updates, .licences => .page,
+            .audio_output, .audio_input, .networks, .devices, .battery, .clock, .time_zone, .about, .storage, .updates, .licences => .page,
             .restart, .power_off, .stock_launcher => .action,
             else => .value,
         };
@@ -71,6 +73,8 @@ pub const Row = enum {
     /// What a row is for, when its choices don't say it.
     fn note(self: Row) []const u8 {
         return switch (self) {
+            .audio_output => "Choose where the sound goes.",
+            .audio_input => "Choose the microphone.",
             .networks => "Join, leave and forget networks.",
             .devices => "Pair headphones, keyboards and more.",
             .battery => "See its charge, health and time left.",
@@ -97,7 +101,12 @@ pub const Row = enum {
     }
 
     fn label(self: Row) []const u8 {
-        return self.setting().label();
+        return switch (self) {
+            // In the group Sound the rest of the name is clear, and the value needs the room.
+            .audio_output => "Output",
+            .audio_input => "Input",
+            else => self.setting().label(),
+        };
     }
 
     /// The Quick Control of the same setting, which changes the same way on Home.
@@ -145,7 +154,7 @@ pub const Group = enum {
     fn rows(self: Group) []const Row {
         return switch (self) {
             .display => &.{ .brightness, .screen_timeout, .theme },
-            .sound => &.{ .volume, .mute },
+            .sound => &.{ .volume, .mute, .audio_output, .audio_input },
             .wireless => &.{ .wifi, .networks, .bluetooth, .devices, .airplane },
             .wired => &.{ .ethernet, .adb },
             .keys => &.{ .key_repeat, .external_keyboards },
@@ -203,6 +212,11 @@ fn currentChoice(values: *const Values, row: Row) usize {
         inline .mute, .airplane, .key_repeat, .external_keyboards, .ext_power, .grove_power => |switch_row| @intFromBool(@field(values, @tagName(switch_row))),
         else => 0,
     };
+}
+
+/// The side of the sound that a row chooses for.
+fn sideOf(row: Row) kit.audio_choice.Side {
+    return if (row == .audio_input) .input else .output;
 }
 
 /// Where a row's value sits on a slider, from 0 to 100: its percent, or its place among the
@@ -333,6 +347,7 @@ const Pages = struct {
     clock: zone_pages.ClockPage = .{},
     updates: Updates = .{},
     licences: Licences = .{},
+    audio: kit.AudioPage = .{},
 };
 
 // Too large for the stack, and an app has them once.
@@ -402,6 +417,7 @@ pub const Settings = struct {
         the_pages.facts = .{ .io = io, .is_sample = false, .has_panel = kit.hardware.isEmulated(environment), .user = environment.get("USER") orelse environment.get("LOGNAME") orelse "", .home = environment.get("HOME") orelse "" };
         the_pages.updates = .{ .io = io, .is_sample = false, .path = state_path };
         the_pages.services.read();
+        the_pages.audio.begin(.{ .io = io });
     }
 
     /// Gives the switches that Linux keeps their invented values, as nothing reads the real ones.
@@ -417,6 +433,7 @@ pub const Settings = struct {
         the_pages.wifi.change.close();
         the_pages.services.close();
         the_pages.updates.close();
+        the_pages.audio.close();
     }
 
     /// The app in a given state, such as for a picture in the documentation.
@@ -530,12 +547,18 @@ pub const Settings = struct {
         return @min(first, b orelse return a);
     }
 
+    /// The rows of Sound say what is in use now, and so do their pages.
+    fn showsAudio(self: *const Settings) bool {
+        return self.open == .sound;
+    }
+
     /// Time passes while the device takes a change or is asked for something, and on some pages.
     pub fn tickInterval(self: *const Settings) ?u32 {
         var interval: ?u32 = if (self.controls) |controls| controls.pollInterval() else null;
         interval = soonest(interval, the_pages.services.tickInterval());
         interval = soonest(interval, the_pages.updates.tickInterval());
         if (self.page == .networks or the_pages.wifi.doing != .nothing) interval = soonest(interval, the_pages.wifi.tickInterval());
+        if (self.showsAudio() or the_pages.audio.devices.isSetting()) interval = soonest(interval, the_pages.audio.tickInterval());
         return switch (self.page orelse return interval) {
             .devices => soonest(interval, the_pages.bluetooth.tickInterval()),
             .battery, .storage, .about => soonest(interval, the_pages.facts.tickInterval()),
@@ -558,6 +581,7 @@ pub const Settings = struct {
         the_pages.updates.tick(elapsed_ms);
         // Joining a network goes on without its page.
         if (self.page == .networks or the_pages.wifi.doing != .nothing) the_pages.wifi.tick(elapsed_ms);
+        if (self.showsAudio()) the_pages.audio.tick(elapsed_ms) else if (the_pages.audio.devices.isSetting()) the_pages.audio.devices.tick(elapsed_ms, false);
         switch (self.page orelse return) {
             .devices => the_pages.bluetooth.tick(elapsed_ms),
             .battery, .storage, .about => the_pages.facts.tick(elapsed_ms),
@@ -592,6 +616,10 @@ pub const Settings = struct {
     fn openPage(self: *Settings, row: Row) void {
         const is_sample = self.environment == null;
         switch (row) {
+            .audio_output, .audio_input => {
+                the_pages.audio.values = self.values;
+                the_pages.audio.open(.{ .io = if (is_sample) null else self.io }, sideOf(row));
+            },
             .networks => the_pages.wifi.open(self.io, is_sample),
             .devices => the_pages.bluetooth.open(self.io, self.environment, is_sample),
             .battery => the_pages.facts.open(.battery),
@@ -621,6 +649,14 @@ pub const Settings = struct {
         self.page = null;
     }
 
+    /// A new output or microphone acts at once and is saved, as every value here.
+    fn takeAudio(self: *Settings) void {
+        self.values.audio_output = the_pages.audio.values.audio_output;
+        self.values.audio_input = the_pages.audio.values.audio_input;
+        self.save();
+        the_pages.audio.save_failed = self.save_error != null;
+    }
+
     fn handlePageKey(self: *Settings, page: Row, event: kit.KeyEvent) void {
         if (self.is_held_up and event.down and !event.repeat) {
             self.is_held_up = false;
@@ -629,6 +665,11 @@ pub const Settings = struct {
         const outcome: zone_pages.ZonePage.Outcome = switch (page) {
             .time_zone => the_pages.zone.handleKey(event),
             .clock => the_pages.clock.handleKey(event),
+            .audio_output, .audio_input => switch (the_pages.audio.handleKey(event)) {
+                .none => .none,
+                .back => .back,
+                .changed => return self.takeAudio(),
+            },
             else => if (switch (page) {
                 .networks => the_pages.wifi.handleKey(event),
                 .devices => the_pages.bluetooth.handleKey(event),
@@ -835,6 +876,7 @@ pub const Settings = struct {
                 return if (row == .ethernet and state.ethernet == .no_cable) "No Cable" else "None Here";
             },
             .page => {
+                if (row == .audio_output or row == .audio_input) return b.format("{s} >", .{the_pages.audio.summary(b, sideOf(row), if (row == .audio_output) &self.values.audio_output else &self.values.audio_input)});
                 var buffer: [24]u8 = undefined;
                 return if (row == .time_zone and state.zone.length > 0) b.format("{s} >", .{cityOf(state.zone.get(), &buffer)}) else ">";
             },
@@ -1010,6 +1052,7 @@ pub const Settings = struct {
         // While a row is picked, its hints have no room for the numbers. A password takes them itself.
         if (self.picked != null and !asks) b.help(&.{.{ .key = "1-8", .action = "Swap" }});
         var screen: kit.Screen = if (self.page) |page| switch (page) {
+            .audio_output, .audio_input => the_pages.audio.view(b, if (page == .audio_output) "Settings / Output" else "Settings / Input", null),
             .networks => the_pages.wifi.view(b),
             .devices => the_pages.bluetooth.view(b),
             .time_zone => the_pages.zone.view(b),
@@ -1455,7 +1498,49 @@ test "the pages open from their rows, and Esc comes back to them" {
         try std.testing.expect(screen.page == null and screen.question == null and screen.open == group and screen.selectedRow(group) == index);
         if (row.kind() == .page) pages += 1;
     };
-    try std.testing.expectEqual(9, pages);
+    try std.testing.expectEqual(11, pages);
+}
+
+test "the group Sound says what is in use, and its pages change the output and the input apart" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    const themes = [_]kit.Theme{ kit.BuiltInTheme.default.load(), kit.BuiltInTheme.orange.load() };
+    for (themes) |theme| {
+        try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = "messages-output speaker\n" });
+        var screen = Settings.showing(.{}, .sound, 2, null);
+        screen.storage = .{ .io = io, .path = path };
+        screen.readValues();
+        // The invented headphones have no microphone that anybody knows of.
+        try expectRow(&screen, .audio_output, "Automatic (Headphones) >");
+        try expectRow(&screen, .audio_input, "Automatic (Built-in) >");
+        _ = press(&screen, "x\nx\n");
+        screen.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        // The first x went to the row Input, where the second chose the built-in microphone.
+        try std.testing.expect(screen.page == .audio_input and screen.values.audio_input == .built_in and screen.values.audio_output == .automatic);
+        _ = press(&screen, "x\nqf\n");
+        try std.testing.expect(screen.page == .audio_output and screen.values.audio_input == .headset);
+        _ = press(&screen, "xx\n");
+        screen.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        _ = press(&screen, "q");
+        try expectRow(&screen, .audio_output, "Desk Screen >");
+        try expectRow(&screen, .audio_input, "Headset >");
+        const saved = settings.load(io, path);
+        try std.testing.expect(saved.audio_input == .headset and saved.audio_output == .device and saved.messages_output == .speaker);
+        // The plug goes, and the choice stays.
+        the_pages.audio.devices.present.plug = false;
+        try expectRow(&screen, .audio_input, "Built-in for Now >");
+        screen.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    }
+    the_pages = .{};
+}
+
+fn expectRow(screen: *const Settings, row: Row, value: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    try std.testing.expectEqualStrings(value, screen.rowValue(ui.builder(), row));
 }
 
 test "in an emulator that may use this computer the battery is still the panel's, and nothing turns off" {

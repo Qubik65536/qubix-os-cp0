@@ -18,6 +18,7 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 - N renames and D deletes a recording together with its transcript. Ctrl+C copies the text without its times.
 - S plays 1.5 times or twice as fast at the same pitch, and a quiet recording is played louder.
 - Holding R or Space counts as one press.
+- A chooses [an output and a microphone](../3-system/09-sound-light-and-radios.md#outputs-and-microphones) for Recorder alone.
 - It goes on recording behind other apps.
 - A transcript that fails or is stopped leaves the recording as it is, and keeps the text so far.
 - A text that can't be saved stays on the screen, and T saves it again. Esc says so once before Recorder ends.
@@ -32,6 +33,7 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 | A pause turns the microphone off. | It saves the battery, and nobody has to wonder whether it still listens. |
 | The first 100 ms are left out, also after a pause. | The microphone starts with a loud click. |
 | Names come from the time, and N changes them later. No question for a name follows a recording. | The next thing to record may not wait. |
+| A opens the page Audio from Timed Notes and from the list, but not during a take. The choice counts for the next take or the next play. (Jan 1, 2027) | A was free in both. Another microphone in the middle of a take would leave a gap and a click in it. |
 | No tone marks the start or the end. | The microphone would record it. |
 | Playing faster keeps the pitch, and stops at twice as fast. | Leaving samples out makes voices high, and beyond that speech is hard to follow. |
 | Playing louder happens only while it plays, by up to 18 dB. | The file stays what the microphone heard, and a silent room doesn't roar. |
@@ -69,6 +71,7 @@ The [README of Recorder](../../../apps/recorder/README.md) explains the code: th
 - **With the real `whisper-cli`** of the user guide, Recorder wrote down 13 seconds and 7 minutes of a computer's voice in that container, with the memory of the device. Each word was right. It was stopped after the first piece and
   went on from there. The program took 270 MB at most. With a model that is missing or broken it ends with code 3.
 - **On the device** the program alone took 65 seconds for one minute, with 150 MB. Recorder itself hasn't written down anything there, and speech from the microphone hasn't been tried.
+- The page Audio (Jan 1, 2027) was tested headless, in both themes, with invented devices. Nothing was plugged in on a device.
 - The pause, faster playing and louder playing haven't been tried with the real microphone and speaker.
 
 **Next:** [Scope](14-scope.md) · **Back:** [The Design of the Apps](README.md)

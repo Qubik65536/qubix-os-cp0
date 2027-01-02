@@ -17,6 +17,7 @@ Camera takes photos with the built-in camera or a USB webcam, and shows them in 
   `The card is full. No photo was saved.`
 - Gallery opens on the newest photo. Z goes to older ones, C to newer ones, and both go around at the ends. Esc returns to
   the same zoom and the same part of the frame.
+- It records no sound, so it has no choice of a microphone.
 - Until the first frame is there, the screen says `The camera is starting.`
 
 ## Decisions

@@ -100,6 +100,7 @@ const Picture = enum {
     messages_channels,
     messages_add_channel,
     messages_region,
+    messages_audio,
     messages_public,
     messages_public_empty,
     messages_sub_ghz,
@@ -486,6 +487,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "settings-theme", .events = device ++ "key down enter\nkey down x\nkey down x\n", .subject = .settings, .in_documents = false },
     .{ .name = "settings-theme-orange", .events = device ++ "theme orange\nkey down enter\nkey down x\nkey down x\nkey down c\n", .subject = .settings, .in_documents = false },
     .{ .name = "settings-order", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down 3\n", .subject = .settings },
+    .{ .name = "settings-sound", .events = device ++ "key down x\nkey down enter\nkey down x\nkey down x\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-output", .events = device ++ "key down x\nkey down enter\nkey down x\nkey down x\nkey down enter\n", .subject = .settings },
     .{ .name = "settings-wireless", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\n", .subject = .settings },
     .{ .name = "settings-airplane", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\nkey down x\nkey down c\n", .subject = .settings },
     .{ .name = "settings-airplane-wifi", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\nkey down x\nkey down c\nkey down f\nkey down f\nkey down f\nkey down f\n", .subject = .settings, .in_documents = false },
@@ -535,6 +538,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "messages-channels", .events = device, .picture = .messages_channels },
     .{ .name = "messages-add-channel", .events = device, .picture = .messages_add_channel },
     .{ .name = "messages-region", .events = device, .picture = .messages_region },
+    .{ .name = "messages-audio", .events = device, .picture = .messages_audio },
     .{ .name = "messages-public", .events = device, .picture = .messages_public },
     .{ .name = "messages-public-empty", .events = device, .picture = .messages_public_empty },
     .{ .name = "messages-sub-ghz", .events = device, .picture = .messages_sub_ghz },
@@ -764,7 +768,7 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             });
             tailscale.render(&canvas, context);
         },
-        .messages, .messages_radio, .messages_incoming, .messages_listening, .messages_no_codec, .messages_channels, .messages_add_channel, .messages_region, .messages_public, .messages_public_empty, .messages_sub_ghz, .messages_name => {
+        .messages, .messages_radio, .messages_incoming, .messages_listening, .messages_no_codec, .messages_channels, .messages_add_channel, .messages_region, .messages_audio, .messages_public, .messages_public_empty, .messages_sub_ghz, .messages_name => {
             messages.showExample(switch (picture) {
                 .messages => .chat,
                 .messages_radio => .talking,
@@ -773,6 +777,7 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
                 .messages_channels => .channels,
                 .messages_add_channel => .add_channel,
                 .messages_region => .region,
+                .messages_audio => .audio,
                 .messages_public => .public,
                 .messages_public_empty => .public_empty,
                 .messages_sub_ghz => .sub_ghz,

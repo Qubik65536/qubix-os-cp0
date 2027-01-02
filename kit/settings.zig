@@ -5,11 +5,12 @@
 //! valid keeps its default, so an older or newer file never stops the system.
 
 const std = @import("std");
+const audio_choice = @import("audio_choice.zig");
 const BuiltInTheme = @import("theme.zig").BuiltIn;
 const paths = @import("paths.zig");
 
-/// Room for every setting. A complete file of them is under 500 bytes.
-const max_values_size = 1024;
+/// Room for every setting. A complete file of them is under 700 bytes, and each of the seven choices for the sound can add 180.
+const max_values_size = 2048;
 /// The largest file: the settings, then the lines of other apps that saving keeps. An app reads its own line with `readLines`.
 pub const max_file_size = 8 * 1024;
 
@@ -89,6 +90,8 @@ pub const Setting = enum {
     theme,
     volume,
     mute,
+    audio_output,
+    audio_input,
     wifi,
     bluetooth,
     airplane,
@@ -121,6 +124,8 @@ pub const Setting = enum {
             .theme => "Theme",
             .volume => "Volume",
             .mute => "Mute",
+            .audio_output => "Audio Output",
+            .audio_input => "Audio Input",
             .wifi => "Wi-Fi",
             .bluetooth => "Bluetooth",
             .airplane => "Airplane Mode",
@@ -152,7 +157,7 @@ pub const Setting = enum {
     pub fn group(self: Setting) []const u8 {
         return switch (self) {
             .brightness, .screen_timeout, .theme => "Display",
-            .volume, .mute => "Sound",
+            .volume, .mute, .audio_output, .audio_input => "Sound",
             .wifi, .networks, .bluetooth, .devices, .airplane => "Wireless",
             .ethernet, .adb => "Wired",
             .key_repeat, .external_keyboards => "Keys",
@@ -183,6 +188,15 @@ pub fn themeLabel(theme: BuiltInTheme) []const u8 {
         .default => "#56728B",
         .orange => "#FF7E30",
     };
+}
+
+/// An app with choices of its own for the sound.
+pub const AudioApp = enum { messages, recorder, scope };
+
+/// The name of the value that has a choice for the sound, such as messages_output. Null when there is none: Scope makes no sound.
+fn audioField(comptime app: ?AudioApp, comptime side: audio_choice.Side) ?[]const u8 {
+    const name = (if (app) |known| @tagName(known) else "audio") ++ "_" ++ @tagName(side);
+    return if (@hasField(Values, name)) name else null;
 }
 
 /// The longest app name that a favourite keeps.
@@ -236,6 +250,39 @@ pub const Values = struct {
     quick_controls: [default_order.len]Control = default_order,
     /// The apps that 7, 8, 9 and 0 open on Home.
     favourites: [favourite_keys.len]Favourite = default_favourites,
+    /// Where the sound goes and which microphone is used: for the system, and for the apps that can have their own.
+    audio_output: audio_choice.Choice = .automatic,
+    audio_input: audio_choice.Choice = .automatic,
+    messages_output: audio_choice.Choice = .system,
+    messages_input: audio_choice.Choice = .system,
+    recorder_output: audio_choice.Choice = .system,
+    recorder_input: audio_choice.Choice = .system,
+    scope_input: audio_choice.Choice = .system,
+
+    /// The choices that count for the sound of an app, or for one that has none of its own.
+    pub fn audio(self: *const Values, app: ?AudioApp, side: audio_choice.Side) audio_choice.Picked {
+        return switch (side) {
+            inline else => |known| .{
+                .system = @field(self, audioField(null, known).?),
+                .app = if (app) |owner| switch (owner) {
+                    inline else => |each| if (comptime audioField(each, known)) |name| @field(self, name) else .system,
+                } else .system,
+            },
+        };
+    }
+
+    /// Changes the choice of an app, or that of the system.
+    pub fn chooseAudio(self: *Values, app: ?AudioApp, side: audio_choice.Side, choice: audio_choice.Choice) void {
+        switch (side) {
+            inline else => |known| if (app) |owner| switch (owner) {
+                inline else => |each| if (comptime audioField(each, known)) |name| {
+                    @field(self, name) = choice;
+                },
+            } else {
+                @field(self, audioField(null, known).?) = choice;
+            },
+        }
+    }
 
     /// Reads a settings file. Whatever is missing or not valid keeps its default.
     pub fn parse(text: []const u8) Values {
@@ -283,6 +330,7 @@ pub const Values = struct {
                 bool => std.fmt.bufPrint(buffer[length..], "{s} {s}\n", .{ &key, if (value) "on" else "off" }),
                 [default_order.len]Control => writeOrder(buffer[length..], &key, &value),
                 [favourite_keys.len]Favourite => writeFavourites(buffer[length..], &key, &value),
+                audio_choice.Choice => writeAudio(buffer[length..], &key, &value),
                 else => std.fmt.bufPrint(buffer[length..], "{s} {t}\n", .{ &key, value }),
             } catch unreachable; // max_values_size has room for every value
             length += written.len;
@@ -382,6 +430,13 @@ fn writeFavourites(buffer: []u8, key: []const u8, favourites: []const Favourite)
     return buffer[0..length];
 }
 
+fn writeAudio(buffer: []u8, key: []const u8, choice: *const audio_choice.Choice) ![]u8 {
+    var length = (try std.fmt.bufPrint(buffer, "{s} ", .{key})).len;
+    length += (try choice.write(buffer[length..])).len;
+    length += (try std.fmt.bufPrint(buffer[length..], "\n", .{})).len;
+    return buffer[0..length];
+}
+
 /// The favourites, if there is a name or "-" for each key.
 fn parseFavourites(text: []const u8) ?[favourite_keys.len]Favourite {
     var favourites: [favourite_keys.len]Favourite = undefined;
@@ -430,6 +485,11 @@ fn parseValue(comptime T: type, comptime name: []const u8, text: []const u8) ?T 
         bool => if (std.mem.eql(u8, text, "on")) true else if (std.mem.eql(u8, text, "off")) false else null,
         [default_order.len]Control => parseOrder(text),
         [favourite_keys.len]Favourite => parseFavourites(text),
+        audio_choice.Choice => audio_choice.Choice.parse(
+            text,
+            if (comptime std.mem.endsWith(u8, name, "_output")) .output else .input,
+            comptime !std.mem.startsWith(u8, name, "audio_"),
+        ),
         else => parseEnum(T, text),
     };
 }
@@ -579,6 +639,32 @@ test "settings are written as they are read" {
     try std.testing.expect(std.mem.indexOf(u8, text, "\nscreen-timeout 30s\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "\nquick-controls wifi bluetooth grove-power mute brightness volume ext-power airplane\n") != null);
     try std.testing.expectEqual(values, Values.parse(text));
+}
+
+test "the choices for the sound are kept for the system and for each app" {
+    const headphones: audio_choice.Choice = .{ .device = audio_choice.Device.init("bluez_output.02_00_00_00_00_01.1", "Studio Headphones").? };
+    var values: Values = .{};
+    values.chooseAudio(null, .output, headphones);
+    values.chooseAudio(.messages, .output, .speaker);
+    values.chooseAudio(.recorder, .input, .headset);
+    // It makes no sound.
+    values.chooseAudio(.scope, .output, .speaker);
+    var buffer: [max_values_size]u8 = undefined;
+    const text = values.format(&buffer);
+    try std.testing.expect(std.mem.indexOf(u8, text, "\naudio-output device bluez_output.02_00_00_00_00_01.1 Studio Headphones\naudio-input automatic\nmessages-output speaker\n") != null);
+    const read_again = Values.parse(text);
+    try std.testing.expectEqual(values, read_again);
+    try std.testing.expectEqual(audio_choice.Picked{ .app = .speaker, .system = headphones }, read_again.audio(.messages, .output));
+    try std.testing.expectEqual(audio_choice.Picked{ .app = .system, .system = .automatic }, read_again.audio(.messages, .input));
+    try std.testing.expectEqual(audio_choice.Picked{ .app = .headset, .system = .automatic }, read_again.audio(.recorder, .input));
+    try std.testing.expectEqual(audio_choice.Picked{ .app = .system, .system = headphones }, read_again.audio(.scope, .output));
+    try std.testing.expectEqual(audio_choice.Picked{ .app = .system, .system = headphones }, read_again.audio(null, .output));
+    // What isn't known, or belongs to the other side, keeps what was before.
+    try std.testing.expectEqual(Values{}, Values.parse("audio-output system\naudio-input speaker\nmessages-output automatic\nrecorder-input lamp\nscope-input device\nscope-output speaker\n"));
+    // The longest values have room, each of them.
+    const long: audio_choice.Choice = .{ .device = audio_choice.Device.init(&@as([128]u8, @splat('n')), &@as([40]u8, @splat('l'))).? };
+    for ([_]?AudioApp{ null, .messages, .recorder, .scope }) |app| for (std.enums.values(audio_choice.Side)) |side| values.chooseAudio(app, side, long);
+    try std.testing.expectEqual(values, Values.parse(values.format(&buffer)));
 }
 
 test "values are changed in steps and stay in range" {

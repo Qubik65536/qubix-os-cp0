@@ -183,6 +183,8 @@ pub const Listener = struct {
     /// How loud the peer spoke, before it is turned up.
     loudness: Loudness = .{},
     route: kit.audio_route.Route,
+    /// Where the user wants to hear this app. It is asked at the start of each turn.
+    choices: kit.audio.Choices,
     leveler: Leveler = .{},
     /// Everything is written, and the player needs this long to play it.
     left_ms: ?u32 = null,
@@ -215,9 +217,12 @@ pub const Listener = struct {
         self.output.write(samples);
     }
 
-    fn begin(self: *Listener, turn: Turn, sequence: u16) !void {
+    pub fn begin(self: *Listener, turn: Turn, sequence: u16) !void {
         self.stop();
-        self.* = .{ .io = self.io, .output = self.output, .kind = self.kind, .ended = self.ended, .route = self.route };
+        self.* = .{ .io = self.io, .output = self.output, .kind = self.kind, .ended = self.ended, .route = self.route, .choices = self.choices };
+        self.output.picked = self.choices.picked(.output);
+        // The leveler has to know where the sound really goes, and not where that of the system does.
+        self.route.picked = self.output.picked;
         // The answer comes while the silence below plays.
         self.route.look();
         self.decoder = try .start(self.io, self.kind);
@@ -374,6 +379,11 @@ pub const Sound = struct {
 
     io: std.Io,
     options: Options,
+    /// Which microphone and which output the user has chosen for this app.
+    choices: kit.audio.Choices,
+    settings_path: [std.Io.Dir.max_path_bytes]u8 = undefined,
+    /// Whether the devices here may be asked for and used.
+    may_look: bool = false,
     has_codec: bool,
     microphone: ?kit.audio.Input = null,
     /// What the microphone sends next and nobody may hear: its click, or what it heard before Space went down. It ends after so
@@ -389,12 +399,14 @@ pub const Sound = struct {
     pub fn init(self: *Sound, io: std.Io, options: Options, output: kit.audio.Output) void {
         self.io = io;
         self.options = options;
+        self.choices = .{ .io = io, .app = .messages };
+        self.may_look = false;
         self.has_codec = false;
         self.microphone = null;
         self.skip_left = 0;
         self.skip_ms = 0;
         self.talker = null;
-        self.listener = .{ .io = io, .output = output, .kind = options.kind, .route = .{ .io = io } };
+        self.listener = .{ .io = io, .output = output, .kind = options.kind, .route = .{ .io = io }, .choices = self.choices };
         self.look();
     }
 
@@ -406,7 +418,10 @@ pub const Sound = struct {
         }, .init(io, environment, codec.rate, ""));
         // Speech comes a packet at a time, which a player of files can't play.
         self.listener.output.stream_only = true;
-        self.listener.route.may_look = kit.hardware.mayUse(environment);
+        self.may_look = kit.hardware.mayUse(environment);
+        self.listener.route.may_look = self.may_look;
+        self.choices = .init(.messages, io, environment, &self.settings_path);
+        self.listener.choices = self.choices;
     }
 
     /// Looks for the codec, which may have been installed meanwhile.
@@ -427,7 +442,7 @@ pub const Sound = struct {
         if (!self.has_codec) return;
         if (self.microphone) |*microphone| if (microphone.problem == null) return;
         self.closeMicrophone();
-        self.microphone = kit.audio.openSpec(self.io, self.options.input, self.options.device, codec.rate, &self.file);
+        self.microphone = kit.audio.openFrom(self.io, self.options.input, .{ .alsa_device = self.options.device, .picked = self.choices.picked(.input) }, codec.rate, &self.file);
         self.skip_left = if (self.microphone.?.source == .device) click_samples else 0;
     }
 

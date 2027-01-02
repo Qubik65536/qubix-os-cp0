@@ -127,6 +127,37 @@ see [Update, Back Up and Recover](8-update-back-up-and-recover.md).
 - **To look once more,** press **R** in any list.
 - **`The First 200 of 205 Updates`** The list has room for 200. **Update All** installs all of them.
 
+## Choose the Output and the Microphone
+
+![Output lists Automatic, Headphones and a screen at the HDMI port. Automatic is chosen and uses the headphones.](../pictures/settings-output.png)
+
+1. Open **Sound**, then **Output** or **Input**. The page lists what is there now, and its line `Now` says what is in use.
+2. Select one and press **Enter**. It acts at once. The two are apart: a new output never changes the microphone.
+
+| Output | What It Does |
+| --- | --- |
+| **Automatic** | The sound goes to Bluetooth headphones, else to a USB device, else to the headphones in the jack, else to the speaker. |
+| **Speaker** | It is the device's own. A plug in the jack always turns it off, so then this row is missing. |
+| **Headphones** | They are in the jack. Without a plug this row is missing. |
+| A Name | It is a device over Bluetooth or USB, or a screen at the HDMI port. |
+
+| Input | What It Does |
+| --- | --- |
+| **Automatic** | It uses a microphone over Bluetooth or USB when there is one, else the built-in one. Earphones in the jack don't change it. |
+| **Built-in Microphone** | It is the device's own, and works with a plug in too. |
+| **Headset Microphone** | It is the one of a headset in the jack. Without a plug this row is missing. |
+| A Name | It is a microphone over Bluetooth or USB. |
+
+**A headset in the jack:** The device can't tell whether the plug has a microphone. So it stays with the built-in one until you choose **Headset Microphone**. If that
+records only silence, your plug has none.
+
+**What is away** says so in the list. Until it is back the sound takes what Automatic would, and your choice stays.
+
+**An app of its own:** Messages and Recorder can have another output and another microphone, and Scope another microphone. Messages has the row **Audio** in Channels, and the other two have the key **A**.
+`System Default` there means what you choose here.
+
+Apps that aren't made for Qubix OS follow the output. They can still get the microphone of the plug when you plug something in while they record.
+
 ## Use the Device from a Computer
 
 ADB is a program on your computer that copies files to the device and runs commands there.
@@ -154,6 +185,7 @@ numbers of two rows, **1** to **8**, to swap them. Rows 7 and 8 are spares. The 
 | | Screen Timeout | The screen turns off after 30 seconds, 1, 2 or 5 minutes, or never. It is 2 minutes at first. |
 | | Theme | It sets the colours. Each theme is named after its main colour: `#56728B` is slate blue, and `#FF7E30` is orange. |
 | **Sound** | Volume, Mute | The volume is 50% at first. |
+| | Output, Input | See [Choose the Output and the Microphone](#choose-the-output-and-the-microphone). |
 | **Wireless** | Wi-Fi, Bluetooth | They turn the two radios on and off. Bluetooth is off at first. |
 | | Airplane Mode | See [Airplane Mode](#airplane-mode). |
 | | Networks, Bluetooth Devices | See [Join a Wi-Fi Network](#join-a-wi-fi-network) and [Pair a Bluetooth Device](#pair-a-bluetooth-device). |

@@ -30,6 +30,8 @@ The source is M5Stack's [CardputerZero specifications and pin map](https://docs.
 | Battery | It has 1750 mAh, with a BQ27220 gauge. |
 | Ports | It has USB-A, two USB-C, microSD, Grove, an audio jack, Ethernet through USB, and a 14-pin cap connector. |
 | Audio | It has an ES8389 codec, a MEMS microphone, a speaker and a 3.5 mm TRRS input/output jack. |
+| Headphones in the Jack | GPIO17 detects the plug, and the output changes to the headphones by itself. The amplifier of the speaker, on GPIO24, is only on without a plug. |
+| Headset Microphone | There are two ways to wire the plug of a headset, CTIA and OMTP. The pin `PYG6_MIC_SW` of the chip M5IOE1 chooses: low is CTIA, and high is OMTP. Nothing in the documents says that the device can tell whether a plug has a microphone. |
 | Wireless | It has 2.4 GHz Wi-Fi, Bluetooth 4.2 and BLE. |
 | Infrared | It has a transmitter and a receiver. |
 | Also Inside | It has a camera and a motion sensor, which the Lite doesn't have, and a clock. |
@@ -208,6 +210,11 @@ These facts were checked on one CardputerZero with the stock image, over ADB, on
 | Speech to Text | `whisper-cli` b5907 with `ggml-tiny.en.bin` took 65 seconds for one minute of clear speech, on all four cores with the lowest priority, and 150 MB of memory at most. Each word was right. The speech was made by a computer (Dec 26, 2026). |
 | USB Receivers | Linux is `6.18.39+rpt-rpi-v8`, and `rtl-sdr` and `librtlsdr0` are `2.0.2-2+b1`. The udev rule of the package gives the USB devices `0bda:2832` and `0bda:2838` to the group `plugdev`, so they need no root. Linux has a driver of its own for the same two, `dvb_usb_rtl28xxu`, and librtlsdr takes the receiver from it. No receiver was connected, so **reception wasn't tested** (Dec 27, 2026). |
 | Headphone Jack | It is an input device of its own, whose name ends with `Headphones`. The switch `SW_HEADPHONE_INSERT` says whether a plug is in, and a user in the group `input` can read it. Read without a plug. With one it is to check, with the [Hardware Tests](6-hardware-tests.md#5-messages) (Dec 23, 2026). |
+| The Driver of the Sound | The device runs M5Stack's `cardputerzero-audio`. Its [source](https://github.com/m5stack/m5stack-linux-dtoverlays/blob/main/modules/CardputerZero/cardputerzero-audio.c) and the device tree say what happens at a plug. In: the speaker goes off, and the input changes to line 2 with `PGAL Select=Line 2P` and `PGAR Select=Line 2N`. Out: it changes back to line 1 with `Line 1P` and `Line 1N`. **It does so for each plug,** as it has only the one contact that says that a plug is in, and nothing that looks for a microphone. Read on the device and in the source, without a plug (Jan 1, 2027). |
+| The Two Microphones | Line 1 is the built-in microphone: a quiet room gave about -75 to -84 dBFS. Line 2 is that of the jack by the driver's source, and without a plug it gave only silence, -91 dBFS. Measured without keeping any sound (Jan 1, 2027). A headset's microphone is to check. |
+| Choosing the Microphone | A user in the group `audio` can set both controls with `amixer -c ES8389Audio`. It takes 26 ms, also during a recording. The sound then has one click. The speaker and the headphones are one output of PipeWire, and both microphones one input (Jan 1, 2027). |
+| The Microphone after a Start | At the start the driver can't set the two controls, as they aren't there yet, and writes `failed to set PGAL Select=Line 1P: -2` into the log. Then `alsa-restore` brings back what was there when the device was turned off. So after that with a plug in, the built-in microphone may stay off. That is taken from the source, and to check. |
+| Default Output and Input | PipeWire 1.4 takes the device with the highest priority: Bluetooth has 1010 for an output, a USB device mostly 1009, and the sound chip 1000. For inputs it is 1000 more. By its script a screen at the HDMI port has 1000 too, so which one wins is to check. With a name that isn't there, `parec` and `pacat` use the default without an error (Jan 1, 2027). |
 | Camera | It is an IMX219, mounted upside down, and `--rotation 180` puts it right. `rpicam-vid --mode 1640:1232:10:P` at 640 x 480 shows the same view as a photo. Its first frame comes after 2 seconds, then 12.7 a second at `--framerate 15` and 25 a second at 30, for the same processor time for each frame. At 704 x 528 and 30 it gives a whole picture every 40 ms. Without `--flush` the end of a frame waits for the next one, so frames come in pairs. One program at a time can use the sensor. |
 | Battery Gauge | `/sys/class/power_supply/bq27220-0/uevent` has the charge, voltage, current, temperature, full and designed charge, and the cycles. |
 | ADB | It runs as `adbd.service`, and `cardputer-adb-hotplug.service` starts it again when the cable comes back. |
@@ -288,7 +295,9 @@ The [Hardware Tests](6-hardware-tests.md) have the steps for the apps. This list
 
 **Sound and Camera**
 
-- Measure the level of the microphone with speech. A quiet room gives about -57 dBFS. Find out how headphones are detected, and how sound from another device over Bluetooth is routed. Pull out headphones while it plays, and change back to a song on the device.
+- Measure the level of the microphone with speech. A quiet room gives about -57 dBFS. Find out how sound from another device over Bluetooth is routed. Pull out headphones while it plays, and change back to a song on the device.
+- Try earphones, a headset, Bluetooth and USB with the [Hardware Tests](6-hardware-tests.md#23-outputs-and-microphones). Somebody else who made software for the device got no sound from the microphone of a headset. `PYG6_MIC_SW` may be the reason.
+- Press Mute while headphones are in the jack. By the driver's source the mute of PipeWire is the switch of the speaker, so headphones may go on playing, and turning the sound on again may turn the speaker on too.
 - Measure the delay of `pacat` through [audio.zig](../../kit/audio.zig), which the kit puts at 60 ms.
 - Check in [Recorder](4-apps/13-recorder.md) how right the text is with speech from the microphone, and how long a clip of ten minutes takes. Try playback after cancelling it.
 - Try [Scope](4-apps/14-scope.md) with silence, tones of 440 and 446 Hz, and an input that clips. Changing the view while it is frozen must keep the same samples.

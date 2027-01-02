@@ -1,5 +1,5 @@
 //! The pages around the conversations: Channels, which lists them, the form that joins or makes a
-//! private one, Your Name, and Region. They change what saved.zig keeps, and say by an outcome what the app
+//! private one, Your Name, Region and Audio. They change what saved.zig keeps, and say by an outcome what the app
 //! has to do about it.
 
 const std = @import("std");
@@ -29,6 +29,8 @@ pub const Outcome = union(enum) {
     changed,
     /// The user wants to change the region.
     ask_region,
+    /// The user wants to choose the output and the microphone.
+    ask_audio,
     /// The user is there, and Messages may send.
     region: airtime.Region,
     /// The user is there, and Messages may only listen.
@@ -37,7 +39,7 @@ pub const Outcome = union(enum) {
     say: []const u8,
 };
 
-pub const Page = enum { list, form, name, region };
+pub const Page = enum { list, form, name, region, audio };
 
 /// Regions in view at once, so that what is said about the selected one fits below.
 const region_rows = 4;
@@ -52,15 +54,16 @@ pub const Pages = struct {
     region: ?airtime.Region = null,
     /// It is that of last time, and the device was off since.
     is_unconfirmed: bool = false,
+    audio: kit.AudioPage = .{},
     form: Form = .{},
     name_form: NameForm = .{},
     maker: channels.Maker = .{},
     question: ?kit.Confirmation = null,
     question_text: kit.Text(100) = .{},
 
-    /// Public, the private channels, Add a Channel, Your Name and Region.
+    /// Public, the private channels, Add a Channel, Your Name, Region and Audio.
     fn rowCount(saved: *const Saved) usize {
-        return saved.count + 4;
+        return saved.count + 5;
     }
 
     /// The private channel of the selected row.
@@ -83,6 +86,16 @@ pub const Pages = struct {
         self.region = region;
         self.regions.reset();
         self.regions.selected = if (region) |known| @backingInt(known) else 0;
+    }
+
+    pub fn openAudio(self: *Pages, options: kit.AudioPage.Options) void {
+        self.page = .audio;
+        self.audio.open(options, .output);
+    }
+
+    fn closeAudio(self: *Pages) void {
+        self.audio.close();
+        self.page = .list;
     }
 
     /// The region of the selected row, or null on the row that chooses nothing.
@@ -135,7 +148,9 @@ pub const Pages = struct {
         }
         if (self.selected(saved)) |index| return .{ .open = saved.joined[index].id() };
         if (self.rows.selected == 0) return .{ .open = channels.open_id };
-        if (self.rows.selected == saved.count + 3) {
+        if (self.rows.selected == saved.count + 4) {
+            return .ask_audio;
+        } else if (self.rows.selected == saved.count + 3) {
             return .ask_region;
         } else if (self.rows.selected == saved.count + 2) {
             self.askName(saved);
@@ -199,6 +214,11 @@ pub const Pages = struct {
         }
         if (self.page == .name) return self.nameKey(event, saved);
         if (!event.down) return .none;
+        if (self.page == .audio) {
+            // A new choice counts for the next turn, and needs nothing here.
+            if (self.audio.handleKey(event) == .back) self.closeAudio();
+            return .none;
+        }
         return if (self.page == .list) self.listKey(event, saved) else self.regionKey(event);
     }
 
@@ -234,10 +254,12 @@ pub const Pages = struct {
         const shown = items[0..@min(items.len, all - first)];
         for (shown, first..) |*item, row| {
             item.* = if (row == all - 1)
-                .{ .label = "Region", .value = if (region) |known| known.label() else if (last) |known| b.format("{s}, Not Confirmed", .{known.label()}) else "Not Chosen" }
+                .{ .label = "Audio", .value = "Output, Microphone" }
             else if (row == all - 2)
-                .{ .label = "Your Name", .value = if (saved.name.get().len > 0) b.format("{s}", .{saved.name.get()}) else "None" }
+                .{ .label = "Region", .value = if (region) |known| known.label() else if (last) |known| b.format("{s}, Not Confirmed", .{known.label()}) else "Not Chosen" }
             else if (row == all - 3)
+                .{ .label = "Your Name", .value = if (saved.name.get().len > 0) b.format("{s}", .{saved.name.get()}) else "None" }
+            else if (row == all - 4)
                 .{ .label = "Add a Channel" }
             else if (row == 0)
                 .{ .label = "Public", .value = "Open to Everyone" }
@@ -329,6 +351,7 @@ pub const Pages = struct {
                 .hints = .of(&.{ .{ .key = "Ent", .action = "Save" }, .{ .key = "Esc", .action = "Cancel" } }),
                 .focus = self.name_form.textFocus(),
             },
+            .audio => self.audio.view(b, b.format("{s} / Audio", .{app}), notice),
             .region => .{
                 .title = b.format("{s} / Region", .{app}),
                 .body = self.regionBody(b),

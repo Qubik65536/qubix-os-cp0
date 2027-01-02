@@ -13,6 +13,7 @@ Scope shows the sound that the microphone hears. Use it to tune an instrument, o
 | **Z C** | Change the view: tuner, wave or spectrum. |
 | **Space** | Freeze the picture, or go on. |
 | **F** · **X** | Raise or lower the **gate**. Scope ignores sounds that are quieter. |
+| **A** | Choose the microphone for Scope. See [Settings](../5-settings.md#choose-the-output-and-the-microphone). |
 | **Esc** | Leave Scope. |
 
 ## How To

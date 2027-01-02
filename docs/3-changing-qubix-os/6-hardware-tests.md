@@ -35,6 +35,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [20. Tank Battle for Two](#20-tank-battle-for-two) | It is open. A device and a computer have played over Wi-Fi. | You need a second device, and for the radio the same cap on both. |
 | [21. New Year with Firework](#21-new-year-with-firework) | It is open. | You need the device at midnight on Dec 31. |
 | [22. Updates and Backups](#22-updates-and-backups) | The update from one published version to the next worked for the owner, so steps 12 and 13 are done (Dec 30, 2026). `--rollback` wasn't run again in that pass. Steps 1 to 11 have no written result. | You need a package of the next version, ADB or SSH, a charger and half an hour. |
+| [23. Outputs and Microphones](#23-outputs-and-microphones) | It is open. Only the built-in microphone was measured. | You need earphones without a microphone, a wired headset, and Bluetooth headphones. |
 
 ## Safety
 
@@ -872,5 +873,31 @@ cat kept
 | 11 | Run `qubix-update --check --json`. Then add the line `127.0.0.1 apt.qubik65536.top` to `/etc/hosts`, and run it again. Take the line out afterwards. | `source` is `https://apt.qubik65536.top` the first time, and `https://apt.ixor.tech` the second time. Only `qubix-update` changes the mirror by itself: `sudo apt update` fails with that line, until you [write another mirror](../1-using-qubix-os/8-update-back-up-and-recover.md#update-with-apt) into its file. | |
 | 12 | With the first release after 0.1.0 installed, type `qubix launcher set qubix`. Run `sudo qubix-update --install`, close Terminal as in step 2 during the download, and wait. Type `cat kept` and `ls` in `/var/cache/qubix-updates`. **Restart the device before you go back.** Type `qubix launcher status` and `ls -l /run/user/1000/qubix-launcher`. Only then run `sudo qubix-update --rollback`, and type `cat kept` again. | The update and the way back work, and your files are the same. After the restart the new version has the screen, `Running` and `Next Boot` both say `Qubix`, and the file `qubix-launcher` is there with the time of this start. `--rollback` installs the package that was after `previous`. [Its checksum](../1-using-qubix-os/8-update-back-up-and-recover.md#what-rollback-installs) says whether that is the released one. After the update `kept` has no line with `pending` or `mark`. Folders like `run.…` and `staging.…` from before are gone, except for a `run.…` that is younger than a day. | Done. `sudo qubix-update --install` worked, from 0.1.2 to 0.1.3 (Dec 30, 2026). `--rollback` wasn't run again in this pass, and nothing was noted about `kept` and the launcher after the restart. |
 | 13 | With the same older release installed, open Settings, Device, Updates. | Note whether `qubix-os` is in the list, and whether Update All installs it and Settings survives it. | Done. The update in Settings worked (Dec 30, 2026). |
+
+## 23. Outputs and Microphones
+
+**You need** earphones without a microphone, whose plug has two rings, and a wired headset, whose plug has three. Bluetooth headphones, a USB headset and a screen with HDMI are for the last steps. **What can go wrong:** The sound can be loud. Set the volume to 20% first, and hold
+everything away from your ears until you have heard it.
+
+After a recording, listen whether your voice is in it. In Terminal, `amixer -c ES8389Audio cget name='PGAL Select'` says which microphone is on: 1 is the built-in one, and 2 that of the plug.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Open Settings, Sound, without a plug. | Output says `Automatic (Speaker)`, and Input `Automatic (Built-in)`. | |
+| 2 | Plug the earphones in, and wait a second. | Output says `Automatic (Headphones)`. Input stays as it is. | |
+| 3 | Record in Recorder with the earphones in, and play it. | Your voice from the built-in microphone is in your ears, and the speaker is silent. | |
+| 4 | Start a recording without a plug, plug the earphones in, speak, pull them out, and speak again. | Your voice is there all the time, with a click at each change. Note how long a gap is. | |
+| 5 | Talk in Messages with the earphones in, to another device or with the simulated peer. | The others hear you, and you hear them in the earphones. | |
+| 6 | Turn the device off with the earphones in. Pull them out, turn it on, and record. | Your voice is in the recording. | |
+| 7 | Plug the headset in, and choose **Headset Microphone** in Settings. Record while you speak at the microphone of the headset, and cover the one of the device. | Your voice is there. If it is silent, note the name of the headset and whether it is for a phone: its plug may be wired the other way. | |
+| 8 | Pull the headset out, and look at Input. Record. Plug it in again, and look once more. | Input says `Built-in for Now`, and the recording has your voice. Then it says `Headset` again. | |
+| 9 | Set Input back to Automatic. Choose **Headset Microphone** only in Recorder, with **A**. Record in Recorder, then talk in Messages. | Recorder uses the headset, and Messages the built-in microphone. | |
+| 10 | Connect Bluetooth headphones. Look at Output and Input, and record. | Output names them. Input names them only if they have a microphone that the device can use. Otherwise it stays `Automatic (Built-in)`. Note which. | |
+| 11 | Choose **Speaker** for Messages in Channels, Audio. Let the peer talk while the Bluetooth headphones play music from another app. | The music stays in the headphones, and the voice comes from the speaker. | |
+| 12 | Choose the headphones in Settings, and turn them off. Turn them on again. | Their row says `Away`, and the sound goes to the speaker. Later it is back in them. | |
+| 13 | Plug in a USB headset, and do steps 10 and 12 with it. | It is the same. | |
+| 14 | Connect a screen over HDMI, with Output on Automatic. | Note what `Now` says, and where the sound is. Nobody knows yet which one PipeWire takes. Choose the screen, and then Automatic again. | |
+| 15 | With the earphones in, press Fn+A twice. | Note whether the earphones get silent, and whether the speaker stays silent afterwards. | |
+| 16 | Press **A** in Scope, and choose the other microphone. | The picture goes on with it after half a second. | |
 
 **Next:** [Plan](7-plan.md) · **Back:** [Changing Qubix OS](README.md)

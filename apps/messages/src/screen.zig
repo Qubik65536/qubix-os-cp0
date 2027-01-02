@@ -225,7 +225,7 @@ fn drawTimeLeft(time: TimeLeft, canvas: *kit.Canvas, rect: kit.Rect, theme: *con
 }
 
 /// The states of the design sketches, for showExample.
-pub const Example = enum { chat, public, public_empty, sub_ghz, name, talking, incoming, listening, no_codec, channels, add_channel, region };
+pub const Example = enum { chat, public, public_empty, sub_ghz, name, talking, incoming, listening, no_codec, channels, add_channel, region, audio };
 
 var example_air: sim.Air = .{};
 var example_radio: sim.Sim = undefined;
@@ -615,6 +615,7 @@ pub const Messages = struct {
             .open => |id| self.openChannel(id),
             .changed => self.channelsChanged(),
             .ask_region => self.openRegion(false),
+            .ask_audio => self.pages.openAudio(if (self.sound) |sound| .of(sound.choices, sound.may_look) else .{ .app = .messages }),
             .region => |chosen| self.chooseRegion(chosen),
             .listen => |chosen| self.listenIn(chosen),
             .say => |text| self.say("{s}", .{text}),
@@ -903,7 +904,12 @@ pub const Messages = struct {
     /// Before the app ends: stops the programs of the sound.
     pub fn close(self: *Messages) void {
         self.pages.maker.close();
+        self.pages.audio.close();
         if (self.sound) |sound| sound.close();
+    }
+
+    fn showsAudio(self: *const Messages) bool {
+        return self.current == .pages and self.pages.page == .audio;
     }
 
     pub fn tickInterval(self: *const Messages) ?u32 {
@@ -911,6 +917,7 @@ pub const Messages = struct {
         if (self.link) |*link| return @min(link.radio.lookAgainMs(self.now_ms), @as(u32, if (has_speech) 20 else 50));
         if (has_speech) return 20;
         if (self.pages.maker.isRunning()) return 50;
+        if (self.showsAudio()) if (self.pages.audio.tickInterval()) |interval| return interval;
         if (self.banner != null or self.notice != null) return 100;
         return null;
     }
@@ -921,6 +928,7 @@ pub const Messages = struct {
         self.tuneForView();
         if (self.peer) |peer| peer.tick(self.now_ms);
         _ = self.follow(self.pages.tick(&self.saved));
+        if (self.showsAudio() and self.is_front) self.pages.audio.tick(elapsed_ms);
         if (self.link) |*link| {
             if (self.clock) |clock| link.clock_s = std.math.cast(u32, clock(self.file.io)) orelse 0;
             link.update(self.now_ms);
@@ -1239,13 +1247,14 @@ pub const Messages = struct {
                 self.history[1].name = .{};
                 self.history[2] = .{ .mine = true, .sender = 0xA11C, .sequence = 3, .status = if (example == .public) .sent else .delivered, .bytes = self.history[2].bytes, .len = self.history[2].len };
             },
-            .channels, .add_channel, .name, .region => {
+            .channels, .add_channel, .name, .region, .audio => {
                 self.switchView(.pages);
                 self.pages.show(&self.saved);
                 self.history[2].channel = self.saved.joined[1].id();
                 self.history[2].is_read = false;
                 if (example == .name) self.pages.askName(&self.saved);
                 if (example == .region) self.pages.askRegion(null, false, false);
+                if (example == .audio) self.pages.openAudio(.{ .app = .messages });
                 if (example == .add_channel) {
                     self.pages.page = .form;
                     self.pages.form.control(.name).setText("Hiking");
@@ -1369,6 +1378,50 @@ fn expectEachOnce(app: *const Messages) !void {
         }
     }
 }
+
+test "Audio is the last row of Channels, and Messages alone follows its choices" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = "audio-output headphones\nrecorder-input headset\n" });
+    setUpPair(.{}, 7);
+    const app = &test_apps[0];
+    for ([_]*kit.audio.Choices{ &test_sounds[0].choices, &test_sounds[0].listener.choices }) |choices| choices.path = path;
+    for ([_]kit.BuiltInTheme{ .default, .orange }, [_]Choice{ .headphones, .{ .device = kit.audio_choice.Device.init("alsa_output.platform-3f902000.hdmi.hdmi-stereo", "Desk Screen").? } }) |built_in, expected| {
+        const theme = built_in.load();
+        app.switchView(.pages);
+        app.pages.show(&app.saved);
+        // Up from the first row goes to the last.
+        app.pages.rows.selected = app.saved.count + 4;
+        _ = press(app, .{ .named = .enter });
+        try std.testing.expectEqual(pages.Page.audio, app.pages.page);
+        try std.testing.expect(app.fits());
+        _ = press(app, .{ .character = 'x' });
+        _ = press(app, .{ .named = .enter });
+        app.tick(100);
+        app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        try std.testing.expectEqual(expected, test_sounds[0].choices.picked(.output).app);
+        // The input is a list of its own, which still follows the system.
+        _ = press(app, .{ .character = 'c' });
+        app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        try std.testing.expectEqual(kit.audio_choice.Side.input, app.pages.audio.side);
+        try std.testing.expectEqual(Choice.system, test_sounds[0].choices.picked(.input).app);
+        try std.testing.expectEqual(.none, press(app, .{ .named = .esc }));
+        try std.testing.expectEqual(pages.Page.list, app.pages.page);
+    }
+    const saved = kit.settings.load(io, path);
+    try std.testing.expect(saved.audio_output == .headphones and saved.recorder_input == .headset);
+    // A turn that comes in now plays there, and the leveler looks there too.
+    const listener = &test_sounds[0].listener;
+    try listener.begin(.{ .sender = 2, .session = 1 }, 0);
+    defer listener.stop();
+    try std.testing.expectEqualStrings("alsa_output.platform-3f902000.hdmi.hdmi-stereo", listener.output.picked.target(.output).?);
+    try std.testing.expectEqualStrings("alsa_output.platform-3f902000.hdmi.hdmi-stereo", listener.route.picked.target(.output).?);
+}
+
+const Choice = kit.audio_choice.Choice;
 
 test "every example renders in both themes" {
     for (std.enums.values(Example)) |example| {
@@ -2468,6 +2521,8 @@ test "random keys keep every rule while the peer texts and talks" {
     const random = prng.random();
     const named = [_]kit.NamedKey{ .enter, .tab, .space, .backspace, .up, .down, .esc, .left, .right, .delete };
     for (0..4000) |step| {
+        // Random keys stay in the pages for long, and there nobody writes.
+        if (step % 400 == 0) app.openChannel(channels.open_id);
         const before = app.draftText().len;
         var saved: [frame.max_text]u8 = undefined;
         @memcpy(saved[0..before], app.draftText());

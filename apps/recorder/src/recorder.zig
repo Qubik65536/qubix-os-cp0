@@ -14,7 +14,7 @@ const Transcriber = @import("transcriber.zig").Transcriber;
 
 const Dir = std.Io.Dir;
 
-const Screen = enum { notes, recording, list, rename };
+const Screen = enum { notes, recording, list, rename, audio };
 
 /// What the open recording's transcript is doing.
 const Transcription = enum {
@@ -202,6 +202,11 @@ pub const Recorder = struct {
     device_name: ?[]const u8 = null,
     file_buffer: []u8 = &.{},
     input: ?kit.audio.Input = null,
+    /// Which microphone and which output the user has chosen for this app, and the page that changes them.
+    choices: kit.audio.Choices,
+    audio: kit.AudioPage = .{},
+    /// Whether the devices here may be asked for.
+    may_look: bool = false,
     /// The time zone that names the takes.
     zone: kit.time.Zone = .utc,
     player: Player,
@@ -396,7 +401,7 @@ pub const Recorder = struct {
 
     /// Sets up the app on a folder of recordings, and opens the newest.
     pub fn init(self: *Recorder, io: std.Io, folder_path: []const u8, player: Player) void {
-        self.* = .{ .io = io, .player = player, .transcriber = .init(io) };
+        self.* = .{ .io = io, .choices = .{ .io = io, .app = .recorder }, .player = player, .transcriber = .init(io) };
         @memcpy(self.folder_buffer[0..folder_path.len], folder_path);
         self.folder_len = folder_path.len;
         if (recordings.recover(io, folder_path) > 0) self.say("A take cut short was saved.");
@@ -409,10 +414,10 @@ pub const Recorder = struct {
         var folder_copy: [Dir.max_path_bytes]u8 = undefined;
         const folder_path = folder_copy[0..self.folder_len];
         @memcpy(folder_path, self.folder());
-        const kept = .{ self.input_spec, self.device_name, self.file_buffer, self.zone, self.environment, self.transcriber.speech.places };
+        const kept = .{ self.input_spec, self.device_name, self.file_buffer, self.zone, self.environment, self.transcriber.speech.places, self.choices, self.may_look };
         const output = self.player.output;
         self.init(self.io, folder_path, .init(.{ .io = self.io, .rate = output.rate, .choice = output.choice }));
-        self.input_spec, self.device_name, self.file_buffer, self.zone, self.environment, const places = kept;
+        self.input_spec, self.device_name, self.file_buffer, self.zone, self.environment, const places, self.choices, self.may_look = kept;
         self.transcriber.speech.configure(places);
     }
 
@@ -528,7 +533,7 @@ pub const Recorder = struct {
 
     /// Turns the microphone on. False, with a message, when it can't.
     fn openInput(self: *Recorder) bool {
-        var input = kit.audio.openSpec(self.io, self.input_spec, self.device_name, recordings.rate, self.file_buffer);
+        var input = kit.audio.openFrom(self.io, self.input_spec, .{ .alsa_device = self.device_name, .picked = self.choices.picked(.input) }, recordings.rate, self.file_buffer);
         if (input.problem) |problem| {
             input.close();
             self.say(problem);
@@ -649,6 +654,7 @@ pub const Recorder = struct {
         const current = self.name() orelse return;
         self.position_ms = if (ms >= self.duration_ms) 0 else ms;
         self.player.manner = .{ .percent = speeds[self.speed], .gain = recordings.gainOf(&self.outline) };
+        self.player.output.picked = self.choices.picked(.output);
         self.player.play(self.folder(), current, self.position_ms);
         if (self.player.problem) |problem| self.say(problem);
         self.playing = true;
@@ -703,6 +709,20 @@ pub const Recorder = struct {
         self.stopPlaying();
         self.list.read(self.io, self.folder());
         self.showList(if (self.name()) |current| self.list.find(current) orelse 0 else 0);
+    }
+
+    /// Chooses the output and the microphone. A choice counts for the next note that is recorded or played.
+    fn openAudio(self: *Recorder) void {
+        self.stopPlaying();
+        self.came_from = self.screen;
+        self.audio.open(.of(self.choices, self.may_look), .output);
+        self.screen = .audio;
+    }
+
+    fn handleAudioKey(self: *Recorder, event: kit.KeyEvent) void {
+        if (self.audio.handleKey(event) != .back) return;
+        self.audio.close();
+        self.screen = self.came_from;
     }
 
     /// Another app may have changed the folder meanwhile. The selection stays on its recording.
@@ -950,6 +970,10 @@ pub const Recorder = struct {
             self.handleRenameKey(event);
             return .none;
         }
+        if (self.screen == .audio) {
+            self.handleAudioKey(event);
+            return .none;
+        }
         // A held key moves, but starts, saves, plays, answers and leaves only once. A press
         // always counts, even when the release of the one before never came.
         switch (event.phase()) {
@@ -967,6 +991,10 @@ pub const Recorder = struct {
             if (self.screen == .recording) self.saveTake() else self.startRecording();
             return .none;
         }
+        if (isKey(event, 'a', null) and self.screen != .recording) {
+            self.openAudio();
+            return .none;
+        }
         switch (self.screen) {
             .recording => {
                 if (event.is(.enter)) self.togglePause();
@@ -976,7 +1004,7 @@ pub const Recorder = struct {
                 }
                 return .none;
             },
-            .rename => unreachable,
+            .rename, .audio => unreachable,
             .notes => return self.handleNotesKey(event),
             .list => return self.handleListKey(event),
         }
@@ -985,6 +1013,7 @@ pub const Recorder = struct {
     pub fn tickInterval(self: *const Recorder) ?u32 {
         // Five minutes of sound go through a pipe that holds two seconds.
         if (self.transcriber.speech.isFeeding()) return 50;
+        if (self.screen == .audio) if (self.audio.tickInterval()) |interval| return interval;
         if ((self.take != null and !self.paused) or self.playing) return live_bar_ms;
         if (self.transcriber.speech.isRunning() or self.message != null) return 250;
         return null;
@@ -995,6 +1024,7 @@ pub const Recorder = struct {
             self.message_left_ms -|= elapsed_ms;
             if (self.message_left_ms == 0) self.message = null;
         }
+        if (self.screen == .audio) self.audio.tick(elapsed_ms);
         if (self.input) |*input| {
             const take = &self.take.?;
             const heard = self.hear(elapsed_ms);
@@ -1031,13 +1061,14 @@ pub const Recorder = struct {
     pub fn close(self: *Recorder) void {
         self.saveTake();
         self.stopPlaying();
+        self.audio.close();
         self.transcriber.stop();
     }
 
     /// Puts the app in the state of a sketch of the design, without files: the packing list
     /// with its second sentence selected at 0:03, or seven seconds into a new recording.
     pub fn showSample(self: *Recorder, io: std.Io, sample: SampleView) void {
-        self.* = .{ .io = io, .player = .silent(io), .transcriber = .init(io) };
+        self.* = .{ .io = io, .choices = .{ .io = io, .app = .recorder }, .player = .silent(io), .transcriber = .init(io) };
         const sample_name = "packing-list";
         @memcpy(self.name_buffer[0..sample_name.len], sample_name);
         self.name_len = sample_name.len;
@@ -1212,10 +1243,11 @@ pub const Recorder = struct {
     /// The hints go to the Ui here: some name what Enter does now, so they can't be constant.
     fn hints(self: *const Recorder, ui: *kit.Ui) void {
         // A question gives its own.
-        if (self.asked != null) return;
+        if (self.asked != null or self.screen == .audio) return;
         const play = if (self.playing) "Pause" else "Play";
         ui.hints(switch (self.screen) {
             .recording => &.{ .{ .key = "R/Spc", .action = "Save" }, .{ .key = "Ent", .action = if (self.paused) "Go On" else "Pause" }, .{ .key = "Esc", .action = "Cancel" } },
+            .audio => unreachable,
             .rename => &.{ .{ .key = "Ent", .action = "Rename" }, .{ .key = "Esc", .action = "Back" } },
             .list => &.{ .{ .key = "F/X", .action = "Select" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "R/Spc", .action = "Rec" } },
             .notes => if (self.name() == null)
@@ -1233,6 +1265,7 @@ pub const Recorder = struct {
         if (self.screen == .rename) return ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
         const change: []const kit.widgets.Hint = &.{ .{ .key = "N", .action = "Rename" }, .{ .key = "D", .action = "Delete" } };
         if (self.screen == .list and self.list.count > 0) ui.help(change);
+        if (self.screen != .recording) ui.help(&.{.{ .key = "A", .action = "Audio" }});
         if (self.screen != .notes or self.name() == null) return;
         if (self.transcription != .running and !self.hasOtherText()) ui.help(&.{.{ .key = "T", .action = switch (self.transcription) {
             .unfinished => "Go On Transcribing",
@@ -1249,11 +1282,14 @@ pub const Recorder = struct {
     }
 
     pub fn view(self: *const Recorder, ui: *kit.Ui) void {
+        // The page brings its title and its hints.
+        if (self.screen == .audio) return ui.submit(self.audio.view(ui.builder(), "Recorder / Audio", self.message));
         var title_buffer: [32]u8 = undefined;
         ui.title(switch (self.screen) {
             .notes => "Recorder",
             .recording => "Recorder / Rec",
             .list => "Recorder / List",
+            .audio => unreachable,
             .rename => ui.keepBytes(self.name_field.title("Recorder / Name", &title_buffer)),
         });
         self.hints(ui);
@@ -1262,6 +1298,7 @@ pub const Recorder = struct {
             .recording => self.recordingScreen(ui),
             .list => self.listScreen(ui),
             .rename => self.renameScreen(ui),
+            .audio => unreachable,
         }
         self.help(ui);
         if (self.asked != null) ui.confirmation(&self.question);
@@ -1322,6 +1359,46 @@ fn startEmpty(directory: *const std.testing.TmpDir, buffer: []u8) !*Recorder {
     test_recorder.input_spec = "tone:220:bursts";
     test_recorder.transcriber.speech.configure(.{ .program = "qubix-no-whisper", .model = "/no/such/model.bin" });
     return &test_recorder;
+}
+
+test "A chooses the output and the microphone for Recorder alone, but not during a take" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    var path_buffer: [128]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    defer recorder.close();
+    recorder.choices.path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    try expectHelp(recorder, "A");
+    tap(recorder, 'b');
+    try expectHelp(recorder, "A");
+    for ([_]kit.BuiltInTheme{ .default, .orange }, [_]u8{ 1, 2 }) |built_in, down| {
+        const theme = built_in.load();
+        tap(recorder, 'a');
+        try std.testing.expectEqual(Screen.audio, recorder.screen);
+        for (0..down) |_| tap(recorder, 'x');
+        _ = press(recorder, .{ .named = .enter });
+        ticks(recorder, 3, 100);
+        recorder.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        // R and Space belong to the page, and record nothing.
+        tap(recorder, 'r');
+        tap(recorder, 'c');
+        recorder.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        try std.testing.expect(recorder.take == null and recorder.audio.side == .input);
+        try std.testing.expectEqual(.none, press(recorder, .{ .named = .esc }));
+        try std.testing.expectEqual(Screen.list, recorder.screen);
+    }
+    try std.testing.expect(recorder.choices.picked(.output).app == .device and recorder.choices.picked(.input).app == .system);
+    // What is played from now on goes there.
+    _ = press(recorder, .{ .named = .esc });
+    tap(recorder, 'r');
+    ticks(recorder, 5, 100);
+    tap(recorder, 'a');
+    try std.testing.expectEqual(Screen.recording, recorder.screen);
+    tap(recorder, 'r');
+    recorder.stopPlaying();
+    recorder.playFrom(0);
+    try std.testing.expectEqualStrings("alsa_output.platform-3f902000.hdmi.hdmi-stereo", recorder.player.output.picked.target(.output).?);
 }
 
 /// Checks the folder: every recording is whole, and a part file exists only while recording.

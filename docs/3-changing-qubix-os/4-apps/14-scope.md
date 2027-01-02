@@ -14,6 +14,7 @@ Scope shows a tuner, a waveform and a spectrum of what the microphone hears. [So
 - **Spectrum** shows how strong each frequency is, and holds a peak for one second.
 - **F X** move the **gate** in steps of 6 dB, from -90 to -6 dBFS. dBFS counts down from the loudest value that a sample can have. A quieter sound gives
   `Below the Gate` in place of a note. The spectrum shows the gate as a dashed line.
+- **A** chooses [a microphone](../3-system/09-sound-light-and-radios.md#outputs-and-microphones) for Scope alone, and opens it at once.
 - The line of readings ends in `Live`, `Hold` or `Clip`.
 
 ## Decisions

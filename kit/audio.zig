@@ -21,13 +21,20 @@
 //! afplay chooses one, and none or off chooses silence on purpose, for tests. Without a player,
 //! sound is silent and `problem` says why.
 //!
+//! Which microphone and which output: audio_choice.zig has the choices of the user, and `From` and `Output.picked` bring them here.
+//! parec and pacat get the device with --device. The two microphones of the sound chip are one device, and a `LineKeeper` keeps the
+//! right one on, as the driver changes to that of a plug which may have none.
+//!
 //! What was tried on a CardputerZero is in docs/3-changing-qubix-os/5-hardware.md.
 
 const builtin = @import("builtin");
 const std = @import("std");
+const audio_choice = @import("audio_choice.zig");
+const audio_devices = @import("audio_devices.zig");
 const Command = @import("command.zig").Command;
 const hardware = @import("hardware.zig");
 const paths = @import("paths.zig");
+const settings = @import("settings.zig");
 const wav = @import("wav.zig");
 
 const Map = std.process.Environ.Map;
@@ -79,6 +86,33 @@ pub const Device = struct {
     command: Command,
     /// The first byte of a sample whose second byte has not come yet.
     odd: ?u8 = null,
+    /// Null where the microphone isn't ours to choose, as with QUBIX_AUDIO_DEVICE.
+    line: ?audio_devices.LineKeeper = null,
+};
+
+/// Which microphone an input records from.
+pub const From = struct {
+    /// QUBIX_AUDIO_DEVICE: an ALSA device. Nothing else is chosen then.
+    alsa_device: ?[]const u8 = null,
+    picked: audio_choice.Picked = .{},
+};
+
+/// What the user has chosen for the sound of an app, or for an app without choices of its own. The file is read anew for each
+/// sound, as Settings can have changed it meanwhile.
+pub const Choices = struct {
+    io: std.Io,
+    /// The settings file. Null gives what the system does by itself.
+    path: ?[]const u8 = null,
+    app: ?settings.AudioApp = null,
+
+    /// The path goes into the buffer, which has to stay.
+    pub fn init(app: ?settings.AudioApp, io: std.Io, environment: *const Map, path_buffer: []u8) Choices {
+        return .{ .io = io, .path = settings.path(environment, path_buffer), .app = app };
+    }
+
+    pub fn picked(self: *const Choices, side: audio_choice.Side) audio_choice.Picked {
+        return settings.load(self.io, self.path orelse return .{}).audio(self.app, side);
+    }
 };
 
 pub const Source = union(enum) {
@@ -130,12 +164,22 @@ pub const Input = struct {
     /// Opens what QUBIX_AUDIO_IN asks for, else the microphone. `file_buffer` holds a WAV file
     /// to play, and must live as long as the input.
     pub fn open(io: std.Io, environment: *const Map, rate: u32, file_buffer: []u8) Input {
-        return openSpec(io, inputSpec(environment), environment.get("QUBIX_AUDIO_DEVICE"), rate, file_buffer);
+        return openFor(null, io, environment, rate, file_buffer);
+    }
+
+    /// The same for an app that has a microphone of its own in settings.conf.
+    pub fn openFor(app: ?settings.AudioApp, io: std.Io, environment: *const Map, rate: u32, file_buffer: []u8) Input {
+        var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const choices: Choices = .init(app, io, environment, &path_buffer);
+        return openFrom(io, inputSpec(environment), .{ .alsa_device = environment.get("QUBIX_AUDIO_DEVICE"), .picked = choices.picked(.input) }, rate, file_buffer);
     }
 
     /// Stops the device. Generated samples simply end.
     pub fn close(self: *Input) void {
-        if (self.source == .device) self.source.device.command.stop();
+        if (self.source == .device) {
+            self.source.device.command.stop();
+            if (self.source.device.line) |*line| line.end();
+        }
         self.source = .none;
     }
 
@@ -173,7 +217,10 @@ pub const Input = struct {
     /// The samples that arrived in the last elapsed_ms milliseconds, at most out.len. A
     /// file or a tone makes them as time passes; the device has sent them already.
     pub fn read(self: *Input, elapsed_ms: u32, out: []i16) usize {
-        if (self.source == .device) return self.readDevice(&self.source.device, out);
+        if (self.source == .device) {
+            if (self.source.device.line) |*line| line.tick(elapsed_ms);
+            return self.readDevice(&self.source.device, out);
+        }
         const due = @as(u64, elapsed_ms) * self.rate + self.remainder;
         self.remainder = due % 1000;
         const count: usize = @intCast(@min(due / 1000, out.len));
@@ -201,43 +248,64 @@ const Recorder = enum { parec, arecord };
 
 /// The programs to try for the microphone, in order. Only arecord takes the name of an ALSA
 /// device.
-fn recorders(device_name: ?[]const u8) []const Recorder {
-    return if (device_name == null) &.{ .parec, .arecord } else &.{.arecord};
+fn recorders(alsa_device: ?[]const u8) []const Recorder {
+    return if (alsa_device == null) &.{ .parec, .arecord } else &.{.arecord};
+}
+
+/// The option that names a device for pacat and parec.
+fn deviceOption(buffer: *[140]u8, name: []const u8) []const u8 {
+    return std.fmt.bufPrint(buffer, "--device={s}", .{name}) catch unreachable; // no name is longer than 128 bytes
 }
 
 /// Starts a program that writes raw mono samples at the rate to its standard output.
-fn startRecorder(io: std.Io, recorder: Recorder, rate: u32, device_name: ?[]const u8) !Command {
+fn startRecorder(io: std.Io, recorder: Recorder, rate: u32, from: *const From) !Command {
     var buffer: [24]u8 = undefined;
-    return switch (recorder) {
-        .parec => .start(io, &.{ "parec", "--raw", "--format=s16le", "--channels=1", std.fmt.bufPrint(&buffer, "--rate={d}", .{rate}) catch unreachable, latency_option }, .{}),
-        .arecord => .start(io, &.{
-            "arecord", "-q",                                                        "-t", "raw",                        "-f",          "S16_LE", "-c", "1",
-            "-r",      std.fmt.bufPrint(&buffer, "{d}", .{rate}) catch unreachable, "-D", device_name orelse "default", period_option,
+    var device_buffer: [140]u8 = undefined;
+    switch (recorder) {
+        .parec => {
+            const argv = [_][]const u8{ "parec", "--raw", "--format=s16le", "--channels=1", std.fmt.bufPrint(&buffer, "--rate={d}", .{rate}) catch unreachable, latency_option };
+            const name = from.picked.target(.input) orelse return .start(io, &argv, .{});
+            return .start(io, &(argv ++ [_][]const u8{deviceOption(&device_buffer, name)}), .{});
+        },
+        .arecord => return .start(io, &.{
+            "arecord", "-q",                                                        "-t", "raw",                             "-f",          "S16_LE", "-c", "1",
+            "-r",      std.fmt.bufPrint(&buffer, "{d}", .{rate}) catch unreachable, "-D", from.alsa_device orelse "default", period_option,
         }, .{}),
-    };
+    }
 }
 
 /// Opens the microphone with the first program that is there.
-fn openDevice(io: std.Io, rate: u32, device_name: ?[]const u8) !Device {
+fn openDevice(io: std.Io, rate: u32, from: *const From) !Device {
     var problem: anyerror = error.FileNotFound;
-    for (recorders(device_name)) |recorder| {
-        return .{ .command = startRecorder(io, recorder, rate, device_name) catch |err| {
+    for (recorders(from.alsa_device)) |recorder| {
+        var device: Device = .{ .command = startRecorder(io, recorder, rate, from) catch |err| {
             if (err != error.FileNotFound) problem = err;
             continue;
         } };
+        if (from.alsa_device == null) {
+            // The first samples are a click and some more that apps leave out, so nobody waits for this.
+            device.line = .{ .io = io, .picked = from.picked };
+            device.line.?.begin();
+        }
+        return device;
     }
     return problem;
 }
 
 /// Opens an input from what inputSpec says: a sample, or the microphone for null.
 pub fn openSpec(io: std.Io, spec_text: ?[]const u8, device_name: ?[]const u8, rate: u32, file_buffer: []u8) Input {
+    return openFrom(io, spec_text, .{ .alsa_device = device_name }, rate, file_buffer);
+}
+
+/// The same, with the microphone that the user has chosen.
+pub fn openFrom(io: std.Io, spec_text: ?[]const u8, from: From, rate: u32, file_buffer: []u8) Input {
     var input: Input = .{ .io = io, .rate = rate };
     const text = spec_text orelse {
         if (builtin.os.tag != .linux) {
             input.problem = "There is no microphone.";
             return input;
         }
-        input.source = .{ .device = openDevice(io, rate, device_name) catch |err| {
+        input.source = .{ .device = openDevice(io, rate, &from) catch |err| {
             input.problem = if (err == error.FileNotFound) "Install pulseaudio-utils to record." else "Can't start the recorder.";
             return input;
         } };
@@ -353,6 +421,8 @@ pub const Output = struct {
     /// The app makes no clips, so a player that reads only files is no use.
     stream_only: bool = false,
     choice: Choice = .auto,
+    /// Where pacat plays. An app with a choice of its own sets it before each `open`. The others follow PipeWire's default.
+    picked: audio_choice.Picked = .{},
     /// The tests play samples to a program of their own.
     stand_in: ?[]const []const u8 = null,
     /// The folder for the clips, for a player that reads only files.
@@ -405,10 +475,12 @@ pub const Output = struct {
     /// Starts a player: on the samples of its standard input, or on a file.
     fn start(self: *Output, player: Player, file: ?[]const u8) !Command {
         if (self.stand_in) |argv| return .start(self.io, argv, .{ .input = true, .output = false });
+        var device_buffer: [140]u8 = undefined;
+        const device: ?[]const u8 = if (self.picked.target(.output)) |name| deviceOption(&device_buffer, name) else null;
         // First, as afplay plays files and has no command for a stream.
         if (file) |path| {
             const argv: []const []const u8 = switch (player) {
-                .pacat => &.{ "paplay", path },
+                .pacat => if (device) |option| &.{ "paplay", option, path } else &.{ "paplay", path },
                 .aplay => &.{ "aplay", "-q", path },
                 .play => &.{ "play", "-q", path },
                 .afplay => &.{ "afplay", path },
@@ -426,7 +498,10 @@ pub const Output = struct {
         const channels_option = std.fmt.bufPrint(&channels_option_buffer, "--channels={d}", .{self.channels}) catch unreachable;
         const buffer_option = std.fmt.comptimePrint("--buffer-time={d}", .{aplay_buffer_us});
         const argv: []const []const u8 = switch (player) {
-            .pacat => &.{ "pacat", "--playback", "--raw", "--format=s16le", channels_option, rate_option, latency_option },
+            .pacat => if (device) |option|
+                &.{ "pacat", "--playback", "--raw", "--format=s16le", channels_option, rate_option, latency_option, option }
+            else
+                &.{ "pacat", "--playback", "--raw", "--format=s16le", channels_option, rate_option, latency_option },
             .aplay => &.{ "aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", rate, "-c", channels, buffer_option, "-" },
             .play => &.{ "play", "-q", "--buffer", "2048", "-t", "raw", "-r", rate, "-e", "signed-integer", "-b", "16", "-c", channels, "-L", "-" },
             // The smallest probe, so that it starts with the first samples.
@@ -786,4 +861,60 @@ test "sound off makes no sound and says so, and a missing player is no crash" {
     output.write(&.{ 1, 2, 3 });
     try std.testing.expect(!output.playFile("song.wav"));
     output.close();
+}
+
+test "parec and pacat get the device that an app has chosen, and the sound chip its microphone" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var programs: audio_devices.TestPrograms = undefined;
+    try programs.init("", "");
+    defer programs.deinit();
+    const io = programs.io();
+    const parec = "parec;--raw;--format=s16le;--channels=1;--rate=16000;--latency-msec=50;";
+    const headset: audio_choice.Choice = .{ .device = audio_choice.Device.init("alsa_input.usb-Headset-00.mono", "USB Headset").? };
+    for ([_]audio_choice.Picked{ .{ .system = headset }, .{ .app = headset }, .{ .app = .built_in, .system = headset } }, [_][]const u8{
+        parec,
+        parec ++ "--device=alsa_input.usb-Headset-00.mono;",
+        parec ++ "--device=" ++ audio_choice.own_input ++ ";",
+    }) |picked, expected| {
+        // The jack of this computer isn't asked.
+        var command = try startRecorder(io, .parec, 16000, &.{ .picked = picked });
+        defer command.stop();
+        try programs.expectSaid(expected);
+    }
+    const pacat = "pacat;--playback;--raw;--format=s16le;--channels=1;--rate=8000;--latency-msec=50;";
+    var output: Output = .{ .io = io, .rate = 8000, .choice = .{ .player = .pacat } };
+    defer output.close();
+    output.open();
+    try programs.expectSaid(pacat);
+    output.picked.app = .speaker;
+    output.open();
+    try programs.expectSaid(pacat ++ "--device=" ++ audio_choice.own_output ++ ";");
+    try std.testing.expect(output.playFile("song.wav"));
+    try programs.expectSaid("paplay;--device=" ++ audio_choice.own_output ++ ";song.wav;");
+    // A recording that runs hears of a plug with each read.
+    audio_devices.test_plug = false;
+    var input: Input = .{ .io = io, .rate = 16000, .source = .{ .device = .{
+        .command = try startRecorder(io, .parec, 16000, &.{}),
+        .line = .{ .io = io, .picked = .{}, .jack = audio_devices.testJack, .plug = false },
+    } } };
+    defer input.close();
+    try programs.expectSaid(parec);
+    var out: [8]i16 = undefined;
+    audio_devices.test_plug = true;
+    _ = input.read(100, &out);
+    try programs.expectSaid("amixer;-q;-c;ES8389Audio;cset;name='PGAR Select';Line 1N;");
+}
+
+test "the choices come from the settings file each time" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    const choices: Choices = .{ .io = io, .path = path, .app = .messages };
+    try std.testing.expectEqual(audio_choice.Picked{}, choices.picked(.output));
+    try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = "audio-input headset\nmessages-output speaker\n" });
+    try std.testing.expectEqual(audio_choice.Picked{ .app = .speaker }, choices.picked(.output));
+    try std.testing.expectEqual(audio_choice.Picked{ .system = .headset }, choices.picked(.input));
+    try std.testing.expectEqual(audio_choice.Picked{}, (Choices{ .io = io }).picked(.input));
 }

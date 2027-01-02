@@ -1,7 +1,7 @@
 # Sound, Light, Radios and Power
 
-This page says how Qubix OS changes the volume, the brightness, the radios and the 5 V outputs.
-Source: [device_controls.zig](../../../kit/device_controls.zig), [switches.zig](../../../kit/switches.zig) and
+This page says how Qubix OS changes the volume, the output, the microphone, the brightness, the radios and the 5 V outputs.
+Source: [device_controls.zig](../../../kit/device_controls.zig), [audio_choice.zig](../../../kit/audio_choice.zig), [switches.zig](../../../kit/switches.zig) and
 [caps.zig](../../../kit/caps.zig).
 
 ## What It Does Now
@@ -27,6 +27,21 @@ brightness keys still change the device. No installed app can ask for this.
 [Quick Controls](03-quick-controls.md) and Settings change the same two values. Both show what the device really has, not what
 `settings.conf` says. Your app hears of a change through `pub fn levelChanged(self: *App, level: kit.Level) void`.
 
+### Outputs and Microphones
+
+Settings has an output and a microphone for the system. Messages and Recorder can have both for themselves, and Scope a microphone.
+
+| What Is Chosen | What Is Used |
+| --- | --- |
+| An App's Own Choice | It goes before that of the system. |
+| `System Default`, in an App | The system's choice is used. |
+| `Automatic` for the Output | Bluetooth is used, else USB, else the headphones in the jack, else the speaker. |
+| `Automatic` for the Input | A microphone over Bluetooth or USB is used, else the built-in one. That of the jack never is. |
+| Something That Is Away | The next choice counts: the system's, and then Automatic. The saved one stays for when it is back. |
+| `Speaker`, with a Plug In | The headphones are used, as the plug turns the speaker off. |
+
+**The output and the input never decide about each other.** Earphones without a microphone take the output, and the built-in microphone stays on.
+
 ### Radios and Power
 
 | Switch | How It Is Switched | How Its State Is Read |
@@ -49,6 +64,15 @@ NFC, while the app runs.
 | Choice | Why |
 | --- | --- |
 | The orange keys are the system's, and no app gets them. | They work the same everywhere. |
+| Automatic never uses the microphone of the jack. (Jan 1, 2027) | The device sees a plug, and not whether it has a microphone. Earphones without one would record silence, which was so in Messages (found by the owner). Who has a headset chooses it once. |
+| Qubix OS sets the microphone of the sound chip at the start of each recording, and again when a plug moves meanwhile. | The driver changes it at each plug. A service for it would need to run all the time, and nothing else needs the microphone. |
+| The speaker isn't forced on while a plug is in. | Its switch in the mixer is also the mute of PipeWire. Mute would show a wrong state. |
+| PipeWire keeps the default of the system, and Qubix OS only sets it. | Every program follows it, also official apps and games. |
+| An app names its output to `pacat`, and doesn't move a stream that plays. | It is one option, and PipeWire takes its default when the device is away. |
+| An app has no `Automatic`, only `System Default`. | Automatic is what the system does without a choice. To work it out for one app, each sound would first wait for a list of the devices. |
+| The choices of all apps are in `settings.conf`. | There is one file to read, and Settings, Messages, Recorder and Scope share one page for it. |
+| `Now` says what PipeWire says that it uses. | Automatic is PipeWire's choice, so the page can't be wrong about it. |
+| Before a new default is set, the old ones are cleared. | PipeWire remembers them all, and would go back to one from before instead of to Automatic. |
 | Keyboard gets the volume keys. | There they are for the computer that it controls. |
 | The screen never waits for `wpctl`, the program that sets the volume. | It takes a moment, and a held key would stop the picture. |
 | Only what changed is written. | A volume of 34% stays 34% while you change the brightness. In the same way Home, Settings and Music write only the values that they changed into `settings.conf`, and take over the others. While the file can't be read, none of them writes it. |
@@ -70,6 +94,29 @@ NFC, while the app runs.
   notice, so apps in every language show it. On Linux an app reads the keyboard itself, so its kit drops these keys.
 - **Keyboard** has `takes_volume` in [apps.zig](../../../system/apps.zig). The system then opens it with `QUBIX_VOLUME_KEYS=app`.
 
+### How a Choice Is Carried Out
+
+| Part | What It Does |
+| --- | --- |
+| [audio_choice.zig](../../../kit/audio_choice.zig) | It has the choices and the rules above, reads the lists of `pactl`, and starts nothing. |
+| [audio_devices.zig](../../../kit/audio_devices.zig) | It asks `pactl` every 3 seconds while a page shows the devices, sets the default, and keeps the right microphone on. |
+| [audio_page.zig](../../../kit/audio_page.zig) | It is the page of Settings and of the three apps. |
+| [audio.zig](../../../kit/audio.zig) | It reads the choices from `settings.conf` at the start of each sound, and gives them to `parec` and `pacat`. |
+
+- **The default of the system** is set with `pactl set-default-sink` and `set-default-source`. For Automatic `wpctl clear-default` takes it back, and PipeWire chooses by its [priorities](../5-hardware.md#checked-on-a-device). Whether a screen at the HDMI port can win over the speaker is to check.
+- **An app's own device** is the option `--device` of `parec`, `pacat` and `paplay`.
+- **The speaker and the headphones** are one output for PipeWire. The plug decides between them.
+- **The two microphones of the sound chip** are one input for PipeWire. `amixer` chooses between them with `PGAL Select` and `PGAR Select`, which the driver [sets at each plug](../5-hardware.md#checked-on-a-device). The user is in the group `audio`, so it needs no password.
+  While `kit.audio.Input` records, it looks for a plug ten times a second and sets the microphone again. The driver has always set it by then, as it does so before Linux reports the plug. For about 0.1 s the recording can have the other microphone, with a click.
+- **When something fails,** the recording goes on with the microphone that the driver chose. Without `amixer`, without the jack of this device, or with `QUBIX_AUDIO_DEVICE` nothing is set.
+- **A program that isn't ours** and records by itself gets what the chip has: at a plug the driver's choice. Settings sets the right one at once when Input is changed, until the plug moves.
+- **Two apps that record at the same time** share the sound chip. With different choices of its two microphones the app that started last decides, until the plug moves.
+- **A `settings.conf` from a backup** has the choice, and PipeWire may not. Choosing it again in Settings sets both.
+
+In `settings.conf` the lines are `audio-output` and `audio-input`, and the same with `messages`, `recorder` and `scope` in front. The values are `automatic`, `system`, `speaker`, `headphones`, `built-in`, `headset`, or `device` with the name in PipeWire and a label. What isn't known counts as no choice. Versions before keep the lines.
+
+### The Display at the Start
+
 **Waking the Display:** To sleep, the stock launcher turns the backlight off. Newer versions also switch the panel off and keep the
 processor at its lowest speed. Stopped at that moment, it leaves the device like that. So Qubix OS wakes the display when it starts: it
 switches the panel on, gives a backlight at 0 the brightness of `settings.conf`, and sets the processor's `powersave` back to `ondemand` where
@@ -81,8 +128,10 @@ it may.
 | --- | --- |
 | `QUBIX_WPCTL` | It names a program in place of `wpctl`, which gets the same arguments. |
 | `QUBIX_BACKLIGHT` | It names a folder in place of the backlight, with `brightness` and `max_brightness`. |
+| `QUBIX_AUDIO_IN`, `QUBIX_AUDIO_OUT` | They name a source and a player. See [Sample Hardware](../../2-making-apps/06-qubix-command.md#sample-hardware). |
+| `QUBIX_AUDIO_DEVICE` | It names a device of ALSA to record from. Then no choice of a microphone counts. |
 
-Both also work in the emulator, and the tests use them.
+All work in the emulator. There the page of the outputs has invented devices, and changes nothing on your computer.
 
 ### The Power of a Cap
 
@@ -144,6 +193,8 @@ one left.
 
 ## Tested
 
+- **Outputs and microphones** (Jan 1, 2027): The rules, the lists, the arguments of each program and a plug that moves during a recording were tested headless, with stand-ins for the programs and the jack. On the device the code of the kit listed the devices within 0.6 s and recorded from the built-in microphone, also with Headset Microphone chosen and no plug.
+  Setting and clearing the default input worked there by hand. Nothing was plugged in, and the screens weren't used there. **Earphones, a headset, Bluetooth, USB and HDMI haven't been tried.** They are in the [Hardware Tests](../6-hardware-tests.md#23-outputs-and-microphones).
 - **The orange keys** were tested headless, not yet on the device. The key codes and the commands of `wpctl` are [checked there](../5-hardware.md#checked-on-a-device).
 - **The radios and 5 V outputs** were tested headless with stand-ins. Turning them off is still to try on the device, in
   [test 9](../6-hardware-tests.md#9-settings).

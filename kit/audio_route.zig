@@ -2,12 +2,13 @@
 //! know, as what is right for the small speaker is far too loud in headphones.
 //!
 //! PipeWire plays on the output that is chosen, but single streams can be on another one. An app can't tell easily which stream is
-//! its own. So the speaker counts only when the chosen output and every stream are on the device's own sound chip, and no plug
+//! its own. So the speaker counts only when the output that the app plays on and every stream are on the device's own sound chip, and no plug
 //! is in it. The plug is a switch of an input device. Nothing here changes a setting. Whatever isn't sure is unknown, and an app takes
 //! that like headphones: also a USB sound card, which can be a headset.
 
 const builtin = @import("builtin");
 const std = @import("std");
+const audio_choice = @import("audio_choice.zig");
 const Command = @import("command.zig").Command;
 const Dir = std.Io.Dir;
 
@@ -36,6 +37,17 @@ const no_output = "4294967295";
 /// The chosen output, all outputs, and all streams, with a line between them.
 const question = "pactl get-default-sink && echo - && pactl list short sinks && echo - && pactl list short sink-inputs";
 
+/// Whether an output with this name is among those of the answer.
+fn isListed(outputs: []const u8, name: []const u8) bool {
+    var lines = std.mem.tokenizeScalar(u8, outputs, '\n');
+    while (lines.next()) |line| {
+        var words = std.mem.splitScalar(u8, line, '\t');
+        _ = words.first();
+        if (std.mem.eql(u8, words.next() orelse continue, name)) return true;
+    }
+    return false;
+}
+
 const Sink = enum {
     unknown,
     own,
@@ -46,13 +58,16 @@ const Sink = enum {
         return if (std.mem.startsWith(u8, name, own_output)) .own else .unknown;
     }
 
-    /// Where the sound goes by the answer to the question.
-    fn of(answer: []const u8) Sink {
+    /// Where the sound goes by the answer to the question. `wanted` is the output that the app names to its player. When it is
+    /// away, PipeWire takes the default.
+    fn of(answer: []const u8, wanted: ?[]const u8) Sink {
         var parts = std.mem.splitSequence(u8, answer, "\n-\n");
-        const chosen: Sink = .parse(parts.first());
+        const default = parts.first();
+        const listed = parts.next() orelse "";
+        const chosen: Sink = .parse(if (wanted) |name| (if (isListed(listed, name)) name else default) else default);
         if (chosen != .own) return chosen;
         // An output has its number, its name and more, with tabs in between.
-        var outputs = std.mem.tokenizeScalar(u8, parts.next() orelse return .unknown, '\n');
+        var outputs = std.mem.tokenizeScalar(u8, listed, '\n');
         const own = while (outputs.next()) |line| {
             var words = std.mem.splitScalar(u8, line, '\t');
             const number = words.first();
@@ -88,7 +103,7 @@ fn findJack(io: std.Io, classes: []const u8, buffer: *[32]u8) ?[]const u8 {
 }
 
 /// Whether headphones are in the plug. Null when that can't be read.
-fn hasHeadphones(io: std.Io) ?bool {
+pub fn hasHeadphones(io: std.Io) ?bool {
     if (builtin.os.tag != .linux) return null;
     var buffer: [32]u8 = undefined;
     const name = findJack(io, "/sys/class/input", &buffer) orelse return null;
@@ -109,6 +124,8 @@ pub const Route = struct {
     may_look: bool = false,
     /// The question, as the arguments of sh. The tests ask something else.
     question: []const u8 = question,
+    /// What the app has chosen for its sound. It stays over `look` and `close`.
+    picked: audio_choice.Picked = .{},
     sink: Sink = .unknown,
     has_headphones: ?bool = null,
     asking: ?Command = null,
@@ -159,7 +176,7 @@ pub const Route = struct {
                 const code = command.ended() orelse break;
                 self.asking = null;
                 self.known_ms = self.asked_ms;
-                self.sink = if (code == 0) .of(self.answer[0..self.length]) else .unknown;
+                self.sink = if (code == 0) .of(self.answer[0..self.length], self.picked.target(.output)) else .unknown;
                 return;
             };
             if (count == 0) break;
@@ -183,7 +200,7 @@ pub const Route = struct {
     /// Forgets the place.
     pub fn close(self: *Route) void {
         if (self.asking) |*command| command.stop();
-        self.* = .{ .io = self.io, .may_look = self.may_look, .question = self.question };
+        self.* = .{ .io = self.io, .may_look = self.may_look, .question = self.question, .picked = self.picked };
     }
 };
 
@@ -245,7 +262,30 @@ test "one stream on another output is enough to be unsure" {
         .{ "alsa_output.platform-sound.stereo-fallback\n-\n" ++ outputs, .unknown },
         .{ "alsa_output.platform-sound.stereo-fallback\n-\n-\n", .unknown },
         .{ "", .unknown },
-    }) |case| try std.testing.expectEqual(case[1], Sink.of(case[0]));
+    }) |case| try std.testing.expectEqual(case[1], Sink.of(case[0], null));
+}
+
+test "an app that names its output is where that is, and not at the default" {
+    const outputs = "57\talsa_output.platform-sound.stereo-fallback\tPipeWire\n80\tbluez_output.02_00_00_00_00_01.1\tPipeWire\n81\talsa_output.usb-DAC-00.analog-stereo\tPipeWire\n";
+    const own = audio_choice.own_output ++ "\n-\n" ++ outputs ++ "-\n";
+    const bluetooth = "bluez_output.02_00_00_00_00_01.1\n-\n" ++ outputs ++ "-\n";
+    for ([_]struct { []const u8, []const u8, Sink }{
+        // Headphones are connected, and the app stays on the speaker.
+        .{ bluetooth, audio_choice.own_output, .own },
+        .{ bluetooth ++ "90\t57\t89\n", audio_choice.own_output, .own },
+        // Something else plays in them. Nobody can tell which stream is ours.
+        .{ bluetooth ++ "90\t57\t89\n91\t80\t90\n", audio_choice.own_output, .unknown },
+        .{ own, "bluez_output.02_00_00_00_00_01.1", .bluetooth },
+        .{ own, "alsa_output.usb-DAC-00.analog-stereo", .unknown },
+        // One that is away leaves the sound at the default.
+        .{ own, "bluez_output.02_00_00_00_00_02.1", .own },
+        .{ bluetooth, "alsa_output.usb-Gone-00.analog-stereo", .bluetooth },
+        .{ bluetooth, "bluez_output", .bluetooth },
+    }) |case| try std.testing.expectEqual(case[2], Sink.of(case[0], case[1]));
+    var route: Route = .{ .io = std.testing.io, .picked = .{ .app = .speaker } };
+    route.look();
+    route.close();
+    try std.testing.expectEqualStrings(audio_choice.own_output, route.picked.target(.output).?);
 }
 
 /// Ticks until the output is the expected one.

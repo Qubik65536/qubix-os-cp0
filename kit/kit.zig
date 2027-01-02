@@ -1,6 +1,7 @@
 //! The kit: the library that apps for Qubix OS are built with.
 
 const app = @import("app.zig");
+const audio_page = @import("audio_page.zig");
 const canvas = @import("canvas.zig");
 const child = @import("child.zig");
 const command = @import("command.zig");
@@ -37,6 +38,10 @@ pub const apt = @import("apt.zig");
 pub const battery = @import("battery.zig");
 /// Sound in and out through the system's programs, such as arecord and aplay.
 pub const audio = @import("audio.zig");
+/// Which output and which microphone are used: the choices and the rules. See audio_choice.zig.
+pub const audio_choice = @import("audio_choice.zig");
+/// What PipeWire has to choose from, and how a choice is carried out. See audio_devices.zig.
+pub const audio_devices = @import("audio_devices.zig");
 /// Whether sound comes from the speaker or goes to headphones. See audio_route.zig.
 pub const audio_route = @import("audio_route.zig");
 /// Which cap an app has found: for the lock screen. See cap_record.zig.
@@ -105,6 +110,8 @@ pub const version: []const u8 = @import("config").version;
 pub const app_interface: ?u32 = @import("config").app_interface;
 
 pub const Action = app.Action;
+/// The page that chooses an output and a microphone, for Settings and for one app. See audio_page.zig.
+pub const AudioPage = audio_page.AudioPage;
 /// The bindings of a screen: for each action its key and the hint that names it.
 pub const Bindings = ui.bindings.Bindings;
 pub const Binding = ui.bindings.Binding;
@@ -378,5 +385,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, audio_route, battery, canvas, cap_record, caps, child, clipboard, command, cover, date, dbus, debian, dial, event, example, fitting, font, front, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, relay, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, audio_choice, audio_devices, audio_page, audio_route, battery, canvas, cap_record, caps, child, clipboard, command, cover, date, dbus, debian, dial, event, example, fitting, font, front, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, relay, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }

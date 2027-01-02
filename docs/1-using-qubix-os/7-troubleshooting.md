@@ -40,7 +40,13 @@ This page says what to do about what you see. Messages are written as the screen
 | `--%` | The battery doesn't answer. Restart the device. Until the charge is back, no new warning comes and the device doesn't turn off by itself, so keep the charger connected. |
 | The device turned off by itself. | The battery was at 3% or less. Connect the charger. Wait until the screen is dark and the red light on the left side is off. A charging light may stay on. Then slide the power switch off, and on again. If the screen stays lit, see [When It Doesn't Turn Off](3-home-screen.md#when-it-doesnt-turn-off). |
 | `The screenshot wasn't saved.` | See whether the storage is full: Settings, Device, Storage. |
-| There is no sound. | Press Fn+A in case it is muted, and Fn+D for louder. |
+| There is no sound. | Press Fn+A in case it is muted, and Fn+D for louder. Then look at Settings, Sound, [Output](5-settings.md#choose-the-output-and-the-microphone): the line `Now` says where the sound goes. |
+| The speaker is silent with a plug in the jack. | The device turns it off, and no setting changes that. Pull the plug out. |
+| Recordings are silent, or nobody hears you. | Open Settings, Sound, Input and choose **Built-in Microphone**. Many earphones have no microphone. Messages and Recorder can have a choice of their own, under Audio. |
+| The microphone of your headset isn't used. | Plug it in and choose **Headset Microphone** in Settings, Sound, Input. The device can't see by itself whether a plug has one. |
+| An output or a microphone says `Away`. | It isn't connected. Something else is used meanwhile, and it comes back by itself. |
+| `PipeWire didn't take the change.` | The device went away just then, or the sound service has just started. Press Enter again. |
+| `PipeWire doesn't answer.` | It is the sound service. Wait half a minute after the start. If that doesn't help, restart the device. |
 
 ## Apps
 

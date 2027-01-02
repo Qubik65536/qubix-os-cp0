@@ -1,6 +1,6 @@
 //! The audio scope's three views of the same input: the tuner, the waveform and the spectrum.
 //! Space freezes the samples, so that every view shows the same instant; Z and C change the
-//! view, F and X raise and lower the gate below which no note is shown.
+//! view, F and X raise and lower the gate below which no note is shown. A chooses the microphone.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -116,6 +116,14 @@ fn drawGrid(canvas: *kit.Canvas, theme: *const kit.Theme, box: kit.Rect) void {
 pub const Scope = struct {
     io: std.Io,
     input: kit.audio.Input,
+    /// The page that chooses the microphone for this app.
+    audio: kit.AudioPage = .{},
+    is_choosing: bool = false,
+    choices: kit.audio.Choices,
+    /// Whether the devices here may be asked for.
+    may_look: bool = false,
+    /// Opens the input again with the new microphone. Null in tests and pictures.
+    openInput: ?*const fn () kit.audio.Input = null,
     mode: View = .tuner,
     frozen: bool = false,
     /// Samples have come since the start.
@@ -137,7 +145,7 @@ pub const Scope = struct {
     example_reached: bool = false,
 
     pub fn init(self: *Scope, io: std.Io, input: kit.audio.Input) void {
-        self.* = .{ .io = io, .input = input };
+        self.* = .{ .io = io, .input = input, .choices = .{ .io = io, .app = .scope } };
     }
 
     /// Takes new samples into the ring.
@@ -211,7 +219,32 @@ pub const Scope = struct {
         kit.example.done();
     }
 
+    /// The microphone runs all the time, so a new one is opened at once.
+    fn handleAudioKey(self: *Scope, event: kit.KeyEvent) void {
+        switch (self.audio.handleKey(event)) {
+            .none => {},
+            .back => {
+                self.audio.close();
+                self.is_choosing = false;
+            },
+            .changed => if (self.openInput) |open| {
+                self.input.close();
+                self.input = open();
+            },
+        }
+    }
+
+    /// Before the app ends: the microphone stops with it.
+    pub fn close(self: *Scope) void {
+        self.input.close();
+        self.audio.close();
+    }
+
     pub fn handleKey(self: *Scope, event: kit.KeyEvent) kit.Action {
+        if (self.is_choosing) {
+            self.handleAudioKey(event);
+            return .none;
+        }
         if (!event.down) return .none;
         const character: u8 = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
         // Held keys go on changing the view and the gate, but freeze and leave only once.
@@ -219,6 +252,11 @@ pub const Scope = struct {
             if (event.is(.esc)) return .quit;
             // Without samples there is no moment to hold, and the reason has to stay on the screen.
             if (event.is(.space) or character == ' ') self.frozen = !self.frozen and self.has_samples and self.hasSound();
+        }
+        if (character == 'a' and !event.repeat and !event.ctrl and !event.alt) {
+            self.audio.open(.of(self.choices, self.may_look), .input);
+            self.is_choosing = true;
+            return .none;
         }
         const before = self.mode;
         const views = std.enums.values(View).len;
@@ -234,12 +272,13 @@ pub const Scope = struct {
     }
 
     pub fn tickInterval(self: *const Scope) ?u32 {
-        if (self.input.source == .none) return null;
+        if (self.input.source == .none) return if (self.is_choosing) self.audio.tickInterval() else null;
         // Frozen, the input is still read, so that the microphone's output never backs up.
         return if (self.frozen) 200 else 50;
     }
 
     pub fn tick(self: *Scope, elapsed_ms: u32) void {
+        if (self.is_choosing) self.audio.tick(elapsed_ms);
         // All that has arrived: what is left in the microphone's pipe would show late, and a full
         // pipe stops it.
         var elapsed = elapsed_ms;
@@ -397,10 +436,12 @@ pub const Scope = struct {
     }
 
     pub fn view(self: *const Scope, ui: *kit.Ui) void {
+        if (self.is_choosing) return ui.submit(self.audio.view(ui.builder(), "Scope / Audio", null));
         ui.title(self.mode.title());
         if (self.hasSound()) ui.hint("Spc", if (self.frozen) "Live" else "Hold");
         ui.hint("Z/C", "View");
         ui.hint("F/X", "Gate");
+        ui.help(&.{.{ .key = "A", .action = "Microphone" }});
         ui.pages(std.enums.values(View).len, @backingInt(self.mode));
         if (!self.hasSound()) {
             const detail = ui.print("{s} Open Scope again to retry.", .{self.input.problem.?});
@@ -432,6 +473,46 @@ var test_canvas: kit.Canvas = .{};
 
 fn press(scope: *Scope, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     return scope.handleKey(.{ .key = key, .down = true });
+}
+
+/// The input that the test below opens again.
+fn testInput() kit.audio.Input {
+    opened += 1;
+    return kit.audio.openSpec(std.testing.io, "tone:440", null, rate, &.{});
+}
+var opened: usize = 0;
+
+test "A chooses the microphone for Scope alone, and it is opened again at once" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |built_in| {
+        const theme = built_in.load();
+        test_scope.init(io, testInput());
+        defer test_scope.close();
+        test_scope.openInput = testInput;
+        test_scope.choices.path = path;
+        opened = 0;
+        _ = press(&test_scope, .{ .character = 'a' });
+        try std.testing.expect(test_scope.is_choosing and test_scope.audio.side == .input);
+        // There is no output to choose, so Z and C do nothing, and the keys of Scope neither.
+        _ = press(&test_scope, .{ .character = 'c' });
+        try std.testing.expect(test_scope.mode == .tuner and test_scope.audio.side == .input);
+        _ = press(&test_scope, .{ .character = 'f' });
+        _ = press(&test_scope, .{ .character = 'f' });
+        _ = press(&test_scope, .{ .character = 'x' });
+        _ = press(&test_scope, .{ .named = .enter });
+        test_scope.tick(50);
+        test_scope.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        try std.testing.expectEqual(1, opened);
+        const saved = kit.settings.load(io, path);
+        try std.testing.expect(saved.scope_input == .built_in and saved.audio_input == .automatic);
+        try std.testing.expectEqual(.none, press(&test_scope, .{ .named = .esc }));
+        try std.testing.expect(!test_scope.is_choosing);
+        try std.testing.expectEqual(.quit, press(&test_scope, .{ .named = .esc }));
+    }
 }
 
 /// As if the system opened the app for this example of its tour, or for none with "".

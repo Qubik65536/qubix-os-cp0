@@ -6,6 +6,8 @@ This page says what changed for people who use Qubix OS. The newest version is a
 
 - **Set by Network** in Settings turns off and on again without an error. Before, Linux asked for the password in a window that nobody could see, and gave up after 25 seconds. Now Settings asks for it.
 - **Long Messages** show whole, on several lines where they need them, in every app. They also stay for as long as it takes to read them.
+- **Output and Microphone:** Settings has **Output** and **Input** under Sound. Each can be Automatic or a device that is there, and they are chosen apart. Messages and Recorder can have both for themselves, and Scope a microphone. [Settings](docs/1-using-qubix-os/5-settings.md#choose-the-output-and-the-microphone) says how.
+- **Earphones without a Microphone** no longer turn off the built-in microphone in Messages, Recorder and Scope.
 
 ## 0.1.3
 

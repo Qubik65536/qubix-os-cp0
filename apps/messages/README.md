@@ -100,7 +100,7 @@ What is quieter than −50 dBFS counts as a pause and changes the gain neither u
 | Speaker | −10 dBFS | −1 dBFS | 24 dB |
 | Headphones, or not known | −20 dBFS | −9 dBFS | 12 dB |
 
-[audio_route.zig](../../kit/audio_route.zig) finds out where. It is the speaker only when PipeWire's chosen output and every stream are on the device's own sound chip, and Linux says that no plug is in the headphone jack. While a turn plays, it looks at the jack ten times a second,
+[audio_route.zig](../../kit/audio_route.zig) finds out where. It is the speaker only when the output that Messages plays on and every stream are on the device's own sound chip, and Linux says that no plug is in the headphone jack. While a turn plays, it looks at the jack ten times a second,
 and asks PipeWire again 0.5 s after the last question. So Bluetooth headphones that connect in the middle of a turn, or a stream that moves, are usually noticed after about 0.6 s. The gain then drops at once and not slowly.
 On a busy device the answer can be late. So an answer that it is the speaker only counts for 0.9 s from its question on, and then the place is unknown and quiet until the next answer.
 

@@ -223,7 +223,10 @@ The private channels are our own design, and no other app has them.
 | When the sound leaves the speaker and something still waits for the player, the player starts again without it. | It was made for the speaker, and a player that has fallen behind would bring it to headphones a second or two later. A part of a word is lost, also when only the answer was late. When nothing waits, the player goes on, because a new start would only add a gap. |
 | That it is the speaker counts for 0.9 s from the question on. Without a new answer the turn gets quiet. | A busy PipeWire could leave headphones loud for more than two seconds. A usual answer takes about 0.14 s, so on the speaker this rarely happens. |
 | Headphones get about 10 dB less, and so does an output that isn't known. | Too loud in an ear does harm. |
-| The mixer of the device stays as it is. | It belongs to every app, and louder settings there would also make Music louder. |
+| The loudness in the mixer of the device stays as it is. | It belongs to every app, and louder settings there would also make Music louder. |
+| Messages can have an output and a microphone of its own, in the row **Audio** of Channels. (Jan 1, 2027) | Chat and Talk have no free key: one is for typing, and Talk has only Space, Tab and Esc. Region and Your Name are in the same list. |
+| A new choice counts from the next turn on. | A turn that changes its output in the middle would lose a part of a word. |
+| The leveler follows the output that Messages names, and not the one of the system. | With headphones as the system's output and the speaker for Messages, the voice would be too quiet, and the other way round too loud in an ear. When that output goes away, the one of the system counts. |
 | The bars show how loud the turn is, 200 ms each. | A row of low bars means that the microphone hears nothing. |
 
 ## How It Works
@@ -247,8 +250,10 @@ The private channels are our own design, and no other app has them.
 - **A real LoRa cap** took the settings and gave them back, changed between Public and private in 23 ms, and sent one packet of 67 bytes. Nobody received it (Dec 26, 2026).
 - Listening to speech on the device, and private channels and speech between two devices **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
+- **The page Audio** (Jan 1, 2027) was tested headless, in both themes, with invented devices. A turn that comes in after a choice names that output to the player and to the leveler. Nobody has tried it with headphones: see [Hardware Tests](../6-hardware-tests.md#23-outputs-and-microphones).
+
 ## Ideas
 
-Hearing Public and private channels over LoRa in turn, sending a position, a volume of its own, and choosing the microphone aren't built.
+Hearing Public and private channels over LoRa in turn, sending a position, and a volume of its own aren't built.
 
 **Next:** [Listener](08-listener.md) · **Back:** [The Design of the Apps](README.md)

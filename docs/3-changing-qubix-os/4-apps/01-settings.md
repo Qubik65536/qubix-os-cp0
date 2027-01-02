@@ -15,7 +15,7 @@ Settings changes everything that belongs to the device. [Source](../../../apps/s
 | Group | What It Has |
 | --- | --- |
 | Display | Brightness, Screen Timeout, Theme |
-| Sound | Volume, Mute |
+| Sound | Volume, Mute, [Output and Input](../3-system/09-sound-light-and-radios.md#outputs-and-microphones) |
 | Wireless | Wi-Fi, Networks, Bluetooth, Bluetooth Devices, Airplane Mode |
 | Wired | Ethernet, ADB |
 | Keys | Key Repeat, External Keyboards |
@@ -37,6 +37,10 @@ Settings changes everything that belongs to the device. [Source](../../../apps/s
 - **After a change the new value shows at once.** Then Settings reads everything from Linux again, from the start, as a reading that was on its way can be from before the change. Networks does the same with its list.
 - **When Linux wants a password,** the prompt opens over the page that is open by then, as it has the keys. A question of that page waits below it.
 
+- **Output and Input** open a page with what is there now. Their rows say what Automatic uses, such as `Automatic (Speaker)`. When a choice can't be used, they say what is used `for Now`.
+
+![Output lists Automatic, Headphones and a screen at the HDMI port.](../../pictures/settings-output.png)
+
 ## Decisions
 
 These are from Dec 22, 2026, unless another date is there.
@@ -46,6 +50,7 @@ These are from Dec 22, 2026, unless another date is there.
 | Ten groups stand in one list that scrolls, each with a summary. | You go only one level deep, and the list answers most questions without opening a group. |
 | Up to five choices show as a segmented control, and a level shows as a slider. Each page has a line that says what it is for. | What Z, C and Enter do shows before you press them. |
 | The group of the radios is called **Wireless**, and **Wired** is its opposite. | Networks and Bluetooth Devices belong there too. |
+| Output and Input are two rows with a page each, and not a segmented control. (Jan 1, 2027) | Devices come and go, and have long names. |
 | A theme is named after its main colour, `#56728B` or `#FF7E30`. In `settings.conf` it keeps the name of its file, `default` or `orange`. (Dec 29, 2026) | The name says exactly what you get, and a saved choice of an older version still counts. |
 | **Tab** opens the menu of a network or a device. | It is the key for the menu of a tile on Home. |
 | Networks and devices look for new ones by themselves. | There is no extra key to learn. |
@@ -81,6 +86,8 @@ The [README of the app](../../../apps/settings/README.md) says how it works: the
   were read. Looking for updates worked, with the password.
 - These **haven't been tried there**: joining and forgetting a network, turning a radio, the 5 V outputs or ADB off, setting the clock, and
   installing updates. The [Hardware Tests](../6-hardware-tests.md) have the steps.
+
+- **Output and Input** (Jan 1, 2027) were tested **headless**, with stand-ins for `pactl`, `wpctl` and `amixer`. What was tried on the device is on the page of [Sound](../3-system/09-sound-light-and-radios.md#tested).
 
 ## Ideas
 

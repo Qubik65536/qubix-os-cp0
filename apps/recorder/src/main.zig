@@ -16,6 +16,7 @@ const max_file_size = 16 << 20;
 // Too large for the stack: the transcript, the program's output and a file to play back.
 var recorder: Recorder = undefined;
 var audio_file: [max_file_size]u8 = undefined;
+var settings_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
 
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
@@ -27,9 +28,10 @@ pub fn main(init: std.process.Init) !void {
     recorder.input_spec = kit.audio.inputSpec(environment);
     recorder.device_name = environment.get("QUBIX_AUDIO_DEVICE");
     recorder.file_buffer = &audio_file;
-    var settings_path: [512]u8 = undefined;
+    recorder.choices = .init(.recorder, io, environment, &settings_path);
+    recorder.may_look = kit.hardware.mayUse(environment);
     var settings_text: [kit.settings.max_file_size + 1]u8 = undefined;
-    const settings = if (kit.settings.path(environment, &settings_path)) |path|
+    const settings = if (recorder.choices.path) |path|
         kit.settings.readLines(io, path, &settings_text) catch null
     else
         null;

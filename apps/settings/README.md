@@ -27,6 +27,8 @@ There are two kinds of settings:
 
 Volume, brightness and the radios go through `DeviceControls` of the kit: `wpctl` of the sound server PipeWire, the file `brightness` of the backlight in `/sys`, and `nmcli`, `rfkill` and `bluetoothctl`. The outputs of 5 volts are files in `/sys/class/leds`.
 
+Output and Input are the page `AudioPage` of the kit. It asks `pactl` for the devices, and sets the default with `pactl` and `wpctl` and the microphone with `amixer`: see [Sound](../../docs/3-changing-qubix-os/3-system/09-sound-light-and-radios.md#how-a-choice-is-carried-out).
+
 ### A Change to the System
 
 No program is waited for: `kit.Job` starts it, and the app looks every 100 ms whether it has ended. `change.zig` goes through these steps:

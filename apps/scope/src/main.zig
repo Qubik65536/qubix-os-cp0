@@ -13,12 +13,21 @@ const max_file_size = 16 << 20;
 // Too large for the stack: the samples, the spectrum and a file to play back.
 var scope: scopes.Scope = undefined;
 var audio_file: [max_file_size]u8 = undefined;
+var settings_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
+var program: std.process.Init = undefined;
+
+/// The microphone that is chosen for this app, or the stand-in.
+fn openInput() kit.audio.Input {
+    return .openFor(.scope, program.io, program.environ_map, scopes.rate, &audio_file);
+}
 
 pub fn main(init: std.process.Init) !void {
-    const environment = init.environ_map;
-    scope.init(init.io, kit.audio.Input.open(init.io, environment, scopes.rate, &audio_file));
-    // The microphone stops with the app.
-    defer scope.input.close();
+    program = init;
+    scope.init(init.io, openInput());
+    scope.openInput = openInput;
+    scope.choices = .init(.scope, init.io, init.environ_map, &settings_path);
+    scope.may_look = kit.hardware.mayUse(init.environ_map);
+    defer scope.close();
     try kit.run(init, &scope);
 }
 

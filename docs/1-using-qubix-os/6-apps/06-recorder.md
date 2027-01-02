@@ -21,6 +21,7 @@ said; this is called **Timed Notes**.
 | **N** | Give the recording a name. |
 | **D** | Delete the recording. |
 | **B** | Open the list of recordings. There F X choose, Enter opens, N and D work too, and Esc goes back. |
+| **A** | Choose the output and the microphone. |
 | **Esc** | Leave Recorder. |
 
 ## How To
@@ -44,6 +45,13 @@ selected. Press Esc a second time to discard it. Holding Esc doesn't.
 3. Press **S** to play faster. Voices stay as high as they are.
 
 A quiet recording is played louder. The file stays as it is.
+
+### Choose the Microphone and the Output
+
+Press **A**. **Z** and **C** change between Output and Input, and **Enter** takes the selected one. It is only for Recorder, and counts for the next recording or the next time you play.
+`System Default` is what you [chose in Settings](../5-settings.md#choose-the-output-and-the-microphone).
+
+While it records, **A** does nothing. Earphones that you plug in then don't change the microphone.
 
 ### Name or Delete a Recording
 
@@ -153,7 +161,7 @@ The originals stay as they are. `-n` leaves out a file whose name is already tak
 | `The speech program was stopped.` | The memory was probably full. Do the same. What was written so far is kept. |
 | `The speech model can't be read.` | The download was probably cut short. Do step 3 again. |
 | `The transcription failed.` | Run `~/.local/share/whisper/whisper-cli --help` in Terminal. If it names `libgomp.so.1`, do step 1. |
-| `There is no speech in this recording.` | Speak nearer to the microphone. |
+| `There is no speech in this recording.` | Speak nearer to the microphone. If you chose the microphone of a headset with **A**, its plug may have none: take the built-in one. |
 | `Another text has this name.` | A file of yours has the name that the text would get. Rename the recording with **N**, then press **T**. If your file came while the text was being written, both are kept, and the screen says where the new one is. |
 | `Another text is there. Both are kept.` | The same happened to a recording that isn't open. The new text is in `~/recordings`, with a number after the name. |
 | `The text file is too large.` | The file beside the recording has more than 180 KB. Recorder leaves it as it is, so **N** and **D** change only the recording. To see the text again, move some of your notes to another file and open the recording again. |
