@@ -98,6 +98,11 @@ impl View {
         &self.battle
     }
 
+    /// Keeps the first wave away for one more step.
+    pub fn hold_wave(&mut self) {
+        self.battle.hold_wave();
+    }
+
     /// Takes a key that drives or fires. False for any other key.
     pub fn handle_key(&mut self, key: &Key) -> bool {
         let is_plain = !key.ctrl && !key.alt;

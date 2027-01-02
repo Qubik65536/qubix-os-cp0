@@ -9,7 +9,7 @@ mod scene;
 
 use std::fmt::Write;
 
-use arcade::{Button, Choice, Game, Note, Pad, Picture, Shell, Sound, Store, Wave, STEP_MS};
+use arcade::{guide, Button, Choice, Game, Lesson, Note, Pad, Picture, Shell, Sound, Store, Wave, STEP_MS};
 use qubix::{Canvas, Hint, Rect, Theme};
 
 use rules::{Event, Held, Order, Rules};
@@ -52,18 +52,71 @@ fn notes(event: Event) -> &'static [Note] {
     }
 }
 
+/// The lessons for which the well is prepared.
+const LINE: usize = 3;
+const FOUR_LINES: usize = 4;
+const LESSONS: &[Lesson] = &[
+    Lesson::read(&[
+        "Pieces fall into a well.",
+        "A line without a gap goes away.",
+        "The game ends when the well is full.",
+    ]),
+    Lesson::keys(
+        &["Z and C move the piece, or A and D.", "Hold one, and the piece runs."],
+        "Move it with Z, and then with C.",
+        &[Button::Left, Button::Right],
+    ),
+    Lesson::keys(
+        &["K and L turn it, left and right.", "They are under your right thumb."],
+        "Turn it with K, and then with L.",
+        &[Button::Letter('k'), Button::Letter('l')],
+    ),
+    Lesson::game(
+        &[
+            "The outline shows where it will land.",
+            "F drops it there. W and Space do too,",
+            "and then you can't move it any more.",
+            "X or S only makes it fall faster.",
+        ],
+        "Drop it into the gap with F.",
+    ),
+    Lesson::game(
+        &[
+            "Four lines at once give the most.",
+            "So leave one column free, and wait",
+            "for a long piece: turn it, move it",
+            "over the column, and drop it.",
+        ],
+        "Press L, hold C, and drop it with F.",
+    ),
+    Lesson::keys(
+        &[
+            "E keeps a piece for later, and gives",
+            "you the one that you kept before.",
+            "It works once until a piece lands.",
+        ],
+        "Keep this piece with E.",
+        &[Button::Letter('e')],
+    ),
+    Lesson::read(&[
+        "Look at Next before you drop, and",
+        "keep the ground flat: a hole costs",
+        "more than a line gives.",
+    ]),
+    guide::LAST,
+];
+
 /// What a key asks for when it goes down.
-fn order(button: Button, letter: Option<char>) -> Option<Order> {
+fn order(button: Button) -> Option<Order> {
     Some(match button {
-        // F is a direction in the other games. W and the upper arrow still turn.
-        Button::Up if letter == Some('f') => Order::Drop,
+        // Up is the hard drop with each of its keys, so that W is never another key than F. Only K and L turn.
+        Button::Up | Button::Space => Order::Drop,
         Button::Left => Order::Left,
         Button::Right => Order::Right,
         // The keys lie side by side, as the ways to turn do.
         Button::Letter('k') => Order::TurnLeft,
-        Button::Letter('l') | Button::Up => Order::TurnRight,
+        Button::Letter('l') => Order::TurnRight,
         Button::Letter('e') => Order::Hold,
-        Button::Space => Order::Drop,
         _ => return None,
     })
 }
@@ -73,6 +126,8 @@ struct Brickfall {
     rules: Rules,
     message: String,
     message_ms: u32,
+    /// The lines that were full when the lesson began.
+    lines_before: u32,
 }
 
 impl Brickfall {
@@ -97,9 +152,11 @@ impl Game for Brickfall {
     const CHOICES: usize = 1;
     const ENDS: &'static [&'static str] = &["The well is full."];
 
+    const LESSONS: &'static [Lesson] = LESSONS;
+
     fn load(store: &Store) -> Brickfall {
         let start = STARTS.iter().position(|(_, level, _)| *level == store.number("level")).unwrap_or(0);
-        Brickfall { start, rules: Rules::new(1, 1), message: String::with_capacity(16), message_ms: 0 }
+        Brickfall { start, rules: Rules::new(1, 1), message: String::with_capacity(16), message_ms: 0, lines_before: 0 }
     }
 
     fn choice(&self, _row: usize) -> Choice {
@@ -129,8 +186,8 @@ impl Game for Brickfall {
         &[
             ("Z/C", "Move. Hold to run. A and D too."),
             ("X", "Hold to fall faster. S too."),
-            ("K/L", "Turn left or right. W: right."),
-            ("F", "Hard drop at once. Space too."),
+            ("K/L", "Turn left, or turn right."),
+            ("F", "Hard drop. W and Space too."),
             ("E", "Hold a piece for later."),
         ]
     }
@@ -142,8 +199,8 @@ impl Game for Brickfall {
 
     fn step(&mut self, pad: &mut Pad, sound: &Sound) {
         self.message_ms = self.message_ms.saturating_sub(STEP_MS);
-        while let Some((button, letter)) = pad.take_with_letter() {
-            if let Some(order) = order(button, letter) {
+        while let Some(button) = pad.take() {
+            if let Some(order) = order(button) {
                 self.rules.obey(order);
             }
         }
@@ -162,6 +219,25 @@ impl Game for Brickfall {
 
     fn let_go(&mut self) {
         self.rules.let_go();
+    }
+
+    fn begin_lesson(&mut self, lesson: usize) {
+        self.lines_before = self.rules.lines;
+        match lesson {
+            LINE => self.rules.prepare(1, 3..7),
+            FOUR_LINES => self.rules.prepare(4, 9..10),
+            _ => self.rules.prepare(0, 0..0),
+        }
+    }
+
+    fn has_learned(&mut self, lesson: usize) -> bool {
+        let wanted = if lesson == FOUR_LINES { 4 } else { 1 };
+        let is_done = self.rules.lines >= self.lines_before + wanted;
+        // The piece went somewhere else, so there is a new one for another try.
+        if !is_done && self.rules.is_spent() {
+            self.begin_lesson(lesson);
+        }
+        is_done
     }
 
     fn end(&self) -> Option<&'static str> {
@@ -210,26 +286,43 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_do_what_the_hints_say_and_f_drops() {
+    fn the_keys_do_what_the_hints_say_and_every_key_for_up_drops() {
         let ordered = |key: Key| {
             let mut pad = Pad::default();
             pad.handle(&key);
-            let (button, letter) = pad.take_with_letter().unwrap();
-            order(button, letter)
+            order(pad.take().unwrap())
         };
         for (letter, wanted) in
             [('z', Order::Left), ('a', Order::Left), ('c', Order::Right), ('D', Order::Right), ('k', Order::TurnLeft)]
         {
             assert_eq!(ordered(Key::typed(letter)), Some(wanted));
         }
-        for right in [Key::typed('l'), Key::typed('w'), Key::named(key::UP)] {
-            assert_eq!(ordered(right), Some(Order::TurnRight));
-        }
-        for drop in [Key::typed('f'), Key::typed('F'), Key::named(key::SPACE)] {
+        assert_eq!(ordered(Key::typed('l')), Some(Order::TurnRight));
+        for drop in [Key::typed('f'), Key::typed('W'), Key::named(key::UP), Key::named(key::SPACE)] {
             assert_eq!(ordered(drop), Some(Order::Drop));
         }
         assert_eq!(ordered(Key::typed('e')), Some(Order::Hold));
         // Enter is right above Space, so a slip there must do nothing.
         assert_eq!(ordered(Key::named(key::ENTER)), None);
+    }
+
+    #[test]
+    fn the_guide_prepares_wells_that_its_keys_solve() {
+        for (lesson, keys) in [(LINE, "f"), (FOUR_LINES, "lccccccf")] {
+            let mut game = Brickfall::load(&Store::at(None, ""));
+            game.begin_lesson(lesson);
+            assert!(!game.has_learned(lesson));
+            for letter in keys.chars() {
+                let mut pad = Pad::default();
+                pad.handle(&Key::typed(letter));
+                game.rules.obey(order(pad.take().unwrap()).unwrap());
+            }
+            assert!(game.has_learned(lesson), "{lesson}");
+        }
+        // A piece in the wrong place brings another try.
+        let mut game = Brickfall::load(&Store::at(None, ""));
+        game.begin_lesson(FOUR_LINES);
+        game.rules.obey(Order::Drop);
+        assert!(!game.has_learned(FOUR_LINES) && !game.rules.is_spent());
     }
 }

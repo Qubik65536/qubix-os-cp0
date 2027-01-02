@@ -10,10 +10,10 @@ mod signal;
 
 use std::fmt::Write;
 
-use arcade::{Button, Choice, Game, Note, Pad, Picture, Shell, Sound, Store, Wave, STEP_MS};
+use arcade::{guide, Button, Choice, Game, Lesson, Note, Pad, Picture, Shell, Sound, Store, Wave, STEP_MS};
 use qubix::{Canvas, Hint, Rect, Theme};
 
-use rules::{Event, Rules, AMBULANCE_LATE, QUEUE_TOO_LONG};
+use rules::{Event, Kind, Rules, AMBULANCE_LATE, QUEUE_TOO_LONG};
 use signal::Phase;
 
 /// How long a message such as Too Late stays.
@@ -51,6 +51,53 @@ const OVER: [Note; 3] = [
 
 /// The shifts to start at: the name, the shift, and where the best score stands.
 const STARTS: [(&str, u32, &str); 3] = [("Shift 1", 1, "best-1"), ("Shift 4", 4, "best-4"), ("Shift 8", 8, "best-8")];
+
+/// The lessons for which somebody has to come.
+const THROUGH: usize = 3;
+const AMBULANCE_LESSON: usize = 4;
+const TOW_LESSON: usize = 5;
+const LESSONS: &[Lesson] = &[
+    Lesson::read(&[
+        "You have the lights of a crossing.",
+        "Let everybody through in time.",
+        "A lane that stays full is a strike,",
+        "and the third strike ends the game.",
+    ]),
+    Lesson::keys(
+        &["F or W is green for north and south.", "C or D is green for east and west.", "North is up, as on a map."],
+        "Press C, and then F.",
+        &[Button::Right, Button::Up],
+    ),
+    Lesson::keys(
+        &["Who turns left has an own light.", "X or S is for north and south,", "and Z or A for east and west."],
+        "Press X, and then Z.",
+        &[Button::Down, Button::Left],
+    ),
+    Lesson::game(
+        &[
+            "The bars at the edge show how full",
+            "the lanes are. Give the longest one",
+            "green, and wait for the whole group:",
+            "each change costs time.",
+        ],
+        "Let five vehicles through.",
+    ),
+    Lesson::game(
+        &["A cross marks an ambulance. It must", "not stand for more than 9 seconds.", "Enter gives it the way."],
+        "Press Enter for the ambulance.",
+    ),
+    Lesson::game(
+        &["A mark is a car that broke down.", "Nobody gets past it. L tows it away."],
+        "Press L to tow the car.",
+    ),
+    Lesson::read(&[
+        "Space goes to the other road at once.",
+        "K is Rush: all drive faster while",
+        "the charge lasts. Save it for when",
+        "two lanes are nearly full.",
+    ]),
+    guide::LAST,
+];
 
 fn notes(event: Event) -> &'static [Note] {
     match event {
@@ -91,6 +138,8 @@ struct Gridlock {
     message_ms: u32,
     /// Steps since the start, for what blinks.
     ticks: u32,
+    /// The vehicles that were through when the lesson began.
+    passed_before: u32,
 }
 
 impl Gridlock {
@@ -129,9 +178,18 @@ impl Game for Gridlock {
     const CHOICES: usize = 1;
     const ENDS: &'static [&'static str] = &[QUEUE_TOO_LONG, AMBULANCE_LATE];
 
+    const LESSONS: &'static [Lesson] = LESSONS;
+
     fn load(store: &Store) -> Gridlock {
         let start = STARTS.iter().position(|(_, shift, _)| *shift == store.number("shift")).unwrap_or(0);
-        Gridlock { start, rules: Rules::new(1, 1), message: String::with_capacity(16), message_ms: 0, ticks: 0 }
+        Gridlock {
+            start,
+            rules: Rules::new(1, 1),
+            message: String::with_capacity(16),
+            message_ms: 0,
+            ticks: 0,
+            passed_before: 0,
+        }
     }
 
     fn choice(&self, _row: usize) -> Choice {
@@ -182,6 +240,24 @@ impl Game for Gridlock {
         while let Some(event) = self.rules.events.take_first() {
             sound.play(notes(event));
             self.say(event);
+        }
+    }
+
+    fn begin_lesson(&mut self, lesson: usize) {
+        self.passed_before = self.rules.passed;
+        match lesson {
+            AMBULANCE_LESSON => self.rules.prepare(Kind::Ambulance),
+            TOW_LESSON => self.rules.prepare(Kind::Car),
+            _ => {}
+        }
+    }
+
+    fn has_learned(&mut self, lesson: usize) -> bool {
+        match lesson {
+            THROUGH => self.rules.passed >= self.passed_before + 5,
+            AMBULANCE_LESSON => self.rules.siren.is_some(),
+            TOW_LESSON => self.rules.tow_wait > 0.0,
+            _ => false,
         }
     }
 

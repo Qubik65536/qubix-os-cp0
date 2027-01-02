@@ -113,7 +113,7 @@ impl Menu {
             Hint { key: "Ent", action: "Start" },
             Hint { key: "Z/C", action: "Map" },
             Hint { key: "M", action: "Sound" },
-            Hint { key: "Fn+H", action: "Keys" },
+            Hint { key: "Fn+H", action: "Help" },
         ];
         canvas.hint_bar(&hints, 0, 0);
     }

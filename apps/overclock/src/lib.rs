@@ -9,7 +9,7 @@ mod task;
 
 use std::fmt::Write;
 
-use arcade::{Button, Choice, Game, Note, Pad, Picture, Repeat, Shell, Sound, Store, Wave, STEP_MS};
+use arcade::{guide, Button, Choice, Game, Lesson, Note, Pad, Picture, Repeat, Shell, Sound, Store, Wave, STEP_MS};
 use qubix::{Canvas, Hint, Rect, Theme};
 
 use rules::{reaped_points, Clock, Event, Rules};
@@ -81,6 +81,71 @@ const OVER: [Note; 3] = [
 /// The waves to start at: the name, the wave, and where the best score stands.
 const STARTS: [(&str, u32, &str); 3] = [("Wave 1", 1, "best-1"), ("Wave 4", 4, "best-4"), ("Wave 8", 8, "best-8")];
 
+/// The lessons that the rules know the end of.
+const DONE_LESSON: usize = 2;
+const ZOMBIES: usize = 5;
+const LESSONS: &[Lesson] = &[
+    Lesson::read(&[
+        "You are the scheduler: two cores",
+        "run tasks, and you choose which.",
+        "SLA falls when somebody waits for too",
+        "long. The game is over at 0%.",
+    ]),
+    Lesson::keys(
+        &[
+            "Z or A sends the chosen task to C0,",
+            "the core at the left. C or D sends it",
+            "to C1, the core at the right.",
+        ],
+        "Press Z, and then C.",
+        &[Button::Left, Button::Right],
+    ),
+    Lesson::game(
+        &[
+            "A task that is done gives points, and",
+            "then its core says Idle. Send it the",
+            "next one: no task starts by itself.",
+        ],
+        "Get three tasks done.",
+    ),
+    Lesson::keys(
+        &[
+            "F and X choose a task, or W and S.",
+            "RT and its seconds are a deadline,",
+            "so it goes first. CPU can wait.",
+            "A stripe blinks when it is urgent.",
+        ],
+        "Press X, and then F.",
+        &[Button::Down, Button::Up],
+    ),
+    Lesson::keys(
+        &[
+            "Space doubles the clock, and tasks",
+            "give half more points. But it heats",
+            "the cores: press it again to stop.",
+            "K is slow, and cools them down.",
+        ],
+        "Press Space, and then K.",
+        &[Button::Space, Button::Letter('k')],
+    ),
+    Lesson::game(
+        &[
+            "Each cross in PID is a zombie: a task",
+            "that is done but keeps its place.",
+            "Enter clears all. Many at once give",
+            "far more points.",
+        ],
+        "Clear the zombies with Enter.",
+    ),
+    Lesson::read(&[
+        "C0 or C1 beside a task is the core",
+        "that still has its data. Send it",
+        "there: it runs half as fast again,",
+        "and the combo grows twice as fast.",
+    ]),
+    guide::LAST,
+];
+
 /// The sound of an event. `multiplier` is what a task is worth now.
 fn notes(event: Event, multiplier: u32) -> &'static [Note] {
     match event {
@@ -111,6 +176,8 @@ struct Overclock {
     /// The message on the screen may not be replaced, and this one comes after it.
     is_kept: bool,
     next: Option<Event>,
+    /// The tasks that were done when the lesson began.
+    done_before: u32,
 }
 
 impl Overclock {
@@ -198,6 +265,8 @@ impl Game for Overclock {
     const CHOICES: usize = 1;
     const ENDS: &'static [&'static str] = &["The SLA is broken."];
 
+    const LESSONS: &'static [Lesson] = LESSONS;
+
     fn load(store: &Store) -> Overclock {
         let start = STARTS.iter().position(|(_, wave, _)| *wave == store.number("wave")).unwrap_or(0);
         Overclock {
@@ -208,6 +277,7 @@ impl Game for Overclock {
             message_ms: 0,
             is_kept: false,
             next: None,
+            done_before: 0,
         }
     }
 
@@ -264,6 +334,21 @@ impl Game for Overclock {
         while let Some(event) = self.rules.events.take_first() {
             sound.play(notes(event, self.rules.multiplier()));
             self.say(event);
+        }
+    }
+
+    fn begin_lesson(&mut self, lesson: usize) {
+        self.done_before = self.rules.done;
+        if lesson == ZOMBIES {
+            self.rules.prepare_zombies();
+        }
+    }
+
+    fn has_learned(&mut self, lesson: usize) -> bool {
+        match lesson {
+            DONE_LESSON => self.rules.done >= self.done_before + 3,
+            ZOMBIES => self.rules.zombies.is_empty(),
+            _ => false,
         }
     }
 

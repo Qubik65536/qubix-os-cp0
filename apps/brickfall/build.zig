@@ -15,6 +15,6 @@ pub fn build(b: *std.Build) void {
     arcade.addGame(b, .{
         .name = "brickfall",
         // The choices, a game with a restart out of the pause, the keys, and then back to the menu and out.
-        .keys = taps("c x enter z k l e") ++ "key down x\n" ++ taps("space p r") ++ "key up x\n" ++ taps("help esc m p esc esc esc"),
+        .keys = taps("enter enter esc esc c x enter z k l e") ++ "key down x\n" ++ taps("space p x enter") ++ "key up x\n" ++ taps("help esc m p esc esc esc f enter esc"),
     });
 }

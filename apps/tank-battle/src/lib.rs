@@ -12,6 +12,7 @@ mod menu;
 mod net;
 mod noises;
 mod play;
+mod practice;
 mod screen;
 mod shared;
 mod two;
@@ -23,6 +24,7 @@ use qubix::{key, Action, Canvas, Context, Key, Render};
 
 use help::Help;
 use menu::Menu;
+use practice::Practice;
 use screen::{Next, Screen};
 use shared::Shared;
 
@@ -35,7 +37,22 @@ struct App {
 
 impl App {
     fn new(shared: Shared) -> App {
-        App { shared, screen: Screen::Menu(Menu::new(0)), help: None }
+        let is_new = shared.is_guide_new();
+        let mut app = App { shared, screen: Screen::Menu(Menu::new(0)), help: None };
+        if is_new {
+            app.open_guide();
+        }
+        app
+    }
+
+    /// Opens the guide. A game that runs waits for its end in a pause.
+    fn open_guide(&mut self) {
+        self.help = None;
+        let waiting = match std::mem::replace(&mut self.screen, Screen::Menu(Menu::new(0))) {
+            Screen::Play(play) => Some(play),
+            _ => None,
+        };
+        self.screen = Screen::Practice(Box::new(Practice::new(waiting)));
     }
 
     fn go(&mut self, next: Next) -> Action {
@@ -43,6 +60,10 @@ impl App {
             Next::Stay => Action::Stay,
             Next::Open(screen) => {
                 self.screen = screen;
+                Action::Stay
+            }
+            Next::Guide => {
+                self.open_guide();
                 Action::Stay
             }
             Next::Quit => {
@@ -72,6 +93,8 @@ impl Render for App {
         if let Some(help) = self.help.as_mut().filter(|_| key.down) {
             if App::is_sound_key(key) {
                 self.shared.toggle_sound();
+            } else if help.has_guide && key.is(key::ENTER) && !key.repeat && !key.ctrl && !key.alt {
+                self.open_guide();
             } else if !help.handle_key(key) {
                 self.help = None;
             }
@@ -80,7 +103,9 @@ impl Render for App {
         if key.down && key.is(key::HELP) && !key.ctrl && !key.alt {
             if !key.repeat {
                 self.screen.rest();
-                self.help = Some(Help::default());
+                // The guide has its own way on, so its keys don't lead to it again.
+                let has_guide = matches!(self.screen, Screen::Menu(_) | Screen::Play(_));
+                self.help = Some(Help::new(has_guide));
             }
             return Action::Stay;
         }
@@ -118,11 +143,11 @@ qubix::render_app!(App);
 
 #[cfg(test)]
 mod tests {
-    use super::App;
+    use super::{App, Shared};
     use crate::draw::palette::tests::themes;
     use crate::screen::Screen;
     use crate::shared::tests::quiet;
-    use arcade::Random;
+    use arcade::{Random, Sound, Store};
     use qubix::{key, Action, Canvas, Key, Render};
 
     fn press(app: &mut App, key: Key) -> bool {
@@ -150,7 +175,14 @@ mod tests {
         press(&mut app, Key::named(key::ENTER));
         assert!(matches!(app.screen, Screen::Play(_)) && app.tick_interval().is_some());
         show(&mut app);
-        assert!(!press(&mut app, Key::named(key::ESC)) && !press(&mut app, Key::named(key::ESC)));
+        // Esc pauses and goes on, and the last row of the pause leaves.
+        for _ in 0..3 {
+            assert!(!press(&mut app, Key::named(key::ESC)) && matches!(app.screen, Screen::Play(_)));
+            show(&mut app);
+        }
+        press(&mut app, Key::typed('f'));
+        press(&mut app, Key::named(key::ENTER));
+        assert!(matches!(app.screen, Screen::Menu(_)));
         press(&mut app, Key::typed('x'));
         press(&mut app, Key::named(key::ENTER));
         assert!(matches!(app.screen, Screen::Two(_)));
@@ -173,6 +205,28 @@ mod tests {
         press(&mut app, Key::named(key::ESC));
         assert!(app.help.is_none() && matches!(app.screen, Screen::Play(_)));
         show(&mut app);
+    }
+
+    #[test]
+    fn the_guide_opens_at_first_and_from_the_keys_and_the_game_waits_behind_it() {
+        let mut app = App::new(Shared::new(Store::at(None, ""), Sound::silent()));
+        assert!(matches!(app.screen, Screen::Practice(_)));
+        show(&mut app);
+        press(&mut app, Key::named(key::ESC));
+        assert!(matches!(app.screen, Screen::Menu(_)) && !app.shared.is_guide_new());
+        press(&mut app, Key::named(key::ENTER));
+        for key in [key::HELP, key::ENTER] {
+            press(&mut app, Key::named(key));
+            show(&mut app);
+        }
+        assert!(matches!(app.screen, Screen::Practice(_)) && app.help.is_none());
+        press(&mut app, Key::named(key::ESC));
+        assert!(matches!(app.screen, Screen::Play(_)) && app.tick_interval().is_none(), "the game is still paused");
+        // The other player would wait.
+        app.screen = Screen::Two(Box::new(crate::two::Two::new()));
+        press(&mut app, Key::named(key::HELP));
+        press(&mut app, Key::named(key::ENTER));
+        assert!(matches!(app.screen, Screen::Two(_)) && app.help.is_some());
     }
 
     #[test]

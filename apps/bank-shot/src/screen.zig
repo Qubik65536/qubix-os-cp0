@@ -1,10 +1,11 @@
 //! The Bank Shot screen: the arena in a frame, the rover, and its beam drawn cell by cell as it
-//! travels. The title counts the receivers lit. M opens the menu with the other arenas.
+//! travels. The title counts the receivers lit. Esc opens the menu with the other arenas.
 
 const std = @import("std");
 const kit = @import("kit");
 const arena = @import("arena.zig");
 const generator = @import("generator.zig");
+const guides = @import("guide.zig");
 const levels = @import("levels.zig");
 const menus = @import("menu.zig");
 
@@ -120,6 +121,27 @@ fn drawSegment(canvas: *kit.Canvas, from: [2]i32, to: [2]i32, color: kit.Color) 
     }, color);
 }
 
+/// What each lesson of the guide waits for, where it isn't only read.
+const Goal = enum(usize) { shoot = 1, move = 2, light = 3, _ };
+
+const lessons = [_]guides.Lesson{
+    .{ .text = &.{ "Light all receivers, the round", "targets, with the beam of the rover.", "The beam flies straight, and each", "slanted mirror turns it by a corner.", "A wall stops it." } },
+    .{ .text = &.{ "Space fires. Follow the beam from the", "rover from mirror to mirror." }, .task = "Fire with Space, and watch the beam." },
+    .{ .text = &.{ "Z and C turn the rover. F drives it", "ahead and X back. So do A, D, W, S." }, .task = "Turn with Z, then drive with F." },
+    .{ .text = &.{ "A receiver that is lit stays lit.", "Trace the way back from the next one", "to find the place to shoot from.", "Enter puts all back to the start." }, .task = "Light both receivers." },
+    .{ .text = &.{ "Par is the fewest keys there are:", "each turn, each cell and each shot", "is one. Enter opens the next arena,", "and the menu has harder ones." } },
+    guides.last,
+};
+
+/// The guide with an arena of its own. That of the game waits aside, with its steps.
+const Practice = struct {
+    guide: guides.Guide = .{ .lessons = &lessons },
+    arena: Arena,
+    steps: u16,
+    has_turned: bool = false,
+    has_driven: bool = false,
+};
+
 pub const BankShot = struct {
     arena: Arena = .{},
     /// The keys of the shortest solution of this arena.
@@ -131,6 +153,7 @@ pub const BankShot = struct {
     beam_ms: u32 = 0,
     landed: bool = false,
     menu: ?Menu = null,
+    practice: ?Practice = null,
     /// Which arena this is, and what was done before.
     progress: levels.Progress = .{},
     /// Without a file nothing is kept, as in the snapshots.
@@ -159,7 +182,7 @@ pub const BankShot = struct {
         if (self.landed) return;
         self.beam_ms = beamSteps(beam) * ms_per_cell;
         self.landed = true;
-        if (self.arena.land(beam) and self.arena.isComplete()) self.progress.finish(self.steps);
+        if (self.arena.land(beam) and self.arena.isComplete() and self.practice == null) self.progress.finish(self.steps);
     }
 
     fn startOver(self: *BankShot) void {
@@ -188,6 +211,7 @@ pub const BankShot = struct {
         self.keeper.file = file;
         self.progress = self.keeper.load();
         self.setUp();
+        if (!self.progress.has_seen_guide) self.openGuide();
     }
 
     /// The arena as the design pictures it. For the documentation's snapshot.
@@ -204,14 +228,106 @@ pub const BankShot = struct {
         return bank_shot;
     }
 
-    fn menuKey(self: *BankShot, menu: *Menu, event: kit.KeyEvent) void {
-        switch (menu.handleKey(event)) {
+    fn startPractice(self: *BankShot) void {
+        self.arena = .init(arena.classic);
+        self.steps = 0;
+        self.beam = null;
+        self.landed = false;
+    }
+
+    fn openGuide(self: *BankShot) void {
+        self.practice = .{ .arena = self.arena, .steps = self.steps };
+        self.startPractice();
+    }
+
+    /// The arena from before is back.
+    fn putBack(self: *BankShot) void {
+        const practice = self.practice orelse return;
+        self.startPractice();
+        self.arena = practice.arena;
+        self.steps = practice.steps;
+        self.practice = null;
+    }
+
+    /// Nothing that happens here counts.
+    fn practiceKey(self: *BankShot, practice: *Practice, event: kit.KeyEvent) void {
+        const guide = &practice.guide;
+        switch (guide.handleKey(event)) {
             .stay => return,
-            .close => {},
+            .begin => {
+                practice.has_turned = false;
+                practice.has_driven = false;
+                return self.startPractice();
+            },
+            .leave => {
+                self.putBack();
+                self.progress.has_seen_guide = true;
+                return;
+            },
+            .play => {},
+        }
+        if (event.repeat and event.is(.space)) return;
+        const was = .{ self.arena.facing, self.arena.rover };
+        if (event.is(.enter)) {
+            if (!event.repeat) self.startPractice();
+        } else if (event.is(.space)) {
+            self.finishBeam();
+            self.fire();
+        } else {
+            self.finishBeam();
+            _ = self.move(event);
+            practice.has_turned = practice.has_turned or self.arena.facing != was[0];
+            practice.has_driven = practice.has_driven or !self.arena.rover.eql(was[1]);
+        }
+        if (guide.at == @backingInt(Goal.move) and practice.has_turned and practice.has_driven) guide.finish();
+        self.judge();
+    }
+
+    /// Tells the guide when a beam has done what its lesson asks for.
+    fn judge(self: *BankShot) void {
+        const practice = &(self.practice orelse return);
+        if (!self.landed) return;
+        switch (@as(Goal, @fromBackingInt(practice.guide.at))) {
+            .shoot => practice.guide.finish(),
+            .light => if (self.arena.isComplete()) practice.guide.finish(),
+            else => {},
+        }
+    }
+
+    fn menuKey(self: *BankShot, menu: *Menu, event: kit.KeyEvent) kit.Action {
+        const choice = menu.handleKey(event);
+        if (choice == .stay) return .none;
+        self.menu = null;
+        switch (choice) {
+            .stay, .close => {},
             .start_over => self.startOver(),
+            .guide => self.openGuide(),
+            .quit => return .quit,
             .open => |level| self.open(level),
         }
-        self.menu = null;
+        return .none;
+    }
+
+    /// Turns or drives the rover. False when the key does neither, or something is in the way.
+    fn move(self: *BankShot, event: kit.KeyEvent) bool {
+        const key: u8 = switch (event.key) {
+            .character => |character| std.ascii.toLower(character),
+            .named => |named| switch (named) {
+                .up => 'f',
+                .down => 'x',
+                .left => 'z',
+                .right => 'c',
+                else => return false,
+            },
+        };
+        switch (key) {
+            // The left thumb lies on W, A, S and D.
+            'z', 'a', 'c', 'd' => self.arena.turn(key == 'c' or key == 'd'),
+            'f', 'w', 'x', 's' => if (!self.arena.drive(key == 'f' or key == 'w')) return false,
+            else => return false,
+        }
+        self.beam = null;
+        return true;
     }
 
     fn arenaKey(self: *BankShot, event: kit.KeyEvent) void {
@@ -230,41 +346,24 @@ pub const BankShot = struct {
             self.menu = .{ .game = "Bank Shot", .progress = self.progress, .par = self.par, .is_unsaved = self.keeper.is_unsaved };
             return;
         }
-        const key: u8 = switch (event.key) {
-            .character => |character| std.ascii.toLower(character),
-            .named => |named| switch (named) {
-                .up => 'f',
-                .down => 'x',
-                .left => 'z',
-                .right => 'c',
-                else => return,
-            },
-        };
-        switch (key) {
-            // The left thumb lies on W, A, S and D.
-            'z', 'a', 'c', 'd' => self.arena.turn(key == 'c' or key == 'd'),
-            'f', 'w', 'x', 's' => if (!self.arena.drive(key == 'f' or key == 'w')) return,
-            else => return,
-        }
-        self.count();
-        self.beam = null;
+        if (self.move(event)) self.count();
     }
 
     pub fn handleKey(self: *BankShot, event: kit.KeyEvent) kit.Action {
         if (!event.down or event.ctrl or event.alt) return .none;
-        if (self.menu) |*menu| {
-            self.menuKey(menu, event);
-        } else if (event.is(.esc)) {
-            if (event.repeat) return .none;
-            // So that a last beam on its way counts.
-            self.finishBeam();
-            self.keeper.keep(&self.progress, self.arena.isComplete());
-            return .quit;
+        var action: kit.Action = .none;
+        if (self.practice) |*practice| {
+            self.practiceKey(practice, event);
+            if (self.practice != null) return .none;
+        } else if (self.menu) |*menu| {
+            action = self.menuKey(menu, event);
+            // The arena of the guide isn't the one of the progress.
+            if (self.practice != null) return .none;
         } else self.arenaKey(event);
         self.keeper.keep(&self.progress, self.arena.isComplete());
         // It may be saved only now, after a failure.
         if (self.menu) |*menu| menu.is_unsaved = self.keeper.is_unsaved;
-        return .none;
+        return action;
     }
 
     pub fn tickInterval(self: *const BankShot) ?u32 {
@@ -277,6 +376,7 @@ pub const BankShot = struct {
         self.beam_ms +|= elapsed_ms;
         if (self.beam_ms >= beamSteps(beam) * ms_per_cell) {
             self.finishBeam();
+            if (self.practice != null) return self.judge();
             self.keeper.keep(&self.progress, self.arena.isComplete());
         }
     }
@@ -303,7 +403,6 @@ pub const BankShot = struct {
 
     const fire_hint: kit.widgets.Hint = .{ .key = "Spc", .action = "Fire" };
     const reset_hint: kit.widgets.Hint = .{ .key = "Ent", .action = "Reset" };
-    const leave_hint: kit.widgets.Hint = .{ .key = "Esc", .action = "Back" };
     const move_hints = [_]kit.widgets.Hint{
         .{ .key = "Z/C", .action = "Turn" },
         .{ .key = "F/X", .action = "Drive" },
@@ -315,7 +414,7 @@ pub const BankShot = struct {
 
     /// The keys that the hint bar has no room for, for the help.
     fn otherKeys(self: *const BankShot) []const kit.widgets.Hint {
-        return if (self.arena.isComplete()) &(move_hints ++ .{ fire_hint, leave_hint }) else &.{ reset_hint, leave_hint };
+        return if (self.arena.isComplete()) &(move_hints ++ .{ fire_hint, menus.other_menu_hint }) else &.{ reset_hint, menus.other_menu_hint };
     }
 
     /// The receivers lit of all, and on other arenas than Classic the code before them.
@@ -339,9 +438,15 @@ pub const BankShot = struct {
         for (layout.receivers(), self.arena.lit[0..layout.receiver_count]) |cell, is_lit| drawReceiver(canvas, theme, centre(cell), is_lit);
         drawRover(canvas, theme, centre(self.arena.rover), self.arena.facing);
 
+        if (self.practice) |*practice| {
+            kit.widgets.drawTitleBar(canvas, theme, "Bank Shot", context.status);
+            practice.guide.draw(canvas, theme);
+            return kit.help.offer(context, self.hints(), self.otherKeys());
+        }
+
         var buffer: [40]u8 = undefined;
         kit.widgets.drawTitleBar(canvas, theme, self.titleText(&buffer), context.status);
-        kit.widgets.drawHintBar(canvas, theme, self.hints(), null);
+        menus.drawHints(canvas, theme, self.hints());
         if (self.arena.isComplete()) menus.drawResult(canvas, theme, self.steps, self.par, self.keeper.is_unsaved);
         kit.help.offer(context, self.hints(), self.otherKeys());
     }
@@ -352,6 +457,18 @@ var test_bank_shot: BankShot = .{};
 
 fn press(bank_shot: *BankShot, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     return bank_shot.handleKey(.{ .key = key, .down = true });
+}
+
+/// Opens the file with the guide closed, as if it had been there before.
+fn loadPast(bank_shot: *BankShot, file: levels.File) void {
+    bank_shot.load(file);
+    bank_shot.putBack();
+}
+
+/// F in the menu goes up from the first row to Quit.
+fn quit(bank_shot: *BankShot) kit.Action {
+    for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .named = .esc }, .{ .character = 'f' } }) |key| std.debug.assert(press(bank_shot, key) == .none);
+    return press(bank_shot, .{ .named = .enter });
 }
 
 /// Opens an arena and plays the solver's keys, except the last shot's way.
@@ -447,7 +564,7 @@ test "the keys of the design light both receivers, and Enter resets before the e
     try std.testing.expectEqualStrings("Bank Shot E-0001 0/2", bank_shot.titleText(&buffer));
     try std.testing.expect(bank_shot.arena.rover.eql(bank_shot.arena.layout.start));
     try std.testing.expectEqual(0, bank_shot.steps);
-    try std.testing.expectEqual(kit.Action.quit, press(bank_shot, .{ .named = .esc }));
+    try std.testing.expectEqual(kit.Action.quit, quit(bank_shot));
 }
 
 test "Fn+H opens the help, and Esc closes it without leaving the game" {
@@ -466,7 +583,7 @@ test "Fn+H opens the help, and Esc closes it without leaving the game" {
     for ([_]bool{ false, true }) |is_done| {
         if (is_done) bank_shot.arena.lit = .{ true, true, false, false };
         try std.testing.expectEqual(is_done, bank_shot.arena.isComplete());
-        try std.testing.expect(kit.widgets.roomForPages(bank_shot.hints()) >= 0);
+        try std.testing.expect(menus.widthOf(bank_shot.hints()) <= kit.width);
         for ([_][]const u8{ "Z/C", "F/X", "Spc", "Ent", "M", "Esc" }) |key| {
             var found: usize = 0;
             for ([_][]const kit.widgets.Hint{ bank_shot.hints(), bank_shot.otherKeys() }) |list| {
@@ -474,6 +591,50 @@ test "Fn+H opens the help, and Esc closes it without leaving the game" {
             }
             try std.testing.expectEqual(1, found);
         }
+    }
+}
+
+test "Esc opens and closes the menu, and never ends the game" {
+    const bank_shot = &test_bank_shot;
+    bank_shot.* = .{};
+    _ = press(bank_shot, .{ .character = 'f' });
+    for (0..9) |index| {
+        try std.testing.expectEqual(kit.Action.none, press(bank_shot, .{ .named = .esc }));
+        // A key that is held does nothing more.
+        _ = bank_shot.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true });
+        try std.testing.expectEqual(index % 2 == 0, bank_shot.menu != null);
+    }
+    try std.testing.expectEqual(1, bank_shot.steps);
+}
+
+test "the guide can be done with both groups of keys, and the arena waits behind it" {
+    try guides.check(&lessons);
+    const bank_shot = &test_bank_shot;
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    for ([_][2]u8{ .{ 'z', 'f' }, .{ 'a', 'w' } }) |letters| {
+        const turn: @FieldType(kit.KeyEvent, "key") = .{ .character = letters[0] };
+        const drive: @FieldType(kit.KeyEvent, "key") = .{ .character = letters[1] };
+        bank_shot.* = .{};
+        _ = press(bank_shot, drive);
+        bank_shot.openGuide();
+        _ = press(bank_shot, .{ .named = .enter });
+        for ([_][]const @FieldType(kit.KeyEvent, "key"){ &.{.{ .named = .space }}, &.{ turn, drive }, &.{ .{ .named = .space }, turn, drive, .{ .named = .space } } }, 1..) |keys, at| {
+            try std.testing.expectEqual(at, bank_shot.practice.?.guide.at);
+            _ = press(bank_shot, .{ .named = .enter });
+            for (keys) |key| {
+                try std.testing.expectEqual(.trying, bank_shot.practice.?.guide.state);
+                _ = press(bank_shot, key);
+                while (bank_shot.tickInterval()) |interval| bank_shot.tick(interval);
+                bank_shot.render(&test_canvas, context);
+            }
+            try std.testing.expectEqual(.done, bank_shot.practice.?.guide.state);
+            _ = press(bank_shot, .{ .named = .enter });
+        }
+        for (0..2) |_| _ = press(bank_shot, .{ .named = .enter });
+        try std.testing.expect(bank_shot.practice == null and bank_shot.progress.has_seen_guide);
+        try std.testing.expectEqual(1, bank_shot.steps);
+        try std.testing.expectEqual(0, bank_shot.progress.done[0]);
     }
 }
 
@@ -509,8 +670,8 @@ test "the menu opens arenas, starts over and closes, and keys with Ctrl or Alt d
     try std.testing.expect(bank_shot.menu == null);
     try std.testing.expectEqual(0, bank_shot.steps);
     try std.testing.expectEqual(arena.classic.facing, bank_shot.arena.facing);
-    // Enter a Code is the last row, one up from the first.
-    for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .character = 'm' }, .{ .character = 'f' }, .{ .named = .enter } }) |key| _ = press(bank_shot, key);
+    // Enter a Code is the third row from the end.
+    for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .character = 'm' }, .{ .character = 'f' }, .{ .character = 'f' }, .{ .character = 'f' }, .{ .named = .enter } }) |key| _ = press(bank_shot, key);
     for ("h427") |character| _ = press(bank_shot, .{ .character = character });
     _ = press(bank_shot, .{ .named = .enter });
     try std.testing.expect(bank_shot.menu == null);
@@ -528,7 +689,7 @@ test "the arena and the counts are kept, and a broken file or a full disk never 
     const file: levels.File = .{ .io = io, .path = try std.fmt.bufPrint(&path, "{s}/bank-shot.conf", .{folder[0..length]}) };
     const bank_shot = &test_bank_shot;
     bank_shot.* = .{};
-    bank_shot.load(file);
+    loadPast(bank_shot, file);
     try std.testing.expect(bank_shot.progress.level.eql(.{}));
     // Keys alone write nothing.
     _ = press(bank_shot, .{ .character = 'c' });
@@ -537,10 +698,10 @@ test "the arena and the counts are kept, and a broken file or a full disk never 
     // Leaving while the last beam travels counts too.
     try std.testing.expect(!bank_shot.arena.isComplete());
     const par = bank_shot.par;
-    try std.testing.expectEqual(kit.Action.quit, press(bank_shot, .{ .named = .esc }));
+    try std.testing.expectEqual(kit.Action.quit, quit(bank_shot));
     try std.testing.expect(!bank_shot.keeper.is_unsaved);
     bank_shot.* = .{};
-    bank_shot.load(file);
+    loadPast(bank_shot, file);
     // The arena was done, so the next one opens.
     try std.testing.expect(bank_shot.progress.level.eql(.{ .tier = .normal, .number = 8 }));
     try std.testing.expectEqual(1, bank_shot.progress.done[@backingInt(levels.Tier.normal)]);
@@ -550,12 +711,12 @@ test "the arena and the counts are kept, and a broken file or a full disk never 
     for (0..100) |_| bank_shot.tick(ms_per_cell);
     for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .character = 'm' }, .{ .character = 'x' }, .{ .named = .enter } }) |key| _ = press(bank_shot, key);
     bank_shot.* = .{};
-    bank_shot.load(file);
+    loadPast(bank_shot, file);
     try std.testing.expect(bank_shot.progress.level.eql(.{ .tier = .normal, .number = 7 }));
     try std.testing.expectEqual(par, bank_shot.progress.best);
     try directory.dir.writeFile(io, .{ .sub_path = "bank-shot.conf", .data = "board ?\n\xff\nnormal nine\n" });
     bank_shot.* = .{};
-    bank_shot.load(file);
+    loadPast(bank_shot, file);
     try std.testing.expect(bank_shot.progress.level.eql(.{}));
     // A folder is in its place.
     try directory.dir.deleteFile(io, "bank-shot.conf");
@@ -585,7 +746,7 @@ test "the rover renders facing every way, in both themes" {
             try std.testing.expect(test_bank_shot.arena.isComplete());
         }
         // The menu, the field for a code, and a code that is wrong.
-        for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .character = 'm' }, .{ .character = 'f' }, .{ .named = .enter }, .{ .named = .enter } }) |key| {
+        for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .character = 'm' }, .{ .character = 'f' }, .{ .character = 'w' }, .{ .character = 'f' }, .{ .named = .enter }, .{ .named = .enter } }) |key| {
             _ = press(&test_bank_shot, key);
             test_bank_shot.render(&test_canvas, context);
         }
@@ -608,7 +769,7 @@ test "scores that can't be read stay in their file, and those that couldn't be s
     // Nothing stops root.
     if (directory.dir.readFile(io, "bank-shot.conf", &text)) |_| return error.SkipZigTest else |_| {}
     var bank_shot: BankShot = .{};
-    bank_shot.load(file);
+    loadPast(&bank_shot, file);
     // M and Enter open the next board, and the game says that it keeps nothing.
     _ = press(&bank_shot, .{ .character = 'm' });
     try std.testing.expect(bank_shot.menu.?.is_unsaved);
@@ -623,7 +784,7 @@ test "scores that can't be read stay in their file, and those that couldn't be s
 
     // The next game has them. A save that fails is tried again with the next key.
     var again: BankShot = .{};
-    again.load(file);
+    loadPast(&again, file);
     try std.testing.expectEqual(12, again.progress.done[@backingInt(levels.Tier.hard)]);
     try directory.dir.setFilePermissions(io, ".", .fromMode(0o500), .{});
     solveArena(&again, .{ .tier = .hard, .number = 427 });
@@ -674,6 +835,7 @@ test "random keys keep the rover on open floor and count each receiver once" {
         };
         if (step % 25 == 0) bank_shot.render(&test_canvas, context);
     }
+    bank_shot.putBack();
     bank_shot.menu = null;
-    try std.testing.expectEqual(kit.Action.quit, press(bank_shot, .{ .named = .esc }));
+    try std.testing.expectEqual(kit.Action.quit, quit(bank_shot));
 }

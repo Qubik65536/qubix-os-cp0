@@ -71,6 +71,8 @@ pub struct Rules {
     pub is_over: bool,
     pub events: Bounded<Event, 8>,
     first_level: u32,
+    /// The piece is the one of a lesson.
+    has_prepared: bool,
     bag: Bag,
     /// Keys pressed while there was no piece. The next one gets them.
     waiting: Bounded<Order, 4>,
@@ -103,6 +105,7 @@ impl Rules {
             is_over: false,
             events: Bounded::default(),
             first_level,
+            has_prepared: false,
             bag,
             waiting: Bounded::default(),
             fallen: 0.0,
@@ -112,6 +115,26 @@ impl Rules {
             is_left_last: false,
             shift: Repeat::new(SHIFT_WAIT, SHIFT_EVERY),
         }
+    }
+
+    /// Puts a long piece over a well whose lowest rows are full except for a gap, for a lesson of the guide. Without rows the
+    /// well is empty.
+    pub fn prepare(&mut self, rows: i32, gap: std::ops::Range<i32>) {
+        self.cells = Default::default();
+        for y in ROWS - rows..ROWS {
+            for x in (0..COLUMNS).filter(|x| !gap.contains(x)) {
+                self.cells[y as usize][x as usize] = Some(Kind::ALL[(x / 2 + y) as usize % Kind::ALL.len()]);
+            }
+        }
+        self.waiting.clear();
+        (self.clear_ms, self.combo, self.can_keep, self.is_over) = (0, 0, true, false);
+        self.appear(Kind::I);
+        self.has_prepared = true;
+    }
+
+    /// Whether the piece of a lesson has landed or was kept.
+    pub fn is_spent(&self) -> bool {
+        !self.has_prepared
     }
 
     /// How long a row takes. It gets shorter with each level, up to level 22, where a piece is down at once.
@@ -172,6 +195,7 @@ impl Rules {
         let piece = Piece::new(kind);
         (self.fallen, self.lowest, self.lock_ms, self.lock_moves) = (0.0, 0, 0, 0);
         self.piece = Some(piece);
+        self.has_prepared = false;
         if !self.is_free(&piece) {
             self.end();
         }

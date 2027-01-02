@@ -2,7 +2,8 @@
 
 use qubix::{key, text_width, Action, Canvas, Color, Hint, Key, Render, Theme};
 
-use crate::picture::WIDTH;
+use crate::guide::{self, Guide};
+use crate::picture::{Picture, WIDTH};
 use crate::random::Random;
 use crate::shell::{Game, Page, Shell, END_WIDTH};
 use crate::sound::Sound;
@@ -32,9 +33,11 @@ pub fn themes() -> [Theme; 2] {
     [theme(blue, true), theme(orange, false)]
 }
 
-/// A game that keeps nothing and makes no sound.
+/// A game that keeps nothing and makes no sound, and whose guide was seen.
 pub fn shell<G: Game>() -> Shell<G> {
-    Shell::new(Store::at(None, ""), Sound::silent(), Random::new(1))
+    let mut store = Store::at(None, "");
+    Guide::keep(&mut store);
+    Shell::new(store, Sound::silent(), Random::new(1))
 }
 
 /// Presses a key and lets it go. True when the game quits.
@@ -69,6 +72,7 @@ fn check_texts<G: Game>(shell: &mut Shell<G>) {
     for end in G::ENDS {
         assert!(text_width(end) <= END_WIDTH, "{end} is {} pixels too wide", text_width(end) - END_WIDTH);
     }
+    assert!(text_width(G::SCORE) <= 72);
     assert!(G::AIM.iter().all(|line| text_width(line) <= WIDTH - 16));
     for row in 0..G::CHOICES {
         for _ in 0..12 {
@@ -93,8 +97,71 @@ fn check_title<G: Game>(shell: &Shell<G>) {
     assert!(shell.game.end().is_none_or(|end| G::ENDS.contains(&end)), "{:?} is not in ENDS", shell.game.end());
 }
 
+/// The same seed and the same way to play, once with F, X, Z and C and once with W, A, S and D. Every picture is the same.
+fn check_letters<G: Game>() {
+    let run = |letters: [char; 4]| {
+        let mut shell = shell::<G>();
+        tap(&mut shell, Key::named(key::ENTER));
+        let (mut random, mut pictures) = (Random::new(9), Vec::new());
+        for step in 0..1500 {
+            let letter = letters[random.below(4) as usize];
+            let key = if random.chance(85) { Key::typed(letter) } else { Key::named(key::SPACE) };
+            shell.handle_key(&Key { down: random.chance(55), ..key });
+            shell.tick(32);
+            if step % 50 == 0 && shell.page == Page::Play {
+                let mut picture = Picture::new();
+                shell.game.draw(&mut picture, &themes()[0]);
+                pictures.push(picture.pixels().to_vec());
+            }
+        }
+        (pictures, shell.game.score())
+    };
+    assert!(
+        run(['f', 'x', 'z', 'c']) == run(['w', 's', 'a', 'd']),
+        "W, A, S and D play another game than F, Z, X and C"
+    );
+}
+
+/// Goes through the guide without doing anything, from card to card, and then with keys by chance.
+fn check_guide<G: Game>() {
+    guide::check(G::LESSONS);
+    let mut shell = Shell::<G>::new(Store::at(None, ""), Sound::silent(), Random::new(1));
+    for lesson in G::LESSONS {
+        assert!(shell.has_guide());
+        render(&mut shell);
+        if !lesson.task.is_empty() {
+            // The game runs, and stops again at Esc.
+            tap(&mut shell, Key::named(key::ENTER));
+            (0..30).for_each(|_| _ = shell.tick(32));
+            render(&mut shell);
+            tap(&mut shell, Key::named(key::ESC));
+        }
+        tap(&mut shell, Key::typed('c'));
+    }
+    // The last card stays until it is closed, and the menu is behind it.
+    assert!(!tap(&mut shell, Key::named(key::ENTER)) && !shell.has_guide() && shell.page == Page::Menu);
+    let mut shell = Shell::<G>::new(Store::at(None, ""), Sound::silent(), Random::new(1));
+    let mut random = Random::new(3);
+    for step in 0..6000 {
+        if !shell.has_guide() {
+            break;
+        }
+        let letter = Key::typed(b"fxzcwasdekl"[random.below(11) as usize] as char);
+        let named = Key::named([key::ENTER, key::SPACE][random.below(2) as usize]);
+        let key = if random.chance(70) { letter } else { named };
+        shell.handle_key(&Key { down: random.chance(60), ..key });
+        shell.tick(32);
+        if step % 40 == 0 {
+            render(&mut shell);
+        }
+    }
+    assert!(shell.page == Page::Menu, "practice is no game that counts");
+}
+
 /// Goes through every page of a game, and then presses thousands of random keys.
 pub fn exercise<G: Game>() {
+    check_letters::<G>();
+    check_guide::<G>();
     let mut shell = shell::<G>();
     check_texts(&mut shell);
     assert!(!tap(&mut shell, Key::named(key::ENTER)) && shell.page == Page::Play);
@@ -127,5 +194,22 @@ pub fn exercise<G: Game>() {
             render(&mut shell);
         }
     }
+    // A game that is too long for that is played once more without a break, by the keys that don't leave it.
+    shell.focused(true);
+    for _ in 0..30_000 {
+        if was_over > 0 {
+            break;
+        }
+        if shell.has_guide() || shell.page != Page::Play {
+            let goes_back = shell.has_guide() || shell.page == Page::Paused;
+            tap(&mut shell, Key::named(if goes_back { key::ESC } else { key::ENTER }));
+        } else {
+            let key = Key::typed(b"fxzck"[random.below(5) as usize] as char);
+            shell.handle_key(&Key { down: random.chance(40), ..key });
+        }
+        shell.tick(32);
+        was_over += (shell.page == Page::Over) as u32;
+    }
     assert!(was_over > 0, "no game came to its end");
+    render(&mut shell);
 }

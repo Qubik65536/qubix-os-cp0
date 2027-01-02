@@ -107,13 +107,18 @@ pub fn turned(
     }
 }
 
-/// Darkens what is between the bars, and draws a card over it.
-pub fn card(picture: &mut Picture, area: Rect, theme: &Theme) {
+/// Darkens what is between the bars, for a card over it.
+pub fn darken(picture: &mut Picture, theme: &Theme) {
     for y in BODY.y..BODY.y + BODY.h {
         for x in 0..BODY.w {
             picture.blend(x, y, theme.background, 110);
         }
     }
+}
+
+/// Darkens what is between the bars, and draws a card over it.
+pub fn card(picture: &mut Picture, area: Rect, theme: &Theme) {
+    darken(picture, theme);
     plate(picture, area, theme);
 }
 

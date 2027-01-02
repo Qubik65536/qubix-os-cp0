@@ -1,6 +1,6 @@
 //! What all screens share: the kept choices and best scores, and the sound.
 
-use arcade::{Note, Sound, Store};
+use arcade::{Guide, Note, Sound, Store};
 
 use crate::battle::maps::MAPS;
 
@@ -40,6 +40,18 @@ impl Shared {
         self.sound.is_on = !self.sound.is_on;
         self.store.set_switch("sound", self.sound.is_on);
         self.save();
+    }
+
+    /// Whether the guide has to open by itself.
+    pub fn is_guide_new(&self) -> bool {
+        Guide::is_new(&self.store)
+    }
+
+    pub fn keep_guide(&mut self) {
+        if self.is_guide_new() {
+            Guide::keep(&mut self.store);
+            self.save();
+        }
     }
 
     pub fn sound_label(&self) -> &'static str {
@@ -98,7 +110,10 @@ pub mod tests {
 
     /// One that keeps nothing and plays nothing.
     pub fn quiet() -> Shared {
-        Shared::new(Store::at(None, ""), Sound::silent())
+        let mut shared = Shared::new(Store::at(None, ""), Sound::silent());
+        // Its guide was there already, as on every day but the first one.
+        shared.keep_guide();
+        shared
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The cards that Fn+H opens: the keys, the pickups and the tanks.
 
-use arcade::{Direction, Picture};
+use arcade::{guide, Direction, Picture};
 use qubix::{key, Canvas, Context, Hint, Key};
 
 use crate::battle::pickup::PickupKind;
@@ -16,13 +16,12 @@ const LEFT: i32 = 10;
 const NAME: i32 = 38;
 const BADGE_WIDTH: i32 = 44;
 
-const KEYS: [(&str, &str); 6] = [
+const KEYS: [(&str, &str); 5] = [
     ("FXZC", "Hold to drive, or use W A S D."),
     ("Spc", "Hold to fire, or Enter, L, K."),
-    ("P", "Pause the game, or go on."),
+    ("Esc", "Pause, or go on. So does P."),
     ("Ent", "Start a game."),
     ("M", "Turn the sound on or off."),
-    ("Esc", "Pause, and then leave."),
 ];
 /// Of a game for two over the radio or infrared.
 const ROUND_KEYS: [(&str, &str); 5] = [
@@ -49,16 +48,16 @@ const TANK_NOTES: [&str; 2] = ["A blinking tank leaves a pickup.", "Three hits, 
 
 pub struct Help {
     page: usize,
+    /// Enter opens the guide. Between two devices it doesn't, as the other player waits.
+    pub has_guide: bool,
     picture: Picture,
 }
 
-impl Default for Help {
-    fn default() -> Help {
-        Help { page: 0, picture: Picture::new() }
-    }
-}
-
 impl Help {
+    pub fn new(has_guide: bool) -> Help {
+        Help { page: 0, has_guide, picture: Picture::new() }
+    }
+
     /// Takes a key that went down. False when the card closes.
     pub fn handle_key(&mut self, key: &Key) -> bool {
         if key.ctrl || key.alt {
@@ -119,7 +118,7 @@ impl Help {
         }
         let hints = [
             Hint { key: "Z/C", action: "Page" },
-            Hint { key: "M", action: shared.sound_label() },
+            if self.has_guide { guide::OPEN_HINT } else { Hint { key: "M", action: shared.sound_label() } },
             Hint { key: "Esc", action: "Back" },
         ];
         canvas.hint_bar(&hints, TITLES.len() as u32, self.page as u32);

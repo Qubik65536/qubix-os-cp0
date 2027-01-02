@@ -11,7 +11,7 @@ mod shield;
 
 use std::fmt::Write;
 
-use arcade::{Button, Choice, Game, Note, Pad, Picture, Shell, Sound, Store, Wave, STEP_MS};
+use arcade::{guide, Button, Choice, Game, Lesson, Note, Pad, Picture, Shell, Sound, Store, Wave, STEP_MS};
 use qubix::{Canvas, Hint, Rect, Theme};
 
 use rules::{Event, Gift, Input, Rules, HAVE_LANDED, NO_SHIP};
@@ -45,6 +45,41 @@ const OVER: [Note; 3] = [
     Note::new(Wave::Triangle, 262.0, 247.0, 340, 0.5),
 ];
 
+const LESSONS: &[Lesson] = &[
+    Lesson::read(&[
+        "Ships come down in a formation.",
+        "Hit all of them before one lands.",
+        "You have three ships of your own.",
+    ]),
+    Lesson::keys(
+        &["Your ship is at the bottom.", "Z and C steer it. So do A and D."],
+        "Hold Z, and then hold C.",
+        &[Button::Left, Button::Right],
+    ),
+    Lesson::game(
+        &["Space fires. Hold it to fire on.", "The shields stop your shots too,", "so stand in a gap between them."],
+        "Hit three ships with Space.",
+    ),
+    Lesson::keys(
+        &["Enter fires too, and steers slowly.", "So you can aim at the last ships."],
+        "Hold Enter, and steer.",
+        &[Button::Enter],
+    ),
+    Lesson::read(&[
+        "An arrow marks a ship that dives.",
+        "Step aside, and hit it from below:",
+        "it gives three times the points.",
+        "Touch the gifts that some ships drop.",
+    ]),
+    Lesson::read(&[
+        "Each hit makes the formation faster.",
+        "Clear the columns at one edge first:",
+        "the way is longer then, and the ships",
+        "come down later.",
+    ]),
+    guide::LAST,
+];
+
 fn notes(event: Event) -> &'static [Note] {
     match event {
         Event::Shot => &SHOT,
@@ -66,6 +101,8 @@ struct Starwave {
     rules: Rules,
     message: String,
     message_ms: u32,
+    /// The ships that were there when the lesson began.
+    were_alive: usize,
 }
 
 impl Starwave {
@@ -105,9 +142,11 @@ impl Game for Starwave {
     const CHOICES: usize = 1;
     const ENDS: &'static [&'static str] = &[HAVE_LANDED, NO_SHIP];
 
+    const LESSONS: &'static [Lesson] = LESSONS;
+
     fn load(store: &Store) -> Starwave {
         let is_auto = store.switch("auto-fire", false);
-        Starwave { is_auto, rules: Rules::new(1), message: String::with_capacity(48), message_ms: 0 }
+        Starwave { is_auto, rules: Rules::new(1), message: String::with_capacity(48), message_ms: 0, were_alive: 0 }
     }
 
     fn choice(&self, _row: usize) -> Choice {
@@ -165,6 +204,15 @@ impl Game for Starwave {
             sound.play(notes(event));
             self.say(event);
         }
+    }
+
+    fn begin_lesson(&mut self, _lesson: usize) {
+        self.were_alive = self.rules.alive();
+    }
+
+    fn has_learned(&mut self, _lesson: usize) -> bool {
+        // A wave that was cleared is more than enough.
+        self.rules.alive() + 3 <= self.were_alive || self.rules.alive() == 0
     }
 
     fn end(&self) -> Option<&'static str> {

@@ -8,7 +8,7 @@ const levels = @import("levels.zig");
 const Level = levels.Level;
 const Tier = levels.Tier;
 
-/// The rows of the menu. The tiers are between the first two and the last.
+/// The rows of the menu. The tiers are in the middle.
 const Row = enum {
     new_board,
     start_over,
@@ -18,12 +18,14 @@ const Row = enum {
     hard,
     expert,
     enter_code,
+    how_to_play,
+    quit,
 
     const count = std.enums.values(Row).len;
 
     fn tier(self: Row) ?Tier {
         return switch (self) {
-            .new_board, .start_over, .enter_code => null,
+            .new_board, .start_over, .enter_code, .how_to_play, .quit => null,
             inline else => |row| @field(Tier, @tagName(row)),
         };
     }
@@ -36,20 +38,22 @@ pub const Menu = struct {
     /// The steps of the shortest solution of the board behind the menu.
     par: u16,
     is_unsaved: bool,
-    /// F on the first row goes to the last, so a code is near.
-    rows: kit.ListState = .{ .wrap = true },
+    /// F on the first row goes to the last, so Quit is near.
+    rows: kit.ListState = .{ .wrap = true, .rows = @divTrunc(kit.ui.body_height, kit.ui.dense_height) },
     /// The field for a code, while it is open.
     code: ?kit.TextField = null,
     /// The code in the field names no board.
     is_wrong: bool = false,
 
     /// What the game does after a key.
-    pub const Choice = union(enum) { stay, close, start_over, open: Level };
+    pub const Choice = union(enum) { stay, close, start_over, guide, quit, open: Level };
 
     fn choose(self: *Menu, row: Row) Choice {
         switch (row) {
             .new_board => return .{ .open = self.progress.following() },
             .start_over => return .start_over,
+            .how_to_play => return .guide,
+            .quit => return .quit,
             .enter_code => {
                 // A field for secrets types English alone, and a code needs no other language.
                 self.code = .initSecret(levels.code_length + 2);
@@ -91,6 +95,8 @@ pub const Menu = struct {
     pub fn handleKey(self: *Menu, event: kit.KeyEvent) Choice {
         if (self.code) |*field| return self.codeKey(field, event);
         if (isMenuKey(event)) return .close;
+        // A held key that opened the menu doesn't close it again.
+        if (event.is(.esc)) return .stay;
         return switch (self.rows.handleKey(arrowOf(event), Row.count) orelse return .stay) {
             .select => .stay,
             .confirm => |row| self.choose(@fromBackingInt(@intCast(row))),
@@ -132,6 +138,8 @@ pub const Menu = struct {
                 .new_board => "New Board",
                 .start_over => "Start Over",
                 .enter_code => "Enter a Code",
+                .how_to_play => "How to Play",
+                .quit => "Quit",
                 else => row.tier().?.name(),
             },
             .value = self.valueOf(b, row),
@@ -144,23 +152,40 @@ pub const Menu = struct {
     }
 };
 
-/// M opens and closes the menu.
+/// Esc opens and closes the menu, and so does M.
 pub fn isMenuKey(event: kit.KeyEvent) bool {
-    return event.down and !event.repeat and event.key == .character and std.ascii.toLower(event.key.character) == 'm';
+    if (!event.down or event.repeat) return false;
+    return event.is(.esc) or (event.key == .character and std.ascii.toLower(event.key.character) == 'm');
 }
 
 /// Steps are counted up to here.
 pub const most_steps = 999;
 
-pub const menu_hint: kit.widgets.Hint = .{ .key = "M", .action = "Menu" };
+pub const menu_hint: kit.widgets.Hint = .{ .key = "Esc", .action = "Menu" };
+/// The other key for it, for the help.
+pub const other_menu_hint: kit.widgets.Hint = .{ .key = "M", .action = "Menu" };
 
 /// The hints of a board that is done. The result is beside them.
 pub const done_hints = [_]kit.widgets.Hint{ .{ .key = "Ent", .action = "Next" }, menu_hint };
 
+/// Less space than usual between the hints, or the last one has no room.
+const spacing: kit.widgets.BarSpacing = .tight;
+
+/// How wide the hint bar is with these hints.
+pub fn widthOf(hints: []const kit.widgets.Hint) i32 {
+    var used: i32 = 4;
+    for (hints) |hint| used += kit.widgets.hintWidthWith(hint, spacing);
+    return used;
+}
+
+pub fn drawHints(canvas: *kit.Canvas, theme: *const kit.Theme, hints: []const kit.widgets.Hint) void {
+    kit.widgets.drawHintBarWith(canvas, theme, hints, null, spacing);
+}
+
 /// How a board went, at the right end of the hint bar.
 fn resultText(steps: u16, par: u16, is_unsaved: bool, buffer: *[32]u8) []const u8 {
     return if (is_unsaved)
-        std.fmt.bufPrint(buffer, "Done {d}/{d} Not Saved", .{ steps, par }) catch unreachable
+        std.fmt.bufPrint(buffer, "{d}/{d} Not Saved", .{ steps, par }) catch unreachable
     else
         std.fmt.bufPrint(buffer, "Done in {d}. Par {d}.", .{ steps, par }) catch unreachable;
 }
@@ -195,12 +220,14 @@ test "each row does what it says" {
         .{ .open = .{ .tier = .hard, .number = 427 } },
         .{ .open = .{ .tier = .expert, .number = 1 } },
         .stay,
+        .guide,
+        .quit,
     };
     for (expected, 0..) |choice, row| {
         var menu = testMenu();
         for (0..row) |_| try std.testing.expectEqualDeep(Menu.Choice.stay, press(&menu, .{ .character = 'x' }));
         try std.testing.expectEqualDeep(choice, press(&menu, .{ .named = .enter }));
-        try std.testing.expectEqual(row == Row.count - 1, menu.code != null);
+        try std.testing.expectEqual(row == @backingInt(Row.enter_code), menu.code != null);
     }
 }
 
@@ -221,6 +248,7 @@ test "Esc and M close the menu, but M types in the field for a code" {
     try std.testing.expectEqualDeep(Menu.Choice.close, press(&menu, .{ .named = .esc }));
     try std.testing.expectEqualDeep(Menu.Choice.close, press(&menu, .{ .character = 'm' }));
     try std.testing.expectEqualDeep(Menu.Choice.stay, menu.handleKey(.{ .key = .{ .character = 'm' }, .down = true, .repeat = true }));
+    try std.testing.expectEqualDeep(Menu.Choice.stay, menu.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true }));
     _ = menu.choose(.enter_code);
     try std.testing.expectEqualDeep(Menu.Choice.stay, press(&menu, .{ .character = 'm' }));
     try std.testing.expectEqualStrings("m", menu.code.?.text());
@@ -255,18 +283,17 @@ test "every row and the longest texts fit, in both themes" {
                 kit.ui.draw(&menu, &test_canvas, .{ .theme = &theme, .status = .{} });
                 _ = press(&menu, .{ .character = 'x' });
             }
-            // Round to the first row, and back to the last.
-            _ = press(&menu, .{ .character = 'f' });
+            // Round to the first row, and back to the code.
+            for (@backingInt(Row.enter_code)..Row.count) |_| _ = press(&menu, .{ .character = 'f' });
             _ = press(&menu, .{ .named = .enter });
             _ = press(&menu, .{ .named = .enter });
             try std.testing.expect(menu.is_wrong);
             kit.ui.draw(&menu, &test_canvas, .{ .theme = &theme, .status = .{} });
         }
     }
-    try std.testing.expect(Row.count * kit.ui.dense_height <= kit.ui.body_height);
     // The longest result beside the hints.
     var buffer: [32]u8 = undefined;
     for ([_]bool{ false, true }) |is_unsaved| {
-        try std.testing.expect(kit.mono.measure(resultText(most_steps, 60, is_unsaved, &buffer)) + 4 <= kit.widgets.roomForPages(&done_hints));
+        try std.testing.expect(widthOf(&done_hints) + kit.mono.measure(resultText(most_steps, 60, is_unsaved, &buffer)) + 4 <= kit.width);
     }
 }

@@ -115,9 +115,15 @@ impl Picture {
 
     pub fn fill(&mut self, x: i32, y: i32, width: i32, height: i32, color: Color) {
         let (left, right) = (x.clamp(0, WIDTH), (x + width).clamp(0, WIDTH));
+        if left >= right {
+            return;
+        }
         for row in y.max(0)..(y + height).min(HEIGHT) {
-            for column in left..right {
-                self.set(column, row, color);
+            // A row at once, and not each pixel with its own check: most of a scene is made of these.
+            let row = (row * WIDTH) as usize;
+            let pixels = &mut self.pixels[(row + left as usize) * 3..(row + right as usize) * 3];
+            for pixel in pixels.as_chunks_mut::<3>().0 {
+                *pixel = [color.r, color.g, color.b];
             }
         }
     }

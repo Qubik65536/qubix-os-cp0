@@ -262,6 +262,13 @@ impl Battle {
         self.players[player].lives
     }
 
+    /// Keeps the first wave away for one more step, as in the guide.
+    pub fn hold_wave(&mut self) {
+        if self.wave == 0 {
+            self.rest = 2;
+        }
+    }
+
     /// The number of the wave, from 1. A duel has none, and says 0.
     pub fn wave(&self) -> u32 {
         if self.setup.mode == Mode::Duel {

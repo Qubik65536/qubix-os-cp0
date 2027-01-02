@@ -15,6 +15,6 @@ pub fn build(b: *std.Build) void {
     arcade.addGame(b, .{
         .name = "gridlock",
         // The choices, a game with a restart out of the pause, the keys, and then back to the menu and out.
-        .keys = taps("c x enter f z space k l enter p r help esc m p esc esc esc"),
+        .keys = taps("enter enter esc esc c x enter f z space k l enter p x enter help esc m p esc esc esc f enter esc"),
     });
 }

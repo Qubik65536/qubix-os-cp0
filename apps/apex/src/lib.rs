@@ -168,6 +168,8 @@ impl Apex {
 }
 
 impl Game for Apex {
+    /// Its guide comes with the new tracks.
+    const LESSONS: &'static [arcade::guide::Lesson] = &[];
     const TITLE: &'static str = "Apex";
     const FILE: &'static str = "apex.conf";
     const ABOUT: &'static str = "What Apex keeps: the rally, the gas, the sound, the best scores and the ghosts.";

@@ -1,10 +1,11 @@
 //! The Trace screen: the board in a frame, the trace in the highlight colour, and the contacts
-//! it connects counted in the title. M opens the menu with the other boards.
+//! it connects counted in the title. Esc opens the menu with the other boards.
 
 const std = @import("std");
 const kit = @import("kit");
 const board = @import("board.zig");
 const generator = @import("generator.zig");
+const guides = @import("guide.zig");
 const levels = @import("levels.zig");
 const menus = @import("menu.zig");
 
@@ -104,6 +105,24 @@ fn directionOf(event: kit.KeyEvent) ?board.Direction {
     };
 }
 
+/// What each lesson of the guide waits for, where it isn't only read.
+const Goal = enum(usize) { move = 1, undo = 2, connect = 3, _ };
+
+const lessons = [_]guides.Lesson{
+    .{ .text = &.{ "Lay one trace on the board, from its", "square head through all the round", "contacts. It can't cross itself, and", "it has to go around the chips." } },
+    .{ .text = &.{ "F, X, Z and C move the head up, down,", "left and right. So do W, S, A and D." }, .task = "Move to the nearest round contact." },
+    .{ .text = &.{ "Space takes the last step back, as", "often as you like. Enter takes all", "of them back." }, .task = "Take a step back with Space." },
+    .{ .text = &.{ "Look for the way first. A contact in", "a corner is best taken on the way in", "or out, so the trace isn't locked in." }, .task = "Connect all three contacts." },
+    .{ .text = &.{ "Par is the shortest trace there is.", "Enter opens the next board, and the", "menu has harder ones: Easy, Normal,", "Hard and Expert. Each has a code." } },
+    guides.last,
+};
+
+/// The guide with a board of its own. The board of the game waits aside.
+const Practice = struct {
+    guide: guides.Guide = .{ .lessons = &lessons },
+    aside: Board,
+};
+
 pub const Trace = struct {
     board: Board = .init(board.classic),
     /// The steps of the shortest trace on this board.
@@ -111,6 +130,7 @@ pub const Trace = struct {
     /// Time left of the flash after a blocked move.
     flash_ms: u32 = 0,
     menu: ?Menu = null,
+    practice: ?Practice = null,
     /// Which board this is, and what was done before.
     progress: levels.Progress = .{},
     /// Without a file nothing is kept, as in the snapshots.
@@ -129,6 +149,7 @@ pub const Trace = struct {
         self.keeper.file = file;
         self.progress = self.keeper.load();
         self.setUp();
+        if (!self.progress.has_seen_guide) self.openGuide();
     }
 
     /// Lays out the board of the progress.
@@ -150,14 +171,68 @@ pub const Trace = struct {
         self.flash_ms = 0;
     }
 
-    fn menuKey(self: *Trace, menu: *Menu, event: kit.KeyEvent) void {
-        switch (menu.handleKey(event)) {
+    fn openGuide(self: *Trace) void {
+        self.practice = .{ .aside = self.board };
+        self.board = .init(board.classic);
+        self.flash_ms = 0;
+    }
+
+    /// The board from before is back.
+    fn putBack(self: *Trace) void {
+        const practice = self.practice orelse return;
+        self.board = practice.aside;
+        self.flash_ms = 0;
+        self.practice = null;
+    }
+
+    /// Nothing that happens here counts.
+    fn practiceKey(self: *Trace, practice: *Practice, event: kit.KeyEvent) void {
+        const guide = &practice.guide;
+        switch (guide.handleKey(event)) {
             .stay => return,
-            .close => {},
+            .begin => {
+                self.flash_ms = 0;
+                // There has to be a step to take back, and something left to connect.
+                if (self.board.isComplete()) self.board = .init(board.classic);
+                if (guide.at == @backingInt(Goal.undo) and self.board.length == 1) _ = self.board.move(.up);
+                return;
+            },
+            .leave => {
+                self.putBack();
+                self.progress.has_seen_guide = true;
+                return;
+            },
+            .play => {},
+        }
+        var has_undone = false;
+        if (event.is(.space)) {
+            has_undone = self.board.undo();
+        } else if (event.is(.enter)) {
+            if (!event.repeat) self.board = .init(board.classic);
+        } else if (directionOf(event)) |direction| {
+            self.flash_ms = if (self.board.move(direction) == .blocked) flash_ms else 0;
+        }
+        const is_done = switch (@as(Goal, @fromBackingInt(guide.at))) {
+            .move => self.board.connected > 0,
+            .undo => has_undone,
+            .connect => self.board.isComplete(),
+            _ => false,
+        };
+        if (is_done) guide.finish();
+    }
+
+    fn menuKey(self: *Trace, menu: *Menu, event: kit.KeyEvent) kit.Action {
+        const choice = menu.handleKey(event);
+        if (choice == .stay) return .none;
+        self.menu = null;
+        switch (choice) {
+            .stay, .close => {},
             .start_over => self.startOver(),
+            .guide => self.openGuide(),
+            .quit => return .quit,
             .open => |level| self.open(level),
         }
-        self.menu = null;
+        return .none;
     }
 
     fn boardKey(self: *Trace, event: kit.KeyEvent) void {
@@ -179,18 +254,20 @@ pub const Trace = struct {
 
     pub fn handleKey(self: *Trace, event: kit.KeyEvent) kit.Action {
         if (!event.down or event.ctrl or event.alt) return .none;
-        if (self.menu) |*menu| {
-            self.menuKey(menu, event);
-        } else if (event.is(.esc)) {
-            if (event.repeat) return .none;
-            // A save that failed may work now.
-            self.keeper.keep(&self.progress, self.board.isComplete());
-            return .quit;
+        var action: kit.Action = .none;
+        if (self.practice) |*practice| {
+            self.practiceKey(practice, event);
+            if (self.practice != null) return .none;
+        } else if (self.menu) |*menu| {
+            action = self.menuKey(menu, event);
+            // The board of the guide isn't the one of the progress.
+            if (self.practice != null) return .none;
         } else self.boardKey(event);
+        // A save that failed is tried again here, also before the game ends.
         self.keeper.keep(&self.progress, self.board.isComplete());
         // It may be saved only now, after a failure.
         if (self.menu) |*menu| menu.is_unsaved = self.keeper.is_unsaved;
-        return .none;
+        return action;
     }
 
     pub fn tickInterval(self: *const Trace) ?u32 {
@@ -202,7 +279,6 @@ pub const Trace = struct {
     }
 
     const undo_hint: kit.widgets.Hint = .{ .key = "Spc", .action = "Undo" };
-    const leave_hint: kit.widgets.Hint = .{ .key = "Esc", .action = "Back" };
     const hints = [_]kit.widgets.Hint{
         .{ .key = "FXZC", .action = "Move" },
         undo_hint,
@@ -227,16 +303,21 @@ pub const Trace = struct {
         canvas.clear(theme.background);
         drawBoard(canvas, theme, &self.board);
         drawHead(canvas, centre(self.board.head()), if (self.flash_ms > 0) theme.name else theme.highlight, theme.background);
+        if (self.practice) |*practice| {
+            kit.widgets.drawTitleBar(canvas, theme, "Trace", context.status);
+            practice.guide.draw(canvas, theme);
+            return kit.help.offer(context, &hints, &.{menus.other_menu_hint});
+        }
 
         var buffer: [40]u8 = undefined;
         kit.widgets.drawTitleBar(canvas, theme, self.titleText(&buffer), context.status);
         if (self.board.isComplete()) {
-            kit.widgets.drawHintBar(canvas, theme, &menus.done_hints, null);
+            menus.drawHints(canvas, theme, &menus.done_hints);
             menus.drawResult(canvas, theme, self.board.steps(), self.par, self.keeper.is_unsaved);
-            return kit.help.offer(context, &menus.done_hints, &.{ undo_hint, leave_hint });
+            return kit.help.offer(context, &menus.done_hints, &.{ undo_hint, menus.other_menu_hint });
         }
-        kit.widgets.drawHintBar(canvas, theme, &hints, null);
-        kit.help.offer(context, &hints, &.{leave_hint});
+        menus.drawHints(canvas, theme, &hints);
+        kit.help.offer(context, &hints, &.{menus.other_menu_hint});
     }
 };
 
@@ -244,6 +325,18 @@ var test_canvas: kit.Canvas = .{};
 
 fn press(trace: *Trace, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     return trace.handleKey(.{ .key = key, .down = true });
+}
+
+/// Opens the file with the guide closed, as if it had been there before.
+fn loadPast(trace: *Trace, file: levels.File) void {
+    trace.load(file);
+    trace.putBack();
+}
+
+/// F in the menu goes up from the first row to Quit.
+fn quit(trace: *Trace) kit.Action {
+    for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .named = .esc }, .{ .character = 'f' } }) |key| std.debug.assert(press(trace, key) == .none);
+    return press(trace, .{ .named = .enter });
 }
 
 /// Opens a board and plays the solver's trace with the keys.
@@ -265,7 +358,7 @@ test "the first screen is Classic" {
     try std.testing.expectEqualStrings("Trace 0/3", trace.titleText(&buffer));
 }
 
-test "keys move, undo and reset, and Esc quits" {
+test "keys move, undo and reset, and only Quit in the menu quits" {
     var trace: Trace = .sketched();
     for (0..3) |_| _ = press(&trace, .{ .character = 'C' });
     try std.testing.expectEqual(1, trace.board.connected);
@@ -274,7 +367,7 @@ test "keys move, undo and reset, and Esc quits" {
     try std.testing.expectEqual(1, trace.board.connected);
     _ = press(&trace, .{ .named = .enter });
     try std.testing.expect(std.meta.eql(Board.init(board.classic), trace.board));
-    try std.testing.expectEqual(kit.Action.quit, press(&trace, .{ .named = .esc }));
+    try std.testing.expectEqual(kit.Action.quit, quit(&trace));
 }
 
 test "W, A, S and D steer like F, Z, X and C" {
@@ -311,6 +404,47 @@ test "Fn+H opens the help, and Esc closes it without leaving the game" {
     }
 }
 
+test "Esc opens and closes the menu, and never ends the game" {
+    var trace: Trace = .sketched();
+    for (0..9) |index| {
+        try std.testing.expectEqual(kit.Action.none, press(&trace, .{ .named = .esc }));
+        try std.testing.expectEqual(index % 2 == 0, trace.menu != null);
+        // A key that is held does nothing more.
+        _ = trace.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true });
+        try std.testing.expectEqual(index % 2 == 0, trace.menu != null);
+    }
+    try std.testing.expectEqual(5, trace.board.steps());
+}
+
+test "the guide can be done with both groups of keys, and the board waits behind it" {
+    try guides.check(&lessons);
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    for ([_][]const u8{ "fxzc", "wsad" }) |letters| {
+        var trace: Trace = .sketched();
+        for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .named = .esc }, .{ .named = .up }, .{ .named = .up }, .{ .named = .enter }, .{ .named = .enter }, .{ .named = .enter } }) |key| _ = press(&trace, key);
+        try std.testing.expectEqual(.trying, trace.practice.?.guide.state);
+        var at: usize = 0;
+        // The solution of Classic, until the first contact is connected.
+        while (trace.practice.?.guide.state == .trying) : (at += 1) {
+            trace.render(&test_canvas, context);
+            _ = press(&trace, .{ .character = letters[std.mem.indexOfScalar(u8, "fxzc", board.solution[at]).?] });
+        }
+        for ([_]kit.NamedKey{ .enter, .enter, .space }) |name| _ = press(&trace, .{ .named = name });
+        try std.testing.expectEqual(.done, trace.practice.?.guide.state);
+        for ([_]kit.NamedKey{ .enter, .enter, .enter }) |name| _ = press(&trace, .{ .named = name });
+        for (board.solution) |letter| _ = press(&trace, .{ .character = letters[std.mem.indexOfScalar(u8, "fxzc", letter).?] });
+        try std.testing.expectEqual(.done, trace.practice.?.guide.state);
+        for (0..3) |_| {
+            trace.render(&test_canvas, context);
+            _ = press(&trace, .{ .named = .enter });
+        }
+        try std.testing.expect(trace.practice == null and trace.progress.has_seen_guide);
+        try std.testing.expectEqual(5, trace.board.steps());
+        try std.testing.expectEqual(0, trace.progress.done[0]);
+    }
+}
+
 test "every state renders in both themes" {
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();
@@ -327,7 +461,7 @@ test "every state renders in both themes" {
             trace.render(&test_canvas, context);
         }
         // The menu, the field for a code, and a code that is wrong.
-        for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .character = 'm' }, .{ .named = .up }, .{ .named = .enter }, .{ .named = .enter } }) |key| {
+        for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .character = 'm' }, .{ .named = .up }, .{ .named = .up }, .{ .named = .up }, .{ .named = .enter }, .{ .named = .enter } }) |key| {
             _ = press(&trace, key);
             trace.render(&test_canvas, context);
         }
@@ -340,8 +474,7 @@ test "the hints and the longest title fit" {
     trace.open(.{ .tier = .expert, .number = 9999 });
     trace.keeper.is_unsaved = true;
     try std.testing.expect(trace.titleText(&buffer).len <= kit.widgets.title_room);
-    // The gap after the last hint may go past the edge.
-    try std.testing.expect(kit.widgets.roomForPages(&Trace.hints) >= 0);
+    try std.testing.expect(menus.widthOf(&Trace.hints) <= kit.width);
 }
 
 test "a board that is done says so, and Enter goes to the next of its tier" {
@@ -382,16 +515,16 @@ test "the menu opens boards, starts over and closes, and keys with Ctrl or Alt d
     for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .character = 'm' }, .{ .character = 'x' }, .{ .named = .enter } }) |key| _ = press(&trace, key);
     try std.testing.expect(trace.menu == null);
     try std.testing.expectEqual(0, trace.board.steps());
-    // Enter a Code is the last row.
+    // Enter a Code is the third row from the end.
     _ = press(&trace, .{ .character = 'm' });
-    for (0..7) |_| _ = press(&trace, .{ .character = 'x' });
+    for (0..3) |_| _ = press(&trace, .{ .character = 'f' });
     _ = press(&trace, .{ .named = .enter });
     for ("h427") |character| _ = press(&trace, .{ .character = character });
     _ = press(&trace, .{ .named = .enter });
     try std.testing.expect(trace.menu == null);
     try std.testing.expect(trace.progress.level.eql(.{ .tier = .hard, .number = 427 }));
     try std.testing.expect(std.meta.eql(generator.make(trace.progress.level).layout, trace.board.layout));
-    try std.testing.expectEqual(kit.Action.quit, press(&trace, .{ .named = .esc }));
+    try std.testing.expectEqual(kit.Action.quit, quit(&trace));
 }
 
 test "the board and the counts are kept, and a broken file or a full disk never stops the game" {
@@ -403,15 +536,24 @@ test "the board and the counts are kept, and a broken file or a full disk never 
     var path: [1100]u8 = undefined;
     const file: levels.File = .{ .io = io, .path = try std.fmt.bufPrint(&path, "{s}/trace.conf", .{folder[0..length]}) };
     var trace: Trace = .{};
-    trace.load(file);
+    loadPast(&trace, file);
     try std.testing.expect(trace.progress.level.eql(.{}));
+    // The guide is there the first time, and only then.
+    var first: Trace = .{};
+    first.load(file);
+    try std.testing.expect(first.practice != null);
+    _ = press(&first, .{ .named = .esc });
+    first = .{};
+    first.load(file);
+    try std.testing.expect(first.practice == null);
+    try directory.dir.deleteFile(io, "trace.conf");
     // Moves alone write nothing.
     _ = press(&trace, .{ .character = 'c' });
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "trace.conf", .{}));
     solveBoard(&trace, .{ .tier = .normal, .number = 7 });
     try std.testing.expect(!trace.keeper.is_unsaved);
     var again: Trace = .{};
-    again.load(file);
+    loadPast(&again, file);
     // The board was done, so the next one opens.
     try std.testing.expect(again.progress.level.eql(.{ .tier = .normal, .number = 8 }));
     try std.testing.expectEqual(1, again.progress.done[@backingInt(levels.Tier.normal)]);
@@ -419,12 +561,12 @@ test "the board and the counts are kept, and a broken file or a full disk never 
     // One that is started over stays, with its best.
     _ = press(&trace, .{ .named = .space });
     again = .{};
-    again.load(file);
+    loadPast(&again, file);
     try std.testing.expect(again.progress.level.eql(.{ .tier = .normal, .number = 7 }));
     try std.testing.expectEqual(trace.par, again.progress.best);
     try directory.dir.writeFile(io, .{ .sub_path = "trace.conf", .data = "board ?\n\xff\nnormal nine\n" });
     again = .{};
-    again.load(file);
+    loadPast(&again, file);
     try std.testing.expect(again.progress.level.eql(.{}));
     // A folder is in its place.
     try directory.dir.deleteFile(io, "trace.conf");
@@ -449,7 +591,7 @@ test "scores that can't be read stay in their file, and those that couldn't be s
     // Nothing stops root.
     if (directory.dir.readFile(io, "trace.conf", &text)) |_| return error.SkipZigTest else |_| {}
     var trace: Trace = .{};
-    trace.load(file);
+    loadPast(&trace, file);
     // M and Enter open the next board, and the game says that it keeps nothing.
     _ = press(&trace, .{ .character = 'm' });
     try std.testing.expect(trace.menu.?.is_unsaved);
@@ -464,7 +606,7 @@ test "scores that can't be read stay in their file, and those that couldn't be s
 
     // The next game has them. A save that fails is tried again with the next key.
     var again: Trace = .{};
-    again.load(file);
+    loadPast(&again, file);
     try std.testing.expectEqual(12, again.progress.done[@backingInt(levels.Tier.hard)]);
     try directory.dir.setFilePermissions(io, ".", .fromMode(0o500), .{});
     solveBoard(&again, .{ .tier = .hard, .number = 427 });
@@ -517,6 +659,7 @@ test "random keys keep the trace on the board, and undo leads back to the start"
             try std.testing.expect(std.meta.eql(Board.init(copy.board.layout), copy.board));
         }
     }
+    trace.putBack();
     trace.menu = null;
-    try std.testing.expectEqual(kit.Action.quit, press(&trace, .{ .named = .esc }));
+    try std.testing.expectEqual(kit.Action.quit, quit(&trace));
 }

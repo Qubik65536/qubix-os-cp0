@@ -4,6 +4,7 @@ use qubix::{Canvas, Context, Key};
 
 use crate::menu::Menu;
 use crate::play::Play;
+use crate::practice::Practice;
 use crate::shared::Shared;
 use crate::two::Two;
 
@@ -11,6 +12,8 @@ pub enum Screen {
     Menu(Menu),
     /// One player against the waves. In a box, because it is much larger than the others.
     Play(Box<Play>),
+    /// The guide for the first time.
+    Practice(Box<Practice>),
     /// In a box too, as its lists are large.
     Two(Box<Two>),
 }
@@ -19,6 +22,8 @@ pub enum Screen {
 pub enum Next {
     Stay,
     Open(Screen),
+    /// The guide, and then back here.
+    Guide,
     Quit,
 }
 
@@ -27,6 +32,7 @@ impl Screen {
         match self {
             Screen::Menu(menu) => menu.handle_key(key, shared),
             Screen::Play(play) => play.handle_key(key, shared),
+            Screen::Practice(practice) => practice.handle_key(key, shared),
             Screen::Two(two) => two.handle_key(key, shared),
         }
     }
@@ -35,6 +41,7 @@ impl Screen {
         match self {
             Screen::Menu(menu) => menu.render(canvas, context, shared),
             Screen::Play(play) => play.render(canvas, context, shared),
+            Screen::Practice(practice) => practice.render(canvas, context),
             Screen::Two(two) => two.render(canvas, context, shared),
         }
     }
@@ -44,6 +51,7 @@ impl Screen {
         match self {
             Screen::Menu(_) => None,
             Screen::Play(play) => play.tick_interval(),
+            Screen::Practice(practice) => practice.tick_interval(),
             Screen::Two(two) => two.tick_interval(),
         }
     }
@@ -52,6 +60,7 @@ impl Screen {
         match self {
             Screen::Menu(_) => Next::Stay,
             Screen::Play(play) => play.tick(elapsed_ms, shared),
+            Screen::Practice(practice) => practice.tick(elapsed_ms, shared),
             Screen::Two(two) => two.tick(elapsed_ms, shared),
         }
     }
@@ -61,6 +70,7 @@ impl Screen {
         match self {
             Screen::Menu(_) => {}
             Screen::Play(play) => play.rest(),
+            Screen::Practice(practice) => practice.rest(),
             Screen::Two(two) => two.rest(),
         }
     }

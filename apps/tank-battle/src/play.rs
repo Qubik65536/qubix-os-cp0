@@ -1,5 +1,6 @@
 //! One player against the waves: the game, the pause and the end.
 
+use arcade::{pause, PauseMenu, Wish};
 use qubix::{key, Canvas, Context, Hint, Key};
 
 use crate::battle::{Mode, Order, Setup, STEPS_PER_SECOND};
@@ -29,12 +30,13 @@ pub struct Play {
     view: View,
     pace: Pace,
     state: State,
+    menu: PauseMenu,
 }
 
 impl Play {
     pub fn new(map: u8, seed: u32) -> Play {
         let view = View::new(Setup { mode: Mode::Waves, map, seed }, 0);
-        Play { view, pace: Pace::default(), state: State::Running }
+        Play { view, pace: Pace::default(), state: State::Running, menu: PauseMenu::default() }
     }
 
     fn map(&self) -> u8 {
@@ -43,7 +45,22 @@ impl Play {
 
     fn pause(&mut self) {
         self.view.release();
+        self.menu = PauseMenu::default();
         self.state = State::Paused;
+    }
+
+    fn press_in_pause(&mut self, key: &Key, shared: &mut Shared) -> Next {
+        match self.menu.press(key) {
+            None => {}
+            Some(Wish::GoOn) => self.state = State::Running,
+            Some(Wish::Restart) => {
+                shared.keep_score(self.map(), self.view.score());
+                self.restart();
+            }
+            Some(Wish::Guide) => return Next::Guide,
+            Some(Wish::Quit) => return self.leave(shared),
+        }
+        Next::Stay
     }
 
     fn restart(&mut self) {
@@ -81,20 +98,13 @@ impl Play {
                 }
                 return Next::Stay;
             }
-            Some('p') => {
-                match self.state {
-                    State::Running => self.pause(),
-                    State::Paused => self.state = State::Running,
-                    State::Over { .. } => {}
-                }
-                return Next::Stay;
-            }
+            _ if self.state == State::Paused => return self.press_in_pause(key, shared),
+            Some('p') if self.state == State::Running => self.pause(),
             _ => {}
         }
         match (self.state, key.named) {
             (State::Running, key::ESC) => self.pause(),
-            (State::Paused, key::ENTER) => self.state = State::Running,
-            (State::Paused | State::Over { .. }, key::ESC) => return self.leave(shared),
+            (State::Over { .. }, key::ESC) => return self.leave(shared),
             (State::Over { steps, .. }, key::ENTER) if steps >= TAKES_ENTER => self.restart(),
             _ => {}
         }
@@ -167,18 +177,11 @@ impl Play {
                 canvas.hint_bar(&hints, 0, 0);
             }
             State::Paused => {
-                let mut lines =
-                    vec![("Paused".to_string(), theme.highlight), (shared.sound_label().to_string(), theme.text)];
-                if shared.is_unsaved {
-                    lines.push(("Not Saved".to_string(), theme.highlight));
-                }
-                ui::card(canvas, theme, &lines);
-                let hints = [
-                    Hint { key: "P", action: "Go On" },
-                    Hint { key: "M", action: "Sound" },
-                    Hint { key: "Esc", action: "Menu" },
-                ];
-                canvas.hint_bar(&hints, 0, 0);
+                let chosen = format!("Wave {}, {}", battle.wave(), shared.sound_label());
+                let score = self.view.score().to_string();
+                let lines = [(chosen.as_str(), "", theme.text), ("Score", score.as_str(), theme.name)];
+                self.menu.draw(canvas, theme, shared.is_unsaved, &lines);
+                canvas.hint_bar(&pause::HINTS, 0, 0);
             }
             _ => {
                 let hints = [
@@ -252,7 +255,7 @@ mod tests {
             play.render(&mut Canvas::new(std::ptr::null_mut()), &qubix::stand_ins::context(&themes()[0]), &shared);
             assert_eq!(play.view.battle().checksum(), sum);
             // The key that was held before the pause doesn't drive after it.
-            play.handle_key(&Key::typed('p'), &mut shared);
+            play.handle_key(&stop, &mut shared);
             assert_eq!(play.view.take_order().direction, None);
             assert!(play.tick_interval().is_some());
         }
@@ -267,8 +270,10 @@ mod tests {
             play.view.step([order, Default::default()], &shared.sound);
         }
         let score = play.view.score();
-        play.handle_key(&Key::named(key::ESC), &mut shared);
-        let next = play.handle_key(&Key::named(key::ESC), &mut shared);
+        for key in [Key::named(key::ESC), Key::typed('f')] {
+            play.handle_key(&key, &mut shared);
+        }
+        let next = play.handle_key(&Key::named(key::ENTER), &mut shared);
         assert!(matches!(next, Next::Open(Screen::Menu(_))));
         assert!(score > 0);
         assert_eq!((shared.best(3), shared.best(0)), (score, 0));

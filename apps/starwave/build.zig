@@ -15,6 +15,6 @@ pub fn build(b: *std.Build) void {
     arcade.addGame(b, .{
         .name = "starwave",
         // The choices, a game with a restart out of the pause, the keys, and then back to the menu and out.
-        .keys = taps("c x enter") ++ "key down space\nkey down z\n" ++ taps("p r") ++ "key up z\nkey up space\n" ++ taps("help esc m p esc esc esc"),
+        .keys = taps("enter enter esc esc c x enter") ++ "key down space\nkey down z\n" ++ taps("p x enter") ++ "key up z\nkey up space\n" ++ taps("help esc m p esc esc esc f enter esc"),
     });
 }

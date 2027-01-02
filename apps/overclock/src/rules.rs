@@ -218,6 +218,14 @@ impl Rules {
         rules
     }
 
+    /// Puts some zombies into the table, for a lesson of the guide.
+    pub fn prepare_zombies(&mut self) {
+        while self.zombies.len() < 4 && self.used() < SLOTS {
+            self.next_pid += 1;
+            self.zombies.push(self.next_pid);
+        }
+    }
+
     /// How many places of the table are taken.
     pub fn used(&self) -> usize {
         let running = self.cores.iter().filter(|core| core.task.is_some()).count();

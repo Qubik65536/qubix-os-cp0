@@ -197,6 +197,16 @@ impl Rules {
         rules
     }
 
+    /// Puts an ambulance, or a car that has broken down, before a red light, for a lesson of the guide.
+    pub fn prepare(&mut self, kind: Kind) {
+        self.vehicles.clear();
+        self.signal = Signal::new(Phase::NsThrough);
+        (self.siren, self.siren_wait, self.tow_wait) = (None, 0.0, 0.0);
+        let way = Way::ALL.into_iter().find(|way| !way.from.is_ns() && !way.is_left).unwrap_or(Way::ALL[0]);
+        let stalled = if kind == Kind::Car { STALL_TIME } else { 0.0 };
+        self.vehicles.push(Vehicle { way, kind, along: STOP - 20.0, stalled, ..Vehicle::default() });
+    }
+
     /// Every third shift is wet: braking takes longer, so vehicles keep further apart.
     pub fn is_wet(&self) -> bool {
         self.shift.is_multiple_of(3)

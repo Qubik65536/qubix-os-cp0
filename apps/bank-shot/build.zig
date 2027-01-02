@@ -33,12 +33,13 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     // In the fresh folder too, so that the test never touches the real file.
     run.setEnvironmentVariable("QUBIX_HOME", ".");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
-    // Classic to its end, the next arena, a code from the menu, a new start, the menu again, and out.
-    run.setStdIn(.{ .bytes = "key down space\nkey up space\ntick 2000\nkey down z\nkey up z\nkey down f\nkey up f\nkey down space\nkey up space\ntick 2000\n" ++
+    // The guide of the first start, and the Esc that closes it. Then Classic to its end, the next arena, a code from the menu, a new start, the menu again, and out.
+    run.setStdIn(.{ .bytes = "key down enter\nkey up enter\nkey down esc\nkey up esc\n" ++
+        "key down space\nkey up space\ntick 2000\nkey down z\nkey up z\nkey down f\nkey up f\nkey down space\nkey up space\ntick 2000\n" ++
         "key down x\nkey up x\nkey down c\nkey up c\nkey down enter\nkey up enter\nkey down space\nkey up space\ntick 2000\n" ++
-        "key down m\nkey up m\nkey down f\nkey up f\nkey down enter\nkey up enter\n" ++
+        "key down m\nkey up m\nkey down f\nkey up f\nkey down f\nkey up f\nkey down f\nkey up f\nkey down enter\nkey up enter\n" ++
         "key down x\nkey up x\nkey down 4\nkey up 4\nkey down 2\nkey up 2\nkey down enter\nkey up enter\n" ++
-        "key down enter\nkey up enter\nkey down m\nkey up m\nkey down esc\nkey up esc\nkey down esc\n" });
+        "key down enter\nkey up enter\nkey down m\nkey up m\nkey down f\nkey up f\nkey down enter\n" });
     run.expectExitCode(0);
     return run;
 }

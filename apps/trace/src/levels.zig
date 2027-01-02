@@ -115,6 +115,8 @@ pub const Progress = struct {
     done: [Tier.count]u32 = @splat(0),
     /// The number of the board that each tier goes on with.
     next: [Tier.count]u16 = @splat(1),
+    /// The guide opens by itself until it was closed once.
+    has_seen_guide: bool = false,
 
     pub const max_file_size = 1024;
 
@@ -159,7 +161,9 @@ pub const Progress = struct {
             var words = std.mem.tokenizeAny(u8, line, " \t=");
             const key = words.next() orelse continue;
             const value = words.next() orelse continue;
-            if (std.mem.eql(u8, key, "board")) {
+            if (std.mem.eql(u8, key, "guide-seen")) {
+                progress.has_seen_guide = std.mem.eql(u8, value, "on");
+            } else if (std.mem.eql(u8, key, "board")) {
                 progress.level = Level.parse(value) orelse progress.level;
             } else if (std.mem.eql(u8, key, "best")) {
                 progress.best = std.fmt.parseInt(u16, value, 10) catch 0;
@@ -188,6 +192,7 @@ pub const Progress = struct {
         for (std.enums.values(Tier), self.done, self.next) |tier, done, number| {
             writer.print("{t} {d} {d}\n", .{ tier, done, number }) catch unreachable;
         }
+        if (self.has_seen_guide) writer.writeAll("# Whether the guide was there:\nguide-seen on\n") catch unreachable;
         return writer.buffered();
     }
 };
@@ -288,6 +293,7 @@ test "the progress is written and read again" {
     var progress: Progress = .{ .level = .{ .tier = .expert, .number = 9999 }, .best = std.math.maxInt(u16) };
     progress.done = @splat(std.math.maxInt(u32));
     progress.next = @splat(last_number);
+    progress.has_seen_guide = true;
     var buffer: [Progress.max_file_size]u8 = undefined;
     try std.testing.expectEqualDeep(progress, Progress.parse(progress.format("What a game keeps.", &buffer)));
     try std.testing.expectEqualDeep(Progress{}, Progress.parse((Progress{}).format("What a game keeps.", &buffer)));

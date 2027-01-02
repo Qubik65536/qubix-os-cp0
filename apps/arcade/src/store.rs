@@ -85,6 +85,15 @@ impl Store {
 
     /// Writes the file. False when that failed, so that the game can say `Not Saved` and try again later. A file that
     /// couldn't be read is never replaced.
+    /// The same where less is better, as for a time. Zero is no score.
+    pub fn set_least(&mut self, key: &str, score: u32) -> bool {
+        let is_best = score > 0 && (self.number(key) == 0 || score < self.number(key));
+        if is_best {
+            self.set(key, score);
+        }
+        is_best
+    }
+
     pub fn save(&self) -> bool {
         if self.is_locked {
             return false;

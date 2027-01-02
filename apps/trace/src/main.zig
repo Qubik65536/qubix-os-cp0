@@ -18,6 +18,7 @@ test {
     _ = @import("levels.zig");
     _ = @import("board.zig");
     _ = @import("generator.zig");
+    _ = @import("guide.zig");
     _ = @import("menu.zig");
     _ = @import("screen.zig");
 }

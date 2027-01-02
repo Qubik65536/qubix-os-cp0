@@ -231,9 +231,9 @@ pub const stops = [_]Stop{
         "Press X to select Tracker and Enter to view its pattern.",
     } },
     .{ .title = "Games and Demos", .task = "Explore all three games.", .effect = "It changes nothing.", .takeaway = "Key Lab shows the keys you press.", .start = .{ .list = &games }, .check = .visit_all, .how = .{
-        "Start in Trace. Esc lists the three games.",
-        "Press X and Enter for Bank Shot. Look for the cannon and mirrors.",
-        "Esc, X and Enter opens Key Lab. Compare the highlighted keys.",
+        "Start in Trace: Esc skips its guide. Esc, F and Enter quit it.",
+        "The list has Bank Shot next. Look for its rover and its mirrors.",
+        "Quit it too, and open Key Lab. Compare the highlighted keys.",
     } },
 };
 

@@ -14,6 +14,6 @@ const taps = @import("kit").taps;
 pub fn build(b: *std.Build) void {
     arcade.addGame(b, .{
         .name = "road-fighter",
-        .keys = taps("c enter") ++ "key down f\n" ++ taps("z help esc m p space") ++ "key up f\n" ++ taps("esc esc esc"),
+        .keys = taps("enter enter esc esc c enter") ++ "key down f\n" ++ taps("z help esc esc m p space") ++ "key up f\n" ++ taps("esc esc esc f enter esc"),
     });
 }

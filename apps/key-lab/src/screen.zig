@@ -7,6 +7,9 @@ const history = @import("history.zig");
 
 const History = history.History;
 
+/// The guide for the first time, until a key is typed.
+const guide = [_][]const u8{ "Press a key to see its place, its code", "and its bits. Space plays them again." };
+
 /// How long each press shows during a replay.
 const step_ms = 400;
 
@@ -142,7 +145,14 @@ pub const KeyLab = struct {
         }
     }
 
+    /// What to do and what will be here, in place of the presses. It is there at every start, so nobody has to look for it.
+    fn renderGuide(canvas: *kit.Canvas, theme: *const kit.Theme) void {
+        const first = slotRect(0);
+        for (guide, 0..) |line, index| kit.mono.draw(canvas, first.x, first.y - 2 + 15 * @as(i32, @intCast(index)), line, theme.name);
+    }
+
     fn renderHistory(self: *const KeyLab, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+        if (self.history.count == 0) return renderGuide(canvas, theme);
         for (0..History.capacity) |index| {
             const rect = slotRect(index);
             if (index >= self.history.count) {
@@ -189,6 +199,10 @@ fn press(key_lab: *KeyLab, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
 
 fn typeText(key_lab: *KeyLab, text: []const u8) void {
     for (text) |character| _ = press(key_lab, .{ .character = character });
+}
+
+test "the guide fits below the keyboard" {
+    for (guide) |line| try std.testing.expect(slotRect(0).x + kit.mono.measure(line) <= kit.width);
 }
 
 test "ten keys typed, the last eight replayed in order, and then live again" {

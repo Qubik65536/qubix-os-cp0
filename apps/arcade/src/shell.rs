@@ -1,25 +1,30 @@
-//! What is around a game: the menu with its choices, the pause, the end, the keys, the sound and the best scores. A game brings
-//! its rules and its drawing as a `Game`, and the shell runs them in steps of a fixed length. So the same keys do the same in
-//! all of them, and a game knows neither a file nor the App Switcher.
+//! What is around a game: the menu with its choices, the pause, the end, the keys, the guide, the sound and the best scores. A
+//! game brings its rules and its drawing as a `Game`, and the shell runs them in steps of a fixed length. So the same keys do the
+//! same in all of them, and a game knows neither a file nor the App Switcher.
 
 use std::fmt::{self, Write};
 
 use qubix::{key, Action, Canvas, Context, Hint, Key, Rect, Render, Theme};
 
+use crate::guide::{Answer, Guide, Lesson, OPEN_HINT};
 use crate::held::Direction;
 use crate::pad::Pad;
+use crate::pause::{self, PauseMenu, Wish};
 use crate::picture::{Picture, Sprite, WIDTH};
 use crate::random::Random;
 use crate::sound::Sound;
 use crate::store::Store;
-use crate::ui::{badge, card, text_in_middle, BODY};
+use crate::ui::{badge, card, darken, text_in_middle, BODY};
 
 /// A step of every game, about 60 a second.
 pub const STEP_MS: u32 = 16;
 /// The same in seconds.
 pub const STEP: f32 = STEP_MS as f32 / 1000.0;
-/// About 30 pictures a second.
-const TICK_MS: u32 = 33;
+/// About 30 pictures a second, each after two whole steps. With 33 ms every sixteenth picture would be three steps after the last
+/// one, and whatever moves fast would jerk twice a second.
+const TICK_MS: u32 = 2 * STEP_MS;
+/// A game starts with half a step of time in hand. So a tick that comes some milliseconds early or late still makes two steps.
+const IN_HAND_MS: u32 = STEP_MS / 2;
 /// After a longer pause a game goes on where it was, and doesn't jump.
 const MOST_MS: u32 = 100;
 /// A game stands still for so long when it starts or goes on, so that both thumbs find their keys.
@@ -35,11 +40,16 @@ const ROW_LEFT: i32 = 6;
 const ROW_WIDTH: i32 = 188;
 const ROW_TOP: i32 = 24;
 const ROW_HEIGHT: i32 = 19;
+/// A menu with more rows than these has lower ones, and no sentences about the aim.
+const FEW_ROWS: usize = 4;
+const LOW_ROW_HEIGHT: i32 = 16;
 /// The middle of the values of the rows, and how far their arrows are from it.
 const VALUE: i32 = 132;
 const REACH: i32 = 48;
 /// The picture of a game in its menu.
 const SAMPLE: Rect = Rect::new(206, 25, 106, 55);
+/// The same in a menu with many rows.
+const TALL_SAMPLE: Rect = Rect { h: 74, ..SAMPLE };
 const SENTENCE_LEFT: i32 = 8;
 const SENTENCE_TOP: i32 = 137;
 const CARD_ROW: i32 = 18;
@@ -58,16 +68,14 @@ const ARROW: Sprite = Sprite::new(&["#....", "##...", "###..", "####.", "#####",
 const MENU_HINTS: [Hint; 3] = [
     Hint { key: "Ent", action: "Start" },
     Hint { key: "FXZC", action: "Choose" },
-    Hint { key: "Fn+H", action: "Keys" },
+    Hint { key: "Fn+H", action: "Help" },
 ];
 /// Where a message is in the bar of the hints: at the height of their texts.
 const NOTICE_TOP: i32 = BODY.y + BODY.h + 4;
 
-const PAUSE_HINTS: [Hint; 3] =
-    [Hint { key: "P", action: "Go On" }, Hint { key: "R", action: "Restart" }, Hint { key: "Esc", action: "Menu" }];
 const OVER_HINTS: [Hint; 3] =
-    [Hint { key: "Ent", action: "Again" }, Hint { key: "Esc", action: "Menu" }, Hint { key: "Fn+H", action: "Keys" }];
-const CARD_HINTS: [Hint; 1] = [Hint { key: "Esc", action: "Back" }];
+    [Hint { key: "Ent", action: "Again" }, Hint { key: "Esc", action: "Menu" }, Hint { key: "Fn+H", action: "Help" }];
+const CARD_HINTS: [Hint; 2] = [OPEN_HINT, Hint { key: "Esc", action: "Back" }];
 
 /// A row of the menu: what it is called, what is chosen, and a sentence about that.
 pub struct Choice {
@@ -88,13 +96,18 @@ pub trait Game {
     const CHOICES: usize;
     /// Every way in which it can end, for the card of the end.
     const ENDS: &'static [&'static str];
+    /// What the score is called. It is a time in milliseconds if less is better, and then 0 is none.
+    const SCORE: &'static str = "Score";
+    const IS_LESS_BETTER: bool = false;
+    /// The guide for the first time.
+    const LESSONS: &'static [Lesson];
 
     /// The game with the choices of its file.
     fn load(store: &Store) -> Self;
     fn choice(&self, row: usize) -> Choice;
     fn change(&mut self, row: usize, by: i32, store: &mut Store);
     /// Where the best score of these choices stands in the file.
-    fn best_key(&self) -> &'static str;
+    fn best_key(&self) -> &str;
     /// The keys in the bar while the game runs. P for a pause is the last one.
     fn hints(&self) -> &'static [Hint<'static>];
     /// Every key of the game and what it does, at most five.
@@ -110,6 +123,17 @@ pub trait Game {
     /// Why the game is over, as a sentence. It is one of `ENDS`.
     fn end(&self) -> Option<&'static str>;
     fn score(&self) -> u32;
+    /// Writes a score with at most so many characters.
+    fn write_score<'a>(&self, text: &'a mut String, score: u32, room: usize) -> &'a str {
+        put_score(text, score, room)
+    }
+    /// A lesson of the guide begins, in a game that was started for practice. So the game can put up what the lesson is about.
+    fn begin_lesson(&mut self, _lesson: usize) {}
+    /// Whether the player has done what the lesson asks for. It is asked after the steps, for a lesson that the game knows the
+    /// end of.
+    fn has_learned(&mut self, _lesson: usize) -> bool {
+        false
+    }
     fn write_title(&self, text: &mut String);
     /// How far the game got, for the card of a pause and of the end.
     fn write_result(&self, text: &mut String);
@@ -166,6 +190,72 @@ pub enum Page {
     Over,
 }
 
+/// A game for the guide, beside the one that counts.
+struct Practice<G: Game> {
+    game: G,
+    pad: Pad,
+    guide: Guide,
+    owed: u32,
+    seed: u64,
+}
+
+impl<G: Game> Practice<G> {
+    fn new(store: &Store, seed: u64) -> Practice<G> {
+        let mut practice =
+            Practice { game: G::load(store), pad: Pad::default(), guide: Guide::new(G::LESSONS), owed: 0, seed };
+        practice.restart(store);
+        practice
+    }
+
+    fn restart(&mut self, store: &Store) {
+        self.let_go();
+        self.game.start(self.seed, store);
+        self.game.begin_lesson(self.guide.lesson());
+    }
+
+    fn let_go(&mut self) {
+        self.pad.clear();
+        self.game.let_go();
+        self.owed = IN_HAND_MS;
+    }
+
+    /// Takes a key that went down. True when the guide is over.
+    fn press(&mut self, key: &Key) -> bool {
+        match self.guide.press(key) {
+            Answer::Stay => self.let_go(),
+            Answer::Play => self.pad.handle(key),
+            Answer::Begin => self.begin(),
+            Answer::Leave => return true,
+        }
+        false
+    }
+
+    fn begin(&mut self) {
+        self.let_go();
+        self.game.begin_lesson(self.guide.lesson());
+    }
+
+    fn update(&mut self, elapsed_ms: u32, sound: &Sound, store: &Store) {
+        let was_running = self.guide.is_running();
+        if was_running {
+            self.owed += elapsed_ms.min(MOST_MS);
+            while self.owed >= STEP_MS {
+                self.owed -= STEP_MS;
+                self.game.step(&mut self.pad, sound);
+                self.pad.settle();
+                if self.game.end().is_some() {
+                    self.guide.fail();
+                    return self.restart(store);
+                }
+            }
+        }
+        let is_done = was_running && self.game.has_learned(self.guide.lesson());
+        if self.guide.pass(elapsed_ms, is_done) == Answer::Begin {
+            self.begin();
+        }
+    }
+}
+
 pub struct Shell<G: Game> {
     pub game: G,
     pub page: Page,
@@ -176,6 +266,9 @@ pub struct Shell<G: Game> {
     random: Random,
     pad: Pad,
     row: usize,
+    pause: PauseMenu,
+    /// The guide with its own game, over everything else.
+    practice: Option<Box<Practice<G>>>,
     /// The keys, over everything else.
     is_card_open: bool,
     /// Milliseconds that no step was made for yet.
@@ -193,7 +286,7 @@ pub struct Shell<G: Game> {
 
 impl<G: Game> Shell<G> {
     pub fn new(store: Store, sound: Sound, random: Random) -> Shell<G> {
-        Shell {
+        let mut shell = Shell {
             game: G::load(&store),
             page: Page::Menu,
             store,
@@ -202,6 +295,8 @@ impl<G: Game> Shell<G> {
             random,
             pad: Pad::default(),
             row: 0,
+            pause: PauseMenu::default(),
+            practice: None,
             is_card_open: false,
             owed: 0,
             ready: 0,
@@ -211,7 +306,11 @@ impl<G: Game> Shell<G> {
             notice_ms: 0,
             picture: Picture::new(),
             text: String::with_capacity(64),
+        };
+        if Guide::is_new(&shell.store) {
+            shell.open_guide();
         }
+        shell
     }
 
     fn best(&self) -> u32 {
@@ -227,7 +326,9 @@ impl<G: Game> Shell<G> {
         if self.page == Page::Menu {
             return;
         }
-        let is_best = self.store.set_best(self.game.best_key(), self.game.score());
+        let (key, score) = (self.game.best_key(), self.game.score());
+        let is_best =
+            if G::IS_LESS_BETTER { self.store.set_least(key, score) } else { self.store.set_best(key, score) };
         // What couldn't be saved before is tried again too.
         if self.game.keep(&mut self.store) | is_best | self.is_unsaved {
             self.save();
@@ -254,19 +355,40 @@ impl<G: Game> Shell<G> {
 
     fn go_on(&mut self) {
         self.let_go();
-        (self.owed, self.ready, self.since_end) = (0, READY_MS, 0);
+        (self.owed, self.ready, self.since_end) = (IN_HAND_MS, READY_MS, 0);
         self.page = Page::Play;
     }
 
     fn pause(&mut self) {
         self.let_go();
         self.keep();
+        self.pause = PauseMenu::default();
         self.page = Page::Paused;
     }
 
     fn open_menu(&mut self) {
         self.keep();
         self.page = Page::Menu;
+    }
+
+    /// The game behind it stays as it is.
+    fn open_guide(&mut self) {
+        self.is_card_open = false;
+        self.notice_ms = 0;
+        self.practice = Some(Box::new(Practice::new(&self.store, self.random.bits().into())));
+    }
+
+    pub fn has_guide(&self) -> bool {
+        self.practice.is_some()
+    }
+
+    /// It opens by itself only once, whether the player went through it or not.
+    fn close_guide(&mut self) {
+        self.practice = None;
+        if Guide::is_new(&self.store) {
+            Guide::keep(&mut self.store);
+            self.save();
+        }
     }
 
     fn sound_name(&self) -> &'static str {
@@ -283,7 +405,7 @@ impl<G: Game> Shell<G> {
         self.store.set_switch("sound", self.sound.is_on);
         self.save();
         // The menu and the keys show it anyway. A message from before would be wrong now.
-        if self.page == Page::Menu || self.is_card_open {
+        if self.page == Page::Menu || self.is_card_open || self.practice.is_some() {
             self.notice_ms = 0;
         } else {
             self.say(self.sound_name());
@@ -305,7 +427,7 @@ impl<G: Game> Shell<G> {
         self.save();
     }
 
-    /// Esc closes what is open: the keys, then the game, and then the program.
+    /// Esc closes what is open: the keys, the pause, and in the menu the program. A game that runs only stops.
     fn back(&mut self) -> Action {
         if self.is_card_open {
             self.is_card_open = false;
@@ -320,9 +442,20 @@ impl<G: Game> Shell<G> {
                 return Action::Quit;
             }
             Page::Play => self.pause(),
-            Page::Paused | Page::Over => self.open_menu(),
+            Page::Paused => self.go_on(),
+            Page::Over => self.open_menu(),
         }
         Action::Stay
+    }
+
+    fn press_in_pause(&mut self, key: &Key) {
+        match self.pause.press(key) {
+            None => {}
+            Some(Wish::GoOn) => self.go_on(),
+            Some(Wish::Restart) => self.start(),
+            Some(Wish::Guide) => self.open_guide(),
+            Some(Wish::Quit) => self.open_menu(),
+        }
     }
 
     fn toggle_card(&mut self) {
@@ -334,15 +467,22 @@ impl<G: Game> Shell<G> {
 
     fn press(&mut self, key: &Key) -> Action {
         let pressed = key.character().map(|character| character.to_ascii_lowercase());
+        if let Some(practice) = self.practice.as_mut().filter(|_| pressed != Some('m')) {
+            if practice.press(key) {
+                self.close_guide();
+            }
+            return Action::Stay;
+        }
         match (pressed, key.named, self.page) {
             (None, key::ESC, _) => return self.back(),
             (None, key::HELP, _) => self.toggle_card(),
             (Some('m'), ..) => self.toggle_sound(),
+            (None, key::ENTER, _) if self.is_card_open => self.open_guide(),
             // Under the keys nothing else goes on.
             _ if self.is_card_open => {}
             (Some('p'), _, Page::Play) => self.pause(),
-            (Some('p'), _, Page::Paused) | (None, key::ENTER | key::SPACE, Page::Paused) => self.go_on(),
-            (Some('r'), _, Page::Paused) | (None, key::ENTER, Page::Menu) => self.start(),
+            (_, _, Page::Paused) => self.press_in_pause(key),
+            (None, key::ENTER, Page::Menu) => self.start(),
             (Some('r'), _, Page::Over) | (None, key::ENTER, Page::Over) if self.since_end >= CALM_MS => self.start(),
             (_, _, Page::Play) => self.pad.handle(key),
             (_, _, Page::Menu) => {
@@ -367,10 +507,13 @@ impl<G: Game> Shell<G> {
     }
 
     fn is_running(&self) -> bool {
-        self.page == Page::Play && !self.is_card_open
+        self.page == Page::Play && !self.is_card_open && self.practice.is_none()
     }
 
     fn update(&mut self, elapsed_ms: u32) {
+        if let Some(practice) = &mut self.practice {
+            return practice.update(elapsed_ms, &self.sound, &self.store);
+        }
         self.notice_ms = self.notice_ms.saturating_sub(elapsed_ms);
         if self.page == Page::Over {
             self.since_end = (self.since_end + elapsed_ms.min(MOST_MS)).min(CALM_MS);
@@ -399,39 +542,46 @@ impl<G: Game> Shell<G> {
     }
 
     fn draw_menu(&mut self, canvas: &mut Canvas, theme: &Theme) {
+        let has_few = G::CHOICES < FEW_ROWS;
+        let (row_height, sample) = if has_few { (ROW_HEIGHT, SAMPLE) } else { (LOW_ROW_HEIGHT, TALL_SAMPLE) };
         self.picture.clear(theme.background);
-        self.game.draw_sample(&mut self.picture, SAMPLE, theme);
+        self.game.draw_sample(&mut self.picture, sample, theme);
         let chosen_text = if theme.selected_fill { theme.text_on_main } else { theme.name };
-        let top = ROW_TOP + self.row as i32 * ROW_HEIGHT;
-        let chosen = Rect::new(ROW_LEFT, top, ROW_WIDTH, ROW_HEIGHT - 1);
+        // The texts are in the middle of their rows.
+        let inset = (row_height - ROW_HEIGHT) / 2;
+        let top = ROW_TOP + self.row as i32 * row_height;
+        let chosen = Rect::new(ROW_LEFT, top, ROW_WIDTH, row_height - 1);
         self.picture.fill(chosen.x, chosen.y, chosen.w, chosen.h, theme.selected_tile);
-        self.picture.sprite(&ARROW, VALUE - REACH, top + 5, 2, |_| Some(chosen_text));
-        self.picture.sprite(&ARROW, VALUE + REACH - 5, top + 5, 0, |_| Some(chosen_text));
-        self.picture.fill(SENTENCE_LEFT, SENTENCE_TOP - 9, WIDTH - 2 * SENTENCE_LEFT, 1, theme.wallpaper);
+        self.picture.sprite(&ARROW, VALUE - REACH, top + 5 + inset, 2, |_| Some(chosen_text));
+        self.picture.sprite(&ARROW, VALUE + REACH - 5, top + 5 + inset, 0, |_| Some(chosen_text));
+        if has_few {
+            self.picture.fill(SENTENCE_LEFT, SENTENCE_TOP - 9, WIDTH - 2 * SENTENCE_LEFT, 1, theme.wallpaper);
+        }
         self.picture.show(canvas);
         if !theme.selected_fill {
             canvas.stroke(chosen, 1, theme.main);
         }
         for index in 0..=G::CHOICES {
             let row = self.row_of(index);
-            let y = ROW_TOP + index as i32 * ROW_HEIGHT + 4;
+            let y = ROW_TOP + index as i32 * row_height + 4 + inset;
             let is_chosen = index == self.row;
             canvas.text(ROW_LEFT + 8, y, row.name, if is_chosen { chosen_text } else { theme.text });
             text_in_middle(canvas, VALUE, y, row.value, if is_chosen { chosen_text } else { theme.name });
         }
         let best = self.best();
-        canvas.text(SAMPLE.x, 86, "Best", theme.text);
         let (value, color) = match best {
             0 => ("None", theme.disabled),
-            _ => (put_score(&mut self.text, best, BEST_ROOM), theme.highlight),
+            _ => (self.game.write_score(&mut self.text, best, BEST_ROOM), theme.highlight),
         };
-        canvas.text_right(SAMPLE.x + SAMPLE.w, 86, value, color);
-        for (line, aim) in G::AIM.iter().enumerate() {
+        let y = sample.y + sample.h + 6;
+        canvas.text(sample.x, y, "Best", theme.text);
+        canvas.text_right(sample.x + sample.w, y, value, color);
+        for (line, aim) in G::AIM.iter().enumerate().filter(|_| has_few) {
             canvas.text(SENTENCE_LEFT, 101 + line as i32 * 13, aim, theme.name);
         }
         let (sentence, color) =
             if self.is_unsaved { ("Not Saved", theme.highlight) } else { (self.row_of(self.row).about, theme.text) };
-        canvas.text(SENTENCE_LEFT, SENTENCE_TOP, sentence, color);
+        canvas.text(SENTENCE_LEFT, if has_few { SENTENCE_TOP } else { SENTENCE_TOP + 3 }, sentence, color);
         canvas.title_bar(G::TITLE);
         canvas.hint_bar(&MENU_HINTS, 0, 0);
     }
@@ -440,7 +590,7 @@ impl<G: Game> Shell<G> {
     fn draw_keys(&mut self, canvas: &mut Canvas, theme: &Theme) {
         self.picture.clear(theme.background);
         self.picture.show(canvas);
-        let shared = [("P", "Pause, and then R starts over."), ("M", self.sound_name())];
+        let shared = [("Esc", "Pause, or go on. So does P."), ("M", self.sound_name())];
         for (index, (name, action)) in self.game.keys().iter().copied().chain(shared).enumerate() {
             let y = 24 + index as i32 * CARD_ROW;
             badge(canvas, SENTENCE_LEFT, y, name, theme);
@@ -450,28 +600,46 @@ impl<G: Game> Shell<G> {
         canvas.hint_bar(&CARD_HINTS, 0, 0);
     }
 
-    /// The card of a pause and of the end: what happened, how far the game got, the score and the best one.
+    /// The menu of a pause, with how far the game got.
+    fn draw_pause(&mut self, canvas: &mut Canvas, theme: &Theme) {
+        self.text.clear();
+        self.game.write_result(&mut self.text);
+        let score = self.game.score();
+        let mut written = String::new();
+        let written =
+            if score == 0 && G::IS_LESS_BETTER { "None" } else { self.game.write_score(&mut written, score, 12) };
+        let lines = [(self.text.as_str(), "", theme.text), (G::SCORE, written, theme.name)];
+        self.pause.draw(canvas, theme, self.is_unsaved, &lines);
+    }
+
+    fn is_new_best(&self) -> bool {
+        let (score, before) = (self.game.score(), self.best_before);
+        if G::IS_LESS_BETTER {
+            return score > 0 && (before == 0 || score < before);
+        }
+        score > before
+    }
+
+    /// The card of the end: what happened, how far the game got, the score and the best one.
     fn write_card(&mut self, canvas: &mut Canvas, theme: &Theme, area: Rect) {
         let middle = area.x + area.w / 2;
-        text_in_middle(canvas, middle, area.y + 7, self.game.end().unwrap_or("Paused"), theme.name);
+        text_in_middle(canvas, middle, area.y + 7, self.game.end().unwrap_or_default(), theme.name);
         canvas.fill(Rect::new(area.x + RESULT_PADDING, area.y + 22, END_WIDTH, 1), theme.wallpaper);
         self.text.clear();
         self.game.write_result(&mut self.text);
         text_in_middle(canvas, middle, area.y + 28, &self.text, theme.text);
         let score = self.game.score();
-        let is_new = score > self.best_before;
-        let (best, color) = if is_new { ("New Best", theme.highlight) } else { ("Best", theme.text) };
-        for (y, name, value, color) in
-            [(44, "Score", score, theme.text), (59, best, self.best_before.max(score), color)]
-        {
+        let is_new = self.is_new_best();
+        let (name, best, color) =
+            if is_new { ("New Best", score, theme.highlight) } else { ("Best", self.best_before, theme.text) };
+        for (y, name, value, color) in [(44, G::SCORE, score, theme.text), (59, name, best, color)] {
             canvas.text(area.x + 14, area.y + y, name, color);
             let value_color = if is_new { theme.highlight } else { theme.name };
-            canvas.text_right(
-                area.x + area.w - 14,
-                area.y + y,
-                put(&mut self.text, format_args!("{value}")),
-                value_color,
-            );
+            let written = match value {
+                0 if G::IS_LESS_BETTER => "None",
+                _ => self.game.write_score(&mut self.text, value, 12),
+            };
+            canvas.text_right(area.x + area.w - 14, area.y + y, written, value_color);
         }
         if self.is_unsaved {
             text_in_middle(canvas, middle, area.y + 75, "Not Saved", theme.highlight);
@@ -494,7 +662,7 @@ impl<G: Game> Shell<G> {
 
     fn hints(&self) -> &'static [Hint<'static>] {
         match self.page {
-            Page::Paused => &PAUSE_HINTS,
+            Page::Paused => &pause::HINTS,
             // Enter comes only when it does something.
             Page::Over if self.since_end < CALM_MS => &OVER_HINTS[1..],
             Page::Over => &OVER_HINTS,
@@ -507,11 +675,15 @@ impl<G: Game> Shell<G> {
         self.game.draw(&mut self.picture, theme);
         self.picture.show(canvas);
         self.game.write(canvas, theme, self.best_before, &mut self.text);
-        let has_card = self.page == Page::Paused || (self.page == Page::Over && self.since_end >= LOOK_MS);
-        if has_card {
+        if self.page == Page::Paused {
+            // The texts of the scene lie on the canvas already, so the picture goes over them once more, darker.
+            darken(&mut self.picture, theme);
+            self.picture.show(canvas);
+            self.draw_pause(canvas, theme);
+        }
+        if self.page == Page::Over && self.since_end >= LOOK_MS {
             let height = if self.is_unsaved { 92 } else { 77 };
             let area = Rect::new((WIDTH - RESULT_WIDTH) / 2, BODY.y + 6 + (92 - height) / 2, RESULT_WIDTH, height);
-            // The texts of the scene lie on the canvas already, so the card covers the whole room between the bars.
             card(&mut self.picture, area, theme);
             self.picture.show(canvas);
             self.write_card(canvas, theme, area);
@@ -527,6 +699,21 @@ impl<G: Game> Shell<G> {
             canvas.hint_bar(&[], 0, 0);
             text_in_middle(canvas, WIDTH / 2, NOTICE_TOP, notice, theme.name);
         }
+    }
+}
+
+impl<G: Game> Shell<G> {
+    /// The practice game with the card or the bar of the guide.
+    fn draw_guide(&mut self, canvas: &mut Canvas, theme: &Theme) {
+        let Some(practice) = &self.practice else { return };
+        self.picture.clear(theme.background);
+        practice.game.draw(&mut self.picture, theme);
+        self.picture.show(canvas);
+        practice.game.write(canvas, theme, 0, &mut self.text);
+        self.text.clear();
+        practice.game.write_title(&mut self.text);
+        canvas.title_bar(&self.text);
+        practice.guide.draw(canvas, theme);
     }
 }
 
@@ -550,6 +737,9 @@ impl<G: Game> Render for Shell<G> {
     fn handle_key(&mut self, key: &Key) -> Action {
         if !key.down {
             self.pad.handle(key);
+            if let Some(practice) = &mut self.practice {
+                practice.pad.handle(key);
+            }
             return Action::Stay;
         }
         if key.ctrl || key.alt || key.repeat {
@@ -561,7 +751,9 @@ impl<G: Game> Render for Shell<G> {
 
     fn render(&mut self, canvas: &mut Canvas, context: &Context) {
         let theme = context.theme();
-        if self.is_card_open {
+        if self.practice.is_some() {
+            self.draw_guide(canvas, theme);
+        } else if self.is_card_open {
             self.draw_keys(canvas, theme);
         } else if self.page == Page::Menu {
             self.draw_menu(canvas, theme);
@@ -572,6 +764,9 @@ impl<G: Game> Render for Shell<G> {
 
     /// Pictures while the game moves, a few after the end, once to take a message away, and else none at all.
     fn tick_interval(&self) -> Option<u32> {
+        if let Some(practice) = &self.practice {
+            return practice.guide.needs_ticks().then_some(TICK_MS);
+        }
         if self.is_running() || (self.page == Page::Over && self.since_end < CALM_MS) {
             return Some(TICK_MS);
         }
@@ -586,6 +781,10 @@ impl<G: Game> Render for Shell<G> {
     fn focused(&mut self, on: bool) {
         if !on && self.page == Page::Play {
             self.pause();
+        }
+        if let Some(practice) = self.practice.as_mut().filter(|_| !on) {
+            practice.guide.stop();
+            practice.let_go();
         }
         self.let_go();
     }
@@ -617,6 +816,12 @@ mod tests {
         const AIM: [&'static str; 2] = ["Wait.", "Wait longer."];
         const CHOICES: usize = 1;
         const ENDS: &'static [&'static str] = &["You ended it."];
+        const LESSONS: &'static [Lesson] = &[
+            Lesson::read(&["You wait."]),
+            Lesson::keys(&["Steer to both sides."], "Press Z, and then C.", &[Button::Left, Button::Right]),
+            Lesson::game(&["Wait for ten steps."], "Wait."),
+            Lesson::read(&["That is all."]),
+        ];
 
         fn load(store: &Store) -> Counter {
             Counter { level: store.number("level") as i32, ..Counter::default() }
@@ -651,6 +856,9 @@ mod tests {
         fn let_go(&mut self) {
             self.is_asked = false;
         }
+        fn has_learned(&mut self, _: usize) -> bool {
+            self.steps >= 10
+        }
         fn end(&self) -> Option<&'static str> {
             self.is_over.then_some("You ended it.")
         }
@@ -669,6 +877,16 @@ mod tests {
         }
         fn write(&self, _: &mut Canvas, _: &Theme, _: u32, _: &mut String) {}
         fn draw_sample(&self, _: &mut Picture, _: Rect, _: &Theme) {}
+    }
+
+    /// Goes back to the menu with the last row of the pause.
+    fn quit(shell: &mut Shell<Counter>) {
+        if shell.page == Page::Play {
+            testing::tap(shell, Key::typed('p'));
+        }
+        testing::tap(shell, Key::typed('f'));
+        testing::tap(shell, Key::named(key::ENTER));
+        assert_eq!(shell.page, Page::Menu);
     }
 
     fn run(shell: &mut Shell<Counter>, ms: u32) {
@@ -698,17 +916,35 @@ mod tests {
             let mut shell = testing::shell::<Counter>();
             testing::tap(&mut shell, Key::named(key::ENTER));
             ticks.iter().for_each(|ms| _ = shell.tick(*ms));
-            assert_eq!((shell.game.steps, shell.owed), (4, 0), "{ticks:?}");
+            assert_eq!((shell.game.steps, shell.owed), (4, IN_HAND_MS), "{ticks:?}");
         }
         // The game waits for the whole time first, and a long pause makes no jump here either.
         let mut shell = testing::shell::<Counter>();
         testing::tap(&mut shell, Key::named(key::ENTER));
-        shell.tick(READY_MS + STEP_MS - 1);
+        shell.tick(READY_MS + STEP_MS - IN_HAND_MS - 1);
         assert_eq!((shell.game.steps, shell.notice()), (0, ""));
         let mut shell = testing::shell::<Counter>();
         testing::tap(&mut shell, Key::named(key::ENTER));
         shell.tick(60_000);
-        assert!(shell.game.steps <= MOST_MS / STEP_MS);
+        assert!(shell.game.steps <= (MOST_MS + IN_HAND_MS) / STEP_MS);
+    }
+
+    #[test]
+    fn every_picture_is_two_steps_after_the_last_one() {
+        let mut shell = started();
+        run(&mut shell, 100);
+        assert_eq!(shell.tick_interval(), Some(2 * STEP_MS));
+        let mut random = Random::new(5);
+        // The ticks come on time on the whole, and each one up to some milliseconds early or late.
+        let mut late = 0;
+        shell.owed = IN_HAND_MS;
+        for _ in 0..2000 {
+            let next = random.below(7) as i32 - 3;
+            let before = shell.game.steps;
+            shell.tick((TICK_MS as i32 + next - late) as u32);
+            late = next;
+            assert_eq!(shell.game.steps - before, 2);
+        }
     }
 
     #[test]
@@ -770,7 +1006,11 @@ mod tests {
         testing::tap(&mut shell, Key::typed('p'));
         assert_eq!(shell.notice(), "Ready");
         // The same through the menu.
-        for key in [Key::typed('p'), Key::typed('m'), Key::named(key::ESC), Key::typed('m'), Key::named(key::ENTER)] {
+        for key in [Key::typed('p'), Key::typed('m')] {
+            testing::tap(&mut shell, key);
+        }
+        quit(&mut shell);
+        for key in [Key::typed('m'), Key::named(key::ENTER)] {
             testing::tap(&mut shell, key);
         }
         run(&mut shell, READY_MS);
@@ -859,15 +1099,69 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_is_only_in_a_pause() {
+    fn a_restart_is_a_row_of_the_pause() {
         let mut shell = started();
         run(&mut shell, 200);
         let steps = shell.game.steps;
-        testing::tap(&mut shell, Key::typed('r'));
-        assert_eq!((shell.page, shell.game.steps), (Page::Play, steps));
-        testing::tap(&mut shell, Key::typed('p'));
-        testing::tap(&mut shell, Key::typed('r'));
+        // R alone never costs a run.
+        for key in [Key::typed('r'), Key::typed('p'), Key::typed('r')] {
+            testing::tap(&mut shell, key);
+        }
+        assert_eq!((shell.page, shell.game.steps), (Page::Paused, steps));
+        testing::tap(&mut shell, Key::typed('x'));
+        testing::tap(&mut shell, Key::named(key::ENTER));
         assert_eq!((shell.page, shell.game.steps), (Page::Play, 0));
+    }
+
+    #[test]
+    fn esc_pauses_and_goes_on_and_never_ends_a_run() {
+        let mut shell = started();
+        run(&mut shell, 200);
+        let steps = shell.game.steps;
+        for _ in 0..25 {
+            assert!(!testing::tap(&mut shell, Key::named(key::ESC)));
+            assert_eq!(shell.page, Page::Paused);
+            testing::render(&mut shell);
+            assert!(!testing::tap(&mut shell, Key::named(key::ESC)));
+            assert_eq!(shell.page, Page::Play);
+        }
+        assert_eq!(shell.game.steps, steps);
+        quit(&mut shell);
+        // Only from the menu Esc leaves the program.
+        assert!(shell.page == Page::Menu && testing::tap(&mut shell, Key::named(key::ESC)));
+    }
+
+    #[test]
+    fn the_guide_opens_by_itself_once_and_from_the_keys_and_the_pause_again() {
+        let mut shell = Shell::<Counter>::new(Store::at(None, ""), Sound::silent(), Random::new(1));
+        assert!(shell.has_guide());
+        assert!(!testing::tap(&mut shell, Key::named(key::ESC)) && !shell.has_guide());
+        assert!(!Guide::is_new(&shell.store) && shell.page == Page::Menu);
+        testing::tap(&mut shell, Key::named(key::HELP));
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        assert!(shell.has_guide() && !shell.is_card_open);
+        testing::tap(&mut shell, Key::named(key::ESC));
+        // The run behind it waits, and its steps and its score are the same afterwards.
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        run(&mut shell, READY_MS + 200);
+        let steps = shell.game.steps;
+        for key in [Key::typed('p'), Key::typed('x'), Key::typed('x'), Key::named(key::ENTER), Key::named(key::ENTER)] {
+            testing::tap(&mut shell, key);
+        }
+        assert!(shell.has_guide());
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        for key in [Key::typed('a'), Key::typed('d')] {
+            testing::tap(&mut shell, key);
+        }
+        run(&mut shell, 2000);
+        assert_eq!(shell.practice.as_ref().unwrap().guide.lesson(), 2);
+        // Another app comes to the front, and the practice game stops too.
+        testing::tap(&mut shell, Key::named(key::ENTER));
+        shell.focused(false);
+        assert_eq!(shell.tick_interval(), None);
+        testing::tap(&mut shell, Key::named(key::ESC));
+        assert_eq!((shell.has_guide(), shell.page, shell.game.steps), (false, Page::Paused, steps));
+        assert_eq!(shell.best(), steps);
     }
 
     #[test]
@@ -877,6 +1171,7 @@ mod tests {
         let open = || Shell::<Counter>::new(Store::at(Some(path.clone()), "Counter."), Sound::silent(), Random::new(1));
         let best = |name: &str| Store::at(Some(path.clone()), "").number(name);
         let mut shell = open();
+        testing::tap(&mut shell, Key::named(key::ESC));
         testing::tap(&mut shell, Key::typed('c'));
         testing::tap(&mut shell, Key::named(key::ENTER));
         run(&mut shell, READY_MS + 160);
@@ -891,7 +1186,7 @@ mod tests {
         assert_eq!((shell.game.level, shell.best()), (1, 20));
         testing::tap(&mut shell, Key::named(key::ENTER));
         testing::tap(&mut shell, Key::named(key::ESC));
-        testing::tap(&mut shell, Key::named(key::ESC));
+        quit(&mut shell);
         assert_eq!((shell.page, best("best-high")), (Page::Menu, 20));
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -900,6 +1195,7 @@ mod tests {
     fn a_save_that_fails_says_so() {
         let store = Store::at(Some("/dev/null/counter.conf".into()), "");
         let mut shell = Shell::<Counter>::new(store, Sound::silent(), Random::new(1));
+        testing::tap(&mut shell, Key::named(key::ESC));
         testing::tap(&mut shell, Key::typed('c'));
         assert!(shell.is_unsaved);
         testing::render(&mut shell);
