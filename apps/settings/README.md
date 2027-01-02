@@ -56,6 +56,8 @@ BlueZ, the Bluetooth service of Linux, is reached over **D-Bus**, the socket on 
 
 `services.zig` reads `timedatectl show`, `nmcli … device`, `systemctl show` for the two services of ADB, and the line `Next Boot` of `qubix launcher status`. It changes them with `timedatectl`, `nmcli device`, `systemctl` and `qubix launcher`.
 
+`timedatectl` and `systemctl` get the option `--no-ask-password`. When a change needs a password, Linux then refuses at once, and Settings asks for it with its own prompt and runs the command again as root. Without the option, **polkit**, the service that decides who may change the system, asks with a dialog of the desktop that runs hidden behind Qubix OS. Nobody sees that one, and after 25 seconds the change failed with `Method call timed out`. That was the error of **Set by Network** up to 0.1.3.
+
 ### Updates
 
 1. `apt-get update` runs as root and fetches the lists. With `APT::Update::Error-Mode=any` it fails when it can't fetch one of them. Otherwise it would report success

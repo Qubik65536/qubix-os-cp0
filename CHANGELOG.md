@@ -4,6 +4,7 @@ This page says what changed for people who use Qubix OS. The newest version is a
 
 ## Not Released Yet
 
+- **Set by Network** in Settings turns off and on again without an error. Before, Linux asked for the password in a window that nobody could see, and gave up after 25 seconds. Now Settings asks for it.
 - **Long Messages** show whole, on several lines where they need them, in every app. They also stay for as long as it takes to read them.
 
 ## 0.1.3

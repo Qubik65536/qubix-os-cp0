@@ -112,6 +112,10 @@ pub const Wanted = union(enum) {
 
 const Step = enum { nothing, clock, network, adb, launcher };
 
+/// Linux must refuse at once, and the prompt of Settings then asks for the password. Without this option polkit opens the dialog of the
+/// desktop that runs behind Qubix OS. Nobody sees it, and after 25 seconds the change ends with "Method call timed out".
+const no_dialog = "--no-ask-password";
+
 const not_here = "The emulator doesn't do that.";
 /// Settings can't tell whether a choice is from before a pause, so it sends none. Home is never paused. It fits one line, and the one below names Terminal, for when Linux refuses Home.
 const not_now = "Not possible now. Use Power on Home.";
@@ -133,9 +137,11 @@ pub const Services = struct {
     /// This change ends the app. It goes on changing until then, so nothing else can be started.
     is_leaving: bool = false,
     /// Why the last change failed.
-    problem: kit.Text(120) = .{},
+    problem: kit.Text(changes.max_reason) = .{},
     /// The last Turn Off or Restart that got no answer, and when. See `unanswered`.
     late: ?struct { choice: kit.leaving.Choice, at_ms: u64 } = null,
+    /// What sets the clock. The tests have another.
+    clock: []const u8 = "timedatectl",
     /// What asks Linux to turn off, or null in the emulator, and how long it may take. The tests have others.
     leaver: ?[]const u8 = "systemctl",
     answer_ms: u32 = kit.leaving.answer_ms,
@@ -151,7 +157,7 @@ pub const Services = struct {
         self.step = step;
         const argv: []const []const u8 = switch (step) {
             .nothing => return,
-            .clock => &.{ "env", changes.language, "timedatectl", "show" },
+            .clock => &.{ "env", changes.language, self.clock, "show" },
             .network => &.{ "env", changes.language, "nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device" },
             .adb => &.{ "env", changes.language, "systemctl", "show", "-p", "Id,LoadState,ActiveState", "adbd.service", "cardputer-adb-hotplug.service" },
             .launcher => &.{ "qubix", "launcher", "status" },
@@ -250,7 +256,7 @@ pub const Services = struct {
             },
             else => {},
         }
-        var words: [6][]const u8 = undefined;
+        var words: [8][]const u8 = undefined;
         var count: usize = 0;
         const leaving: ?kit.leaving.Request = switch (wanted) {
             .restart => |theme| .{ .choice = .restart, .theme = theme, .limit_ms = self.answer_ms },
@@ -258,12 +264,12 @@ pub const Services = struct {
             else => null,
         };
         const parts: []const []const u8 = switch (wanted) {
-            .network_time => |on| &.{ "timedatectl", "set-ntp", if (on) "yes" else "no" },
+            .network_time => |on| &.{ self.clock, no_dialog, "set-ntp", if (on) "yes" else "no" },
             .ethernet => |on| &.{ "nmcli", "device", if (on) "connect" else "disconnect", self.state.ethernet_name.get() },
             // The watcher first, as it would start ADB again.
-            .adb => |on| &.{ "systemctl", if (on) "enable" else "disable", "--now", if (self.state.has_adb_watcher and !on) "cardputer-adb-hotplug.service" else "adbd.service", if (self.state.has_adb_watcher) (if (on) "cardputer-adb-hotplug.service" else "adbd.service") else "" },
-            .zone => |zone| &.{ "timedatectl", "set-timezone", zone },
-            .time => |time| &.{ "timedatectl", "set-time", time },
+            .adb => |on| &.{ "systemctl", no_dialog, if (on) "enable" else "disable", "--now", if (self.state.has_adb_watcher and !on) "cardputer-adb-hotplug.service" else "adbd.service", if (self.state.has_adb_watcher) (if (on) "cardputer-adb-hotplug.service" else "adbd.service") else "" },
+            .zone => |zone| &.{ self.clock, no_dialog, "set-timezone", zone },
+            .time => |time| &.{ self.clock, no_dialog, "set-time", time },
             .starts_qubix => |on| &.{ "qubix", "launcher", "set", if (on) "qubix" else "stock" },
             .stock_launcher => &.{ "qubix", "launcher", "open", "stock" },
             .restart, .power_off => &.{self.leaver.?},
@@ -304,7 +310,7 @@ pub const Services = struct {
         if (self.is_changing and result != .pending) {
             self.is_changing = self.is_leaving and result == .done;
             if (result == .done) self.assume(self.wanted);
-            if (result == .failed) self.problem.set(self.change.reason());
+            if (result == .failed) self.problem.setSentence(self.change.reason());
             if (result == .failed and self.change.is_too_late) if (self.change.leaving) |request| {
                 self.late = .{ .choice = request.choice, .at_ms = kit.leaving.Request.nowMs(self.io) };
             };
@@ -329,6 +335,48 @@ pub const Services = struct {
         self.change.close();
     }
 };
+
+test "the clock leaves the network and follows it again, with the password of Settings and never a dialog of the desktop" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    // As on the device: with a desktop behind Qubix OS, a question without the option waits for a dialog that nobody sees.
+    const script = "#!/bin/sh\ncd \"$(dirname \"$0\")\"\n" ++
+        "[ \"$1\" = show ] && { echo NTP=$(cat ntp); exit; }\n" ++
+        "[ \"$1\" = --no-ask-password ] || { echo 'Failed to set ntp: Method call timed out' >&2; exit 1; }\n" ++
+        "[ -n \"$QUBIX_ROOT\" ] || { echo 'Failed to set ntp: Interactive authentication required.' >&2; exit 1; }\n" ++
+        "[ \"$2\" = set-ntp ] && echo \"$3\" > ntp\n";
+    try directory.dir.writeFile(io, .{ .sub_path = "ntp", .data = "yes\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "timedatectl", .data = script, .flags = .{ .permissions = .executable_file } });
+    try directory.dir.writeFile(io, .{ .sub_path = "sudo", .data = changes.fake_sudo, .flags = .{ .permissions = .executable_file } });
+    var buffers: [2][std.fs.max_path_bytes]u8 = undefined;
+    var services: Services = .{
+        .io = io,
+        .is_sample = false,
+        .clock = buffers[0][0..try directory.dir.realPathFile(io, "timedatectl", &buffers[0])],
+        .change = .{ .sudo = buffers[1][0..try directory.dir.realPathFile(io, "sudo", &buffers[1])] },
+    };
+    defer services.close();
+    services.state.network_time = true;
+    for ([_]bool{ false, true }) |on| {
+        services.set(.{ .network_time = on });
+        for (0..2000) |_| {
+            _ = services.tick(5);
+            if (!services.is_changing) break;
+            // sudo knows the password the second time.
+            if (services.change.password.isOpen() and !services.change.password.isChecking()) {
+                try std.testing.expect(!on);
+                changes.typePassword(&services.change, "open");
+            }
+            try io.sleep(.fromMilliseconds(5), .awake);
+        } else return error.Timeout;
+        try std.testing.expectEqualStrings("", services.problem.get());
+        try std.testing.expectEqual(on, services.state.network_time.?);
+        var text: [8]u8 = undefined;
+        try std.testing.expectEqualStrings(if (on) "yes\n" else "no\n", try directory.dir.readFile(io, "ntp", &text));
+    }
+}
 
 test "a Linux that doesn't answer may still turn off, and one that refuses says why" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
