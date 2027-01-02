@@ -102,6 +102,19 @@ fn quantise(value: u8, highest: u16) u16 {
     return (@as(u16, value) * highest + 127) / 255;
 }
 
+/// The bits of each channel value in RGB565: red, green and blue. Every pixel of every frame needs three of them, and looking
+/// them up takes a fraction of the time of the three divisions.
+const in_rgb565: [3][256]u16 = table: {
+    @setEvalBranchQuota(10_000);
+    var bits: [3][256]u16 = undefined;
+    for (0..256) |value| {
+        bits[0][value] = quantise(value, 31) << 11;
+        bits[1][value] = quantise(value, 63) << 5;
+        bits[2][value] = quantise(value, 31);
+    }
+    break :table bits;
+};
+
 pub const Canvas = struct {
     scale: usize = 1,
     /// Drawing outside this rectangle, in logical pixels, changes nothing. See setClip.
@@ -190,6 +203,14 @@ pub const Canvas = struct {
             const triples = rgb[(line + left) * 3 ..][0 .. columns * 3];
             const start = (@as(usize, @intCast(visible.y)) + row) * scale * stride + @as(usize, @intCast(visible.x)) * scale;
             const first = self.pixels[start..][0 .. columns * scale];
+            // The device has scale 1 and shows 30 of these a second, so it gets a loop without a call for each pixel.
+            if (scale == 1) {
+                for (first, 0..) |*pixel, column| {
+                    const triple = triples[column * 3 ..][0..3];
+                    pixel.* = .{ .r = triple[0], .g = triple[1], .b = triple[2] };
+                }
+                continue;
+            }
             for (0..columns) |column| {
                 const triple = triples[column * 3 ..][0..3];
                 @memset(first[column * scale ..][0..scale], .{ .r = triple[0], .g = triple[1], .b = triple[2] });
@@ -258,9 +279,9 @@ pub const Canvas = struct {
     /// Encodes the canvas as RGB565, little-endian: the format of the device's framebuffer.
     pub fn encodeRgb565(self: *const Canvas, frame: []u8) void {
         std.debug.assert(frame.len == self.frameSize());
-        for (self.pixels[0 .. frame.len / 2], 0..) |pixel, index| {
-            const value = (quantise(pixel.r, 31) << 11) | (quantise(pixel.g, 63) << 5) | quantise(pixel.b, 31);
-            std.mem.writeInt(u16, frame[index * 2 ..][0..2], value, .little);
+        const words = std.mem.bytesAsSlice([2]u8, frame);
+        for (self.pixels[0..words.len], words) |pixel, *word| {
+            word.* = @bitCast(std.mem.nativeToLittle(u16, in_rgb565[0][pixel.r] | in_rgb565[1][pixel.g] | in_rgb565[2][pixel.b]));
         }
     }
 };
@@ -284,6 +305,17 @@ test "blending is exact at both ends and gamma-correct in between" {
 }
 
 var test_canvas: Canvas = .{};
+
+test "a frame has the nearest RGB565 value of every colour" {
+    test_canvas.setScale(1);
+    var frame: [width * height * 2]u8 = undefined;
+    for (0..256) |value| test_canvas.pixels[value] = .{ .r = @intCast(value), .g = @intCast(255 - value), .b = @intCast(value ^ 0x55) };
+    test_canvas.encodeRgb565(&frame);
+    for (test_canvas.pixels[0..256], 0..) |pixel, index| {
+        const expected = (quantise(pixel.r, 31) << 11) | (quantise(pixel.g, 63) << 5) | quantise(pixel.b, 31);
+        try std.testing.expectEqual(expected, std.mem.readInt(u16, frame[index * 2 ..][0..2], .little));
+    }
+}
 
 test "drawing is clipped at every scale" {
     const color: Color = .{ .r = 1, .g = 2, .b = 3 };
