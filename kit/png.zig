@@ -1,8 +1,10 @@
 //! PNG files, read row by row without a library, and the parts of writing one. A file is untrusted
 //! input: every length is checked before it is used, and no more is unpacked than the rows that the
-//! header promises, so a small file can't grow without end.
+//! header promises, so a small file can't grow without end. A file is read in pieces, so that a large
+//! one needs no more memory than a small one.
 
 const std = @import("std");
+const inflate = @import("inflate.zig");
 
 const flate = std.compress.flate;
 const signature = "\x89PNG\r\n\x1a\n";
@@ -151,14 +153,26 @@ fn paeth(left: u8, above: u8, corner: u8) u8 {
     return corner;
 }
 
+/// Undoes a filter that adds the pixel to the left. Nearly all rows of a photo have it, so it is written for each size of a pixel.
+fn addLeft(comptime step: usize, line: []u8) void {
+    var left: [step]u8 = @splat(0);
+    var at: usize = 0;
+    while (at + step <= line.len) : (at += step) {
+        for (&left, line[at..][0..step]) |*sum, *byte| {
+            sum.* +%= byte.*;
+            byte.* = sum.*;
+        }
+    }
+}
+
 /// Undoes the filter of one row, given the row above it, already undone. `step` is the bytes of a
 /// pixel, at least 1.
 fn unfilter(filter: u8, line: []u8, above: []const u8, step: usize) error{BadFilter}!void {
     switch (filter) {
         0 => {},
-        // A row of a narrow picture can be shorter than a step.
-        1 => for (@min(step, line.len)..line.len) |index| {
-            line[index] +%= line[index - step];
+        1 => switch (step) {
+            inline 1, 2, 3, 4, 6, 8 => |size| addLeft(size, line),
+            else => unreachable,
         },
         2 => for (line, above) |*byte, up| {
             byte.* +%= up;
@@ -174,6 +188,16 @@ fn unfilter(filter: u8, line: []u8, above: []const u8, step: usize) error{BadFil
         },
         else => return error.BadFilter,
     }
+}
+
+/// Turns red, green and blue into pixels, four at a time.
+fn withOpacity(rgb: []const u8, pixels: [][4]u8) void {
+    var x: usize = 0;
+    while (x * 3 + 16 <= rgb.len) : (x += 4) {
+        const four: @Vector(16, u8) = rgb[x * 3 ..][0..16].*;
+        pixels[x..][0..4].* = @bitCast(@shuffle(u8, four, @as(@Vector(1, u8), .{255}), [16]i32{ 0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1 }));
+    }
+    for (pixels[x..], x..) |*pixel, at| pixel.* = rgb[at * 3 ..][0..3].* ++ [_]u8{255};
 }
 
 fn readHeader(data: *const [13]u8, options: Options) !Header {
@@ -197,14 +221,79 @@ fn readHeader(data: *const [13]u8, options: Options) !Header {
     return header;
 }
 
+/// The chunks of a file, one after the other. Of the picture's data it gives the inflater the pieces.
+const Chunks = struct {
+    input: *std.Io.Reader,
+    name: [4]u8 = @splat(0),
+    /// Bytes of this chunk that weren't read yet.
+    left: u32 = 0,
+    sum: std.hash.Crc32 = undefined,
+
+    /// A file that ends here was cut.
+    fn take(self: *Chunks, comptime count: usize) !*const [count]u8 {
+        return self.input.takeArray(count) catch |err| if (err == error.EndOfStream) error.Truncated else err;
+    }
+
+    /// Goes to the next chunk. The one before must have been read.
+    fn open(self: *Chunks) !void {
+        self.left = std.mem.readInt(u32, try self.take(4), .big);
+        self.name = (try self.take(4)).*;
+        self.sum = .init();
+        self.sum.update(&self.name);
+    }
+
+    fn is(self: *const Chunks, name: *const [4]u8) bool {
+        return std.mem.eql(u8, &self.name, name);
+    }
+
+    /// What the reader has of this chunk at once, or null at its end.
+    fn piece(self: *Chunks) !?[]const u8 {
+        if (self.left == 0) return null;
+        const there = self.input.peekGreedy(1) catch |err| return if (err == error.EndOfStream) error.Truncated else err;
+        const found = there[0..@min(there.len, self.left)];
+        self.input.toss(found.len);
+        self.left -= @intCast(found.len);
+        self.sum.update(found);
+        return found;
+    }
+
+    /// Reads the rest of this chunk, and checks it.
+    fn close(self: *Chunks) !void {
+        while (try self.piece()) |_| {}
+        if (self.sum.final() != std.mem.readInt(u32, try self.take(4), .big)) return error.BadChecksum;
+    }
+
+    /// Reads the whole chunk, of which the start is kept, and checks it. Returns its length.
+    fn read(self: *Chunks, out: []u8) !usize {
+        const length = self.left;
+        var at: usize = 0;
+        while (try self.piece()) |bytes| {
+            const kept = @min(bytes.len, out.len - at);
+            @memcpy(out[at..][0..kept], bytes[0..kept]);
+            at += kept;
+        }
+        try self.close();
+        return length;
+    }
+
+    /// The next piece of the picture's data, which may be in many chunks. After the last, the chunk behind it is open.
+    pub fn next(self: *Chunks) !?[]const u8 {
+        while (self.is("IDAT")) {
+            if (try self.piece()) |bytes| return bytes;
+            try self.close();
+            try self.open();
+        }
+        return null;
+    }
+};
+
 /// Reads PNG files: grey, RGB or a palette, with or without transparency, not interlaced. Too large
 /// for the stack.
 pub fn Reader(comptime options: Options) type {
     return struct {
         const Self = @This();
 
-        inflate: flate.Decompress = undefined,
-        window: [flate.max_window_len]u8 = undefined,
+        unpacker: inflate.Inflate(*Chunks) = undefined,
         /// The row being read and the one above it, each after its filter.
         lines: [2][options.max_width * 4 * (options.max_depth / 8) + 1]u8 = undefined,
         pixels: [options.max_width][4]u8 = undefined,
@@ -212,6 +301,7 @@ pub fn Reader(comptime options: Options) type {
 
         /// Turns a row into pixels of red, green, blue and opacity.
         fn convert(self: *Self, header: Header, line: []const u8, colours: usize, transparent: ?[6]u8) error{BadPalette}!void {
+            if (header.kind == .rgb and header.depth == 8 and transparent == null) return withOpacity(line, self.pixels[0..header.width]);
             const sample: usize = header.depth / 8;
             const step = header.kind.channels() * sample;
             for (self.pixels[0..header.width], 0..) |*pixel, x| {
@@ -238,56 +328,45 @@ pub fn Reader(comptime options: Options) type {
             }
         }
 
-        /// Reads a file and hands it to `sink`: `sink.begin(width, height)` first, which may return an
-        /// error, then `sink.row(y, pixels)` for each row, as red, green, blue and opacity. The data is
-        /// moved together within `bytes`, which changes. After an error the rows so far don't count.
-        pub fn read(self: *Self, bytes: []u8, sink: anytype) !void {
-            if (!std.mem.startsWith(u8, bytes, signature)) return error.NotPng;
-            var at: usize = signature.len;
-            var found: ?Header = null;
+        /// Reads a file that is in memory. See `readFrom`.
+        pub fn read(self: *Self, bytes: []const u8, sink: anytype) !void {
+            var input: std.Io.Reader = .fixed(bytes);
+            return self.readFrom(&input, sink);
+        }
+
+        /// Reads a file and hands it to `sink`: `sink.begin(width, height)` first, then `sink.row(y, pixels)` for each row, as red, green,
+        /// blue and opacity. Both may return an error, which ends the reading. After an error the rows so far don't count: what
+        /// is wrong with a file can show at its end. The buffer of `input` holds at least 8 bytes.
+        pub fn readFrom(self: *Self, input: *std.Io.Reader, sink: anytype) !void {
+            const start = input.peek(signature.len) catch |err| return if (err == error.EndOfStream) error.NotPng else err;
+            if (!std.mem.eql(u8, start, signature)) return error.NotPng;
+            input.toss(signature.len);
+            var chunks: Chunks = .{ .input = input };
+            var data: [256 * 3]u8 = undefined;
+            try chunks.open();
+            if (!chunks.is("IHDR")) return error.BadHeader;
+            if (try chunks.read(&data) != 13) return error.BadHeader;
+            const header = try readHeader(data[0..13], options);
             var colours: usize = 0;
             var transparent: ?[6]u8 = null;
-            var data_end: usize = 0;
-            // The data may be in many chunks, but nothing comes between them.
-            var data_state: enum { before, inside, after } = .before;
             while (true) {
-                if (bytes.len - at < 12) return error.Truncated;
-                const length = std.mem.readInt(u32, bytes[at..][0..4], .big);
-                if (length > bytes.len - at - 12) return error.Truncated;
-                const name = bytes[at + 4 ..][0..4];
-                const data = bytes[at + 8 ..][0..length];
-                if (std.hash.Crc32.hash(bytes[at + 4 .. at + 8 + length]) != std.mem.readInt(u32, bytes[at + 8 + length ..][0..4], .big)) return error.BadChecksum;
-                const is_first = at == signature.len;
-                at += 12 + length;
-                if (is_first != std.mem.eql(u8, name, "IHDR")) return error.BadHeader;
-                if (is_first) {
-                    if (length != 13) return error.BadHeader;
-                    found = try readHeader(data[0..13], options);
-                    continue;
-                }
-                const header = found.?;
-                if (std.mem.eql(u8, name, "IDAT")) {
-                    if (data_state == .after) return error.Misplaced;
-                    data_state = .inside;
-                    // Earlier chunks have been read, so their bytes can be written over.
-                    std.mem.copyForwards(u8, bytes[data_end..][0..length], data);
-                    data_end += length;
-                    continue;
-                }
-                if (data_state == .inside) data_state = .after;
-                if (std.mem.eql(u8, name, "IEND")) break;
-                if (std.mem.eql(u8, name, "PLTE")) {
-                    if (data_state != .before or colours > 0) return error.Misplaced;
+                try chunks.open();
+                if (chunks.is("IDAT")) break;
+                const name = chunks.name;
+                const length = try chunks.read(&data);
+                if (std.mem.eql(u8, &name, "IEND")) return error.BadData;
+                if (std.mem.eql(u8, &name, "IHDR")) return error.BadHeader;
+                if (std.mem.eql(u8, &name, "PLTE")) {
+                    if (colours > 0) return error.Misplaced;
                     if (length == 0 or length % 3 != 0 or length / 3 > self.palette.len) return error.BadPalette;
                     colours = length / 3;
                     for (self.palette[0..colours], 0..) |*colour, index| colour.* = data[index * 3 ..][0..3].* ++ [_]u8{255};
-                } else if (std.mem.eql(u8, name, "tRNS")) {
-                    if (data_state != .before) return error.Misplaced;
+                } else if (std.mem.eql(u8, &name, "tRNS")) {
                     switch (header.kind) {
                         // An opacity for each of the first colours.
                         .palette => {
                             if (length > colours) return error.BadTransparency;
-                            for (self.palette[0..length], data) |*colour, opacity| colour[3] = opacity;
+                            for (self.palette[0..length], data[0..length]) |*colour, opacity| colour[3] = opacity;
                         },
                         // The one colour that is transparent, 2 bytes a channel whatever the depth.
                         .grey, .rgb => {
@@ -304,28 +383,33 @@ pub fn Reader(comptime options: Options) type {
                 } else if (std.ascii.isUpper(name[0])) return error.Unsupported; // needed to show the picture
             }
 
-            const header = found orelse return error.BadHeader;
-            try sink.begin(header.width, header.height);
+            try @as(anyerror!void, sink.begin(header.width, header.height));
             const row_size = header.rowSize();
             const step = @max(1, header.bitsPerPixel() / 8);
-            var input: std.Io.Reader = .fixed(bytes[0..data_end]);
-            self.inflate = .init(&input, .zlib, &self.window);
-            const inflated = &self.inflate.reader;
-            var sum: std.hash.Adler32 = .{};
+            self.unpacker.start(&chunks);
             var current: usize = 0;
             @memset(self.lines[1][0 .. row_size + 1], 0);
             for (0..header.height) |y| {
                 const line = self.lines[current][0 .. row_size + 1];
-                inflated.readSliceAll(line) catch return error.BadData;
-                sum.update(line);
+                try self.unpacker.read(line);
                 try unfilter(line[0], line[1..], self.lines[1 - current][1 .. row_size + 1], step);
                 try self.convert(header, line[1..], colours, transparent);
-                sink.row(y, self.pixels[0..header.width]);
+                try @as(anyerror!void, sink.row(y, self.pixels[0..header.width]));
                 current = 1 - current;
             }
             // The data must end with the last row, and its checksum must match.
-            if (inflated.takeByte()) |_| return error.BadData else |err| if (err != error.EndOfStream) return error.BadData;
-            if (self.inflate.container_metadata.zlib.adler != sum.adler) return error.BadChecksum;
+            try self.unpacker.finish();
+            while (try chunks.next()) |_| {}
+            // Nothing else comes between the data, and nothing behind it changes the picture.
+            while (!chunks.is("IEND")) {
+                const name = chunks.name;
+                try chunks.close();
+                if (std.mem.eql(u8, &name, "IHDR")) return error.BadHeader;
+                for ([_]*const [4]u8{ "IDAT", "PLTE", "tRNS" }) |early| if (std.mem.eql(u8, &name, early)) return error.Misplaced;
+                if (std.ascii.isUpper(name[0])) return error.Unsupported;
+                try chunks.open();
+            }
+            try chunks.close();
         }
     };
 }
@@ -357,6 +441,7 @@ const Discard = struct {
 var test_reader: Reader(.{ .max_width = 512, .max_height = 512 }) = .{};
 var deep_reader: Reader(.{ .max_width = 8, .max_depth = 16 }) = .{};
 var test_file: [4096]u8 = undefined;
+var test_window: [flate.max_window_len]u8 = undefined;
 
 const Chunk = struct { *const [4]u8, []const u8 };
 
@@ -517,7 +602,9 @@ test "the order of the chunks counts, and the data may be in many" {
     const Case = struct { []const Chunk, ?anyerror };
     for ([_]Case{
         .{ &.{ .{ "IDAT", data[0..1] }, .{ "IDAT", "" }, .{ "IDAT", data[1..5] }, .{ "IDAT", data[5..] } }, null },
-        .{ &.{ .{ "IDAT", data[0..5] }, .{ "tEXt", "" }, .{ "IDAT", data[5..] } }, error.Misplaced },
+        // The data ends with the first chunk of another kind.
+        .{ &.{ .{ "IDAT", data[0..5] }, .{ "tEXt", "" }, .{ "IDAT", data[5..] } }, error.BadData },
+        .{ &.{ .{ "IDAT", data }, .{ "tEXt", "" }, .{ "IDAT", "" } }, error.Misplaced },
         .{ &.{ .{ "IDAT", data }, .{ "PLTE", &.{ 1, 2, 3 } } }, error.Misplaced },
         .{ &.{ .{ "IDAT", data }, .{ "tRNS", &.{ 0, 7 } } }, error.Misplaced },
         .{ &.{ .{ "IHDR", &@as([13]u8, @splat(1)) }, .{ "IDAT", data } }, error.BadHeader },
@@ -561,7 +648,7 @@ test "a file cut anywhere, or with a wrong byte, is refused" {
 test "data that would unpack to far more than the picture is refused at its last row" {
     var data: [64 * 1024]u8 = undefined;
     var writer: std.Io.Writer = .fixed(&data);
-    var compress: flate.Compress = try .init(&writer, &test_reader.window, .zlib, .default);
+    var compress: flate.Compress = try .init(&writer, &test_window, .zlib, .default);
     const zeros: [4096]u8 = @splat(0);
     for (0..4096) |_| try compress.writer.writeAll(&zeros); // 16 MB
     try compress.finish();
@@ -589,7 +676,7 @@ test "random data never breaks the reader" {
         // Broken data behind right checksums, so that it gets as far as the decompressor.
         var data: [1024]u8 = undefined;
         var data_writer: std.Io.Writer = .fixed(&data);
-        var compress: flate.Compress = try .init(&data_writer, &test_reader.window, .zlib, .default);
+        var compress: flate.Compress = try .init(&data_writer, &test_window, .zlib, .default);
         try compress.writer.writeAll(rows[0..random.uintAtMost(usize, rows.len)]);
         try compress.finish();
         const written = data_writer.buffered();

@@ -26,6 +26,7 @@ Source: [kit](../../../kit). To write an app with it, read [Making Apps](../../2
 | The emulator enlarges by whole numbers only. | Any other factor would blur the frame. |
 | Text is anti-aliased, not hinted. | At this size hinting distorts the letters. |
 | The font is turned into pixels before the build. | The kit needs no font library at run time. |
+| The kit unpacks PNG files with [its own code](../../../kit/inflate.zig), and doesn't use the unpacker of Zig's library. | On the device it takes 0.19 s for a photo of Camera in place of 0.53 s. A test gives both the same data, whole and damaged, and compares what they say. |
 | Ticks keep to a fixed schedule: the time that a frame takes isn't added to the interval. | A game that draws for 10 ms would else be slower than it asks for. |
 | Late ticks become one, with all the time that has passed, and the schedule starts again from there. | Queued ticks would play an old animation while the user waits. |
 | All events that wait go before the next tick, in their order, and one frame shows them all. | A key would else wait for a frame of each one before it. An app that never catches up with its ticks would never hear a key, not even Esc. |

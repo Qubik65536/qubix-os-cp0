@@ -79,6 +79,8 @@ pub const keyboard = @import("keyboard.zig");
 pub const paths = @import("paths.zig");
 /// A small picture, such as the one an official app brings, in the colours of the theme.
 pub const picture = @import("picture.zig");
+/// A picture file, such as a photo, read beside the app and scaled to fit a box. See picture_reader.zig.
+pub const picture_reader = @import("picture_reader.zig");
 /// Where the user is, from GPS or by hand, and the screen that sets it.
 pub const place = @import("place.zig");
 /// PNG files: reads them row by row, and writes their parts.
@@ -185,6 +187,8 @@ pub const NamedKey = event.NamedKey;
 pub const Nav = ui.Nav;
 /// The pages of an app that open from one place, for an app with a home of its own.
 pub const Navigation = ui.navigation.Navigation;
+/// Reads picture files for a box of some size. See picture_reader.zig.
+pub const PictureReader = picture_reader.PictureReader;
 /// The prompt for the user's password, for a step that needs root. See password.zig.
 pub const Password = password.Password;
 /// A label and its value, for a description list.
@@ -385,5 +389,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, audio_choice, audio_devices, audio_page, audio_route, battery, canvas, cap_record, caps, child, clipboard, command, cover, date, dbus, debian, dial, event, example, fitting, font, front, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, relay, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, audio_choice, audio_devices, audio_page, audio_route, battery, canvas, cap_record, caps, child, clipboard, command, cover, date, dbus, debian, dial, event, example, fitting, font, front, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, picture_reader, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, relay, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("inflate.zig"), @import("text.zig") };
 }

@@ -8,6 +8,7 @@ This page says what changed for people who use Qubix OS. The newest version is a
 - **Long Messages** show whole, on several lines where they need them, in every app. They also stay for as long as it takes to read them.
 - **Output and Microphone:** Settings has **Output** and **Input** under Sound. Each can be Automatic or a device that is there, and they are chosen apart. Messages and Recorder can have both for themselves, and Scope a microphone. [Settings](docs/1-using-qubix-os/5-settings.md#choose-the-output-and-the-microphone) says how.
 - **Earphones without a Microphone** no longer turn off the built-in microphone in Messages, Recorder and Scope.
+- **Pictures in Files:** **Enter** opens a picture, and **Z** and **C** go to the others in the folder. PNG works by itself, and JPEG, WebP, GIF and BMP with ffmpeg, which the device has.
 
 ## 0.1.3
 

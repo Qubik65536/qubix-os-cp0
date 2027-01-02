@@ -1,6 +1,6 @@
 # Files
 
-Files browses, copies, renames and deletes what is in the home folder. [Source](../../../apps/files) · [How to Use It](../../1-using-qubix-os/6-apps/01-files.md)
+Files browses, copies, renames and deletes what is in the home folder, and shows pictures. [Source](../../../apps/files) · [How to Use It](../../1-using-qubix-os/6-apps/01-files.md)
 
 | Browsing | Renaming | Deleting |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ Files browses, copies, renames and deletes what is in the home folder. [Source](
 - When a key can't do anything, a notification says why, such as `Editor isn't installed.`. In a form the reason stands under the field.
 - You can follow a link that leads out of the home folder, look around and copy from there. Files creates, renames, deletes and
   pastes nothing there. A file still opens in Editor, which saves it where it really is.
+- A picture opens in Files itself, and every other file in Editor.
 - A held D doesn't answer the question that it opened.
 - Something that is no file, folder or link, such as a pipe, stops a paste and is named.
 - Names can be typed in Pinyin. The title of a form shows the language, such as `Files / Rename EN`.
@@ -26,6 +27,23 @@ Files browses, copies, renames and deletes what is in the home folder. [Source](
 | **Delete** is selected in the question, so D and then Enter delete the entry. | Two keys are enough, and Esc always keeps the entry. |
 | Deleting a link deletes only the link, and the question says so. | What it points to stays. |
 | Editor may save a file behind a link that leads out of the home folder. | Such a link is there because someone wants to work on those files. Opening one and saving it are two steps of the user, not a change that Files makes. |
+
+### Pictures
+
+![A photo of a lighthouse fills the height between the bars. Its name is the title, and the keys are Z/C Browse and Esc Back.](../../pictures/files-picture.png)
+
+This was built on Jan 2, 2027. Before, Editor got a photo and said that it was too large.
+
+| Choice | Why |
+| --- | --- |
+| Enter shows a picture in Files, from edge to edge between the bars. | Someone who opens a photo wants to see it. Files needs no second app for it, and goes back to the same place in the list. |
+| The first bytes say whether a file is a picture, and not its name. | A photo without an ending still shows, and a text that is called `a.png` still opens in Editor. |
+| Z and C go to the next picture of the folder and around at its ends. Files looks into 16 files at each tick for it. | They do the same in Gallery. A folder with 2,000 notes stops no key. |
+| The selection in the list follows. | After Esc you can copy or delete the picture that you saw last. |
+| The rows show as they are read, and words come only after 0.2 seconds without any. | The first rows are there at once. Words that flash would disturb. |
+| No key opens a picture in Editor. | Editor only takes text. |
+| A small picture keeps its size. | Larger pixels would show nothing more. |
+| PNG is read by the kit, and other kinds by ffmpeg. | Camera and Fn+J write PNG, so these have to be quick and work everywhere. ffmpeg is there for Music already, and the kit needs no new library. |
 
 ### Copy and Move
 
@@ -65,6 +83,8 @@ The [README of the app](../../../apps/files/README.md) says how it works: the st
   with Debian 13 as a normal user, with a second small disk to move files to and to fill up.
 - **On the device:** Making, opening and renaming were tried on Dec 21, 2026. A file of 300 MB was copied while Calculator was in front, cancelled
   halfway, and moved beside one of the same name.
+- **Pictures on the device, on Jan 2, 2027:** A made-up photo of 1640 x 1232 pixels and 3.9 MB showed its first rows at the next frame after Enter, and all of it after 345 ms in eight of nine tries. The ninth took 386 ms. With Z and C it was
+  the same. Files then had 2.3 MB of memory, 0.6 MB more than with the list. ffmpeg alone needed 1.1 seconds for a JPEG of this size and 1.6 for one of 4000 x 3000, and about 4 when it wasn't in memory. Real photos, and real keys, **haven't been tried**.
 - A USB stick **hasn't been tried there**.
 
 The test with a small second disk is skipped where there is none. [Run and Test](../../../apps/files/README.md#run-and-test) has the command for it.

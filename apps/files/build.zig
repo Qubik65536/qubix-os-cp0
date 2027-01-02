@@ -33,10 +33,10 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setCwd(folder.getDirectory());
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_HOME", "sample");
-    // Into projects/hello, open main.zig (no Editor beside the test build), show hidden
+    // Look at the picture in photos, where there is no other one, and go back. Into projects/hello, open main.zig (no Editor beside the test build), show hidden
     // entries, show the other key hints, open each form and leave it, take a file, which changes
     // nothing before it is pasted, then back out to quit.
-    run.setStdIn(.{ .bytes = taps("x enter enter enter . tab n a esc m esc r esc d esc ctrl+c tab c backspace esc esc") });
+    run.setStdIn(.{ .bytes = taps("enter enter z c esc esc x enter enter enter . tab n a esc m esc r esc d esc ctrl+c tab c backspace esc esc") });
     run.expectExitCode(0);
     return run;
 }

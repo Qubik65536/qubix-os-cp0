@@ -159,6 +159,7 @@ const Picture = enum {
     editor_replace,
     editor_sentence,
     pinyin_notice,
+    files_picture,
     files_rename,
     files_paste,
     files_copying,
@@ -598,6 +599,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "editor-replace", .events = device, .picture = .editor_replace, .in_documents = false },
     .{ .name = "editor-sentence", .events = device, .picture = .editor_sentence },
     .{ .name = "pinyin-notice", .events = device, .picture = .pinyin_notice },
+    .{ .name = "files-picture", .events = device, .picture = .files_picture },
     .{ .name = "files-rename", .events = device, .picture = .files_rename },
     .{ .name = "files-paste", .events = device, .picture = .files_paste },
     .{ .name = "files-copying", .events = device, .picture = .files_copying },
@@ -935,6 +937,16 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             editor.render(&canvas, context);
             const notice: kit.PinyinNotice = .{ .is_open = true };
             notice.draw(&canvas, context.theme);
+        },
+        .files_picture => {
+            try files.goTo("photos", "photo-20261220-101530.png");
+            _ = files.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+            defer files.close();
+            while (files.tickInterval()) |interval| {
+                files.tick(interval);
+                try io.sleep(.fromMilliseconds(1), .awake);
+            }
+            files.render(&canvas, context);
         },
         .files_rename => {
             try files.goTo("", "notes.md");

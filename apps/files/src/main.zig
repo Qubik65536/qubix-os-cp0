@@ -1,5 +1,5 @@
-//! Files: browse the folders of your home folder, open files in Editor, and create, rename,
-//! copy, move and delete files and folders inside it.
+//! Files: browse the folders of your home folder, look at pictures, open other files in Editor,
+//! and create, rename, copy, move and delete files and folders inside it.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -26,4 +26,5 @@ test {
     _ = @import("listing.zig");
     _ = @import("paste.zig");
     _ = @import("paths.zig");
+    _ = @import("preview.zig");
 }

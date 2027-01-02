@@ -68,7 +68,7 @@ scroll. Esc or Fn+H closes it.
 ### Pictures of the Screen
 
 **Fn+J** saves what you see as a PNG file in `~/screenshots`, named by date and time, and says
-`Saved in screenshots.` Over an official app the screen blinks instead.
+`Saved in screenshots.` Over an official app the screen blinks instead. [Files](6-apps/01-files.md#look-at-pictures) shows it.
 
 ### When the Screen Turns Off
 

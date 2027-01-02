@@ -1,6 +1,6 @@
 # Files
 
-Files browses the home folder, and copies, moves, renames and deletes what is in it. [How to Use It](../../docs/1-using-qubix-os/6-apps/01-files.md) · [Design](../../docs/3-changing-qubix-os/4-apps/02-files.md)
+Files browses the home folder, shows pictures, and copies, moves, renames and deletes what is in it. [How to Use It](../../docs/1-using-qubix-os/6-apps/01-files.md) · [Design](../../docs/3-changing-qubix-os/4-apps/02-files.md)
 
 ## Parts
 
@@ -12,16 +12,32 @@ Files browses the home folder, and copies, moves, renames and deletes what is in
 | [listing.zig](src/listing.zig) | It reads and sorts the entries of one folder. |
 | [paths.zig](src/paths.zig) | It joins paths, and cuts them for the title. |
 | [paste.zig](src/paste.zig) | It copies or moves one entry beside the screen. |
+| [preview.zig](src/preview.zig) | It shows a picture, and finds the next one in the folder. |
 
 ## How It Works
 
 1. At the start the home folder is resolved to its **real path**, which has no links in it. The app never goes above it.
 2. `listing.zig` reads a folder: folders first, then files, each by the alphabet without regard to case. Links are followed for their kind and size. Names that start with a dot are left out until **.** shows them.
-3. Enter goes into a folder, or opens a file: the app asks the kit to run `qubix-editor <path>`, which lies beside its own program. The folder is read again when Editor quits and when Files comes back to the front.
+3. Enter goes into a folder, shows a [picture](#pictures), or opens another file: the app asks the kit to run `qubix-editor <path>`, which lies beside its own program. The folder is read again when Editor quits and when Files comes back to the front.
 4. Before a change, the real path of the folder must lie inside the home folder. So you can go through a link that leads out and copy from there, but Files creates, renames, deletes and pastes nothing behind it.
 5. Editor has no such limit. A file that you open behind a link is saved where it really is, and so is a file that is a link itself.
 
 **Rename** uses a call that refuses to replace an entry, so nothing is lost when another program takes the name in the same moment. **Delete** is permanent and takes a folder with all that is in it. Of a link only the link goes. When you press D, R or Ctrl+X, Files remembers the kind of the entry, its disk, its number in the file system and when it was created. If another entry has the name when the change comes, that one stays, also with the same size and time. FAT and the like have no lasting numbers. There an entry with a new number but the same size and time may be the same one or not, so Files asks again.
+
+### Pictures
+
+The first 16 bytes of a file say whether it is a PNG, JPEG, GIF, WebP or BMP. [picture_reader.zig](../../kit/picture_reader.zig) of the kit then reads it in a second task:
+
+```text
+PNG ──> 64 KB at a time ─> rows ─> average of each block ─> at most 320 x 134 pixels ─> screen
+other ─> ffmpeg, which makes it smaller ─────────────────────────────┘
+```
+
+- **Memory:** Only one row of the picture and the small result are in memory, about 0.6 MB in all, and only after a picture was opened. So a photo of 50 million pixels needs no more than a small one.
+- **Another picture:** The task looks at a flag after each row and ends when the user has gone on. The next picture starts at the tick after that, and a picture that nobody wants any more never shows.
+- **Ticks:** The app looks every 20 ms for new rows while a picture is read, and has no ticks after that.
+- **ffmpeg** also gets the PNG files that the kit doesn't read: those with more than 4,096 pixels in a row, interlaced ones, and grey ones with fewer than 8 bits. It is told the format, and may open only files.
+- **Back in front** the list is read again. If the picture is gone, the list shows.
 
 ### Copy and Move
 
@@ -63,11 +79,14 @@ Files keeps no settings. The selection of each folder is only in memory.
 | Name | 255 Bytes | It is the limit of Linux. |
 | Depth of a Copied Folder | 100 | A folder that never ends must stop. |
 | Entries in One Paste | 1 | Renaming and deleting take one too. |
+| Pixels of a Picture | 50 Million, or 25 Million for ffmpeg | The device would need over seven seconds for more. ffmpeg holds the whole picture, and uses about 100 MB for this many. |
+| Time for ffmpeg | 20 Seconds | A file that never ends must stop. |
 | Time Before the Progress Shows | 300 ms | A quick paste should not flash. |
 | Free Names, Such as `notes 2.md` | Up to 9,999 | The search must end. |
 
 ## When Something Fails
 
+- A picture that is damaged or too large says so in its place. So does one that needs ffmpeg when that isn't installed.
 - A folder that cannot be read says so in its place. An entry without a readable size says `No Access`.
 - An error or Esc deletes the hidden copy, and nothing else has changed. Esc works until the original is being deleted.
 - If the original of a move cannot be deleted, or if it or its copy changed meanwhile, both stay, and the screen says `Copied, but the original stays.`. Before Files deletes anything in a folder, it tries `rmdir`: that never deletes a folder with something in it, but it fails at once if the folder itself may not go, for example from one without write permission. Then nothing in it is touched.

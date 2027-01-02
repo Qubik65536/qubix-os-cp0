@@ -1,5 +1,6 @@
 //! The file browser: a folder's entries, opened with Enter and left with Esc. Folders open in
-//! place and files open in Editor. Each folder keeps its selection while you browse.
+//! place, pictures show on the whole screen, and other files open in Editor. Each folder keeps its
+//! selection while you browse.
 //!
 //! N creates a file, M a folder, R renames the selected entry and D deletes it after a
 //! question. Ctrl+C or Ctrl+X takes the selected entry and Ctrl+V pastes it into the folder in
@@ -14,6 +15,7 @@ const identity = @import("identity.zig");
 const listing = @import("listing.zig");
 const pastes = @import("paste.zig");
 const paths = @import("paths.zig");
+const previews = @import("preview.zig");
 
 const Identity = identity.Identity;
 const Listing = listing.Listing;
@@ -107,6 +109,8 @@ pub const Files = struct {
     /// The first visible row.
     top: usize = 0,
     show_hidden: bool = false,
+    /// The selected entry as a picture, in front of the list.
+    preview: previews.Preview = .{},
     /// Shown over the top of the list, or under the field of a form, until the next key.
     message: ?[]const u8 = null,
     message_buffer: [160]u8 = undefined,
@@ -185,6 +189,14 @@ pub const Files = struct {
     /// Reads the folder again, keeping the selection on the same entry.
     fn reread(self: *Files) void {
         self.read(self.selectedName());
+    }
+
+    /// Reads it again when something else may have changed it. A picture that is gone makes way for the list.
+    fn refresh(self: *Files) void {
+        const before = std.hash.Wyhash.hash(0, self.selectedName() orelse "");
+        self.reread();
+        self.preview.search = null;
+        if (before != std.hash.Wyhash.hash(0, self.selectedName() orelse "")) self.preview.close();
     }
 
     /// Stores this folder's selection, to find it again when the folder is entered later.
@@ -267,6 +279,10 @@ pub const Files = struct {
             _ = self.enter(name);
             return .none;
         }
+        if (previews.isPicture(self.io, self.folder(), name)) {
+            self.openPreview();
+            return .none;
+        }
         if (!self.editorIsInstalled()) {
             self.message = "Editor isn't installed.";
             return .none;
@@ -277,6 +293,36 @@ pub const Files = struct {
             return .none;
         };
         return .{ .open = .{ .path = self.editor[0..self.editor_len], .argument = self.argument[0..self.argument_len] } };
+    }
+
+    /// Shows the selected entry, which is a picture.
+    fn openPreview(self: *Files) void {
+        var path: [paths.max_path]u8 = undefined;
+        @memcpy(path[0..self.path_len], self.folder());
+        // It was just read under this path.
+        const length = paths.join(&path, self.path_len, self.selectedName().?) orelse return;
+        self.preview.open(self.io, path[0..length]);
+    }
+
+    fn previewKey(self: *Files, event: kit.KeyEvent, letter: u8) void {
+        if (event.is(.esc) or event.is(.backspace)) return self.preview.close();
+        const is_next = event.is(.right) or letter == 'c';
+        if (!is_next and !event.is(.left) and letter != 'z') return;
+        self.preview.look(&self.entries, self.selected, is_next);
+        self.lookFurther();
+    }
+
+    /// Goes to the next picture once it is found.
+    fn lookFurther(self: *Files) void {
+        switch (self.preview.lookFurther(self.io, self.folder(), &self.entries)) {
+            .nothing_yet => {},
+            .none => self.message = "There is no other picture here.",
+            .entry => |index| {
+                self.selected = index;
+                self.showSelected();
+                self.openPreview();
+            },
+        }
     }
 
     /// Whether a real path is the home folder or inside it.
@@ -689,13 +735,16 @@ pub const Files = struct {
     }
 
     pub fn tickInterval(self: *const Files) ?u32 {
-        if (!self.paste.isRunning()) return null;
+        if (!self.paste.isRunning()) return self.preview.interval();
         // A short paste shows its result at once.
         return if (self.paste_ms < progress_after_ms) 20 else 100;
     }
 
     pub fn tick(self: *Files, elapsed_ms: u32) void {
-        if (!self.paste.isRunning()) return;
+        if (!self.paste.isRunning()) {
+            self.lookFurther();
+            return self.preview.tick(elapsed_ms);
+        }
         self.paste_ms +|= elapsed_ms;
         if (self.paste.finished()) return self.finishPaste();
         if (self.paste_ms >= progress_after_ms) self.progress = self.paste.progress();
@@ -704,6 +753,7 @@ pub const Files = struct {
     /// Before the app ends: a paste that runs is cancelled and leaves nothing half done.
     pub fn close(self: *Files) void {
         self.paste.close();
+        self.preview.end();
         self.progress = null;
     }
 
@@ -763,13 +813,13 @@ pub const Files = struct {
 
     /// Editor has quit: the folder is read again, for new sizes.
     pub fn resumed(self: *Files, _: *kit.Environment) void {
-        self.reread();
+        self.refresh();
     }
 
     /// Back in front, such as from Terminal in the app switcher: the folder may have changed. A
     /// form keeps the entry it is about, and a paste reads the folder when it ends.
     pub fn focused(self: *Files, on: bool) void {
-        if (on and self.form == null and !self.paste.isRunning()) self.reread();
+        if (on and self.form == null and !self.paste.isRunning()) self.refresh();
     }
 
     /// Puts a form in front, such as for a picture: `form` for the selected entry, with the
@@ -823,6 +873,10 @@ pub const Files = struct {
             return .none;
         }
         if (!event.down) return .none;
+        if (self.preview.is_open) {
+            if (!event.ctrl and !event.alt) self.previewKey(event, letter);
+            return .none;
+        }
         if (event.ctrl and !event.alt) switch (letter) {
             'c' => self.take(false),
             'x' => self.take(true),
@@ -1034,7 +1088,15 @@ pub const Files = struct {
         if (self.key_set == .change or self.taken == null) ui.help(&.{.{ .key = "Ctrl+V", .action = "Paste" }});
     }
 
+    fn previewScreen(self: *const Files, ui: *kit.Ui) void {
+        ui.title(ui.keepBytes(self.selectedName() orelse ""));
+        self.preview.view(ui);
+        if (self.message) |message| ui.notification(message);
+        ui.hints(&.{ .{ .key = "Z/C", .action = "Browse" }, .{ .key = "Esc", .action = "Back" } });
+    }
+
     pub fn view(self: *const Files, ui: *kit.Ui) void {
+        if (self.preview.is_open) return self.previewScreen(ui);
         if (self.progress) |progress| return self.progressScreen(ui, progress);
         if (self.conflict) |*question| return self.conflictScreen(ui, question);
         if (self.form) |form| if (form != .delete) return self.formScreen(ui, form);
@@ -2240,8 +2302,10 @@ test "thousands of random keys keep every rule, and change nothing outside home"
     var home_buffer: [paths.max_path]u8 = undefined;
     // A copy of the sample, since the keys create, rename and delete.
     const home_path = try makeHome(&directory, &home_buffer);
+    for ([_][]const u8{ "home/photo.png", "home/projects/a.png", "home/projects/b.png" }) |path| try writePicture(directory.dir, path, 300, 200);
     test_files.init(io, home_path, try fakeEditor(&directory, &buffer));
     const files = &test_files;
+    defer files.close();
     const home = files.home();
     const theme = kit.BuiltInTheme.default.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
@@ -2259,6 +2323,7 @@ test "thousands of random keys keep every rule, and change nothing outside home"
     const random = prng.random();
     var quits: usize = 0;
     var opens: usize = 0;
+    var pictures: usize = 0;
     for (0..4000) |step| {
         switch (files.handleKey(keys[random.uintLessThan(usize, keys.len)])) {
             .none => {},
@@ -2277,10 +2342,134 @@ test "thousands of random keys keep every rule, and change nothing outside home"
             },
         }
         settle(files);
+        if (files.preview.is_open) pictures += 1;
         try expectRules(files, home);
         try expectOutsideKept(&directory);
         files.render(&test_canvas, context);
         if (step % 50 == 0) try expectEscapeQuits(files);
     }
-    try std.testing.expect(quits > 0 and opens > 0);
+    try std.testing.expect(quits > 0 and opens > 0 and pictures > 0);
+}
+
+var test_encoder: kit.png.Encoder(1640) = .{};
+var test_picture: [kit.png.maxEncodedSize(1640, 1232)]u8 = undefined;
+
+/// A picture of one colour from the theme, as PNG.
+fn writePicture(dir: std.Io.Dir, path: []const u8, w: usize, h: usize) !void {
+    const Plain = struct {
+        colour: kit.Color,
+
+        pub fn row(self: @This(), _: usize, rgb: []u8) void {
+            for (0..rgb.len / 3) |x| rgb[x * 3 ..][0..3].* = .{ self.colour.r, self.colour.g, self.colour.b };
+        }
+    };
+    const plain: Plain = .{ .colour = kit.BuiltInTheme.default.load().highlight };
+    try dir.writeFile(std.testing.io, .{ .sub_path = path, .data = try test_encoder.encode(w, h, plain, &test_picture) });
+}
+
+test "Enter shows a picture whatever its name, Z and C go around the pictures of the folder, and Esc goes back to the list" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    const home = try makeHome(&directory, &home_buffer);
+    // As large as a photo of Camera, and two small ones. What only looks like a picture, can't be read or is a folder is left out.
+    try writePicture(directory.dir, "home/a photo", 1640, 1232);
+    try writePicture(directory.dir, "home/b.png", 40, 20);
+    try writePicture(directory.dir, "home/z.png", 100, 300);
+    try directory.dir.writeFile(std.testing.io, .{ .sub_path = "home/c.png", .data = "no picture" });
+    try directory.dir.symLink(std.testing.io, "nowhere", "home/d.png", .{});
+    try directory.dir.createDirPath(std.testing.io, "home/e.png");
+    test_files.init(std.testing.io, home, null);
+    const files = &test_files;
+    defer files.close();
+    try files.goTo("", "a photo");
+    for ([_]struct { kit.KeyEvent, []const u8, [2]i32 }{
+        .{ namedKey(.enter), "a photo", .{ 178, 134 } },
+        .{ letterKey('c'), "b.png", .{ 40, 20 } },
+        .{ namedKey(.right), "z.png", .{ 45, 134 } },
+        .{ heldKey(letterKey('c')), "a photo", .{ 178, 134 } },
+        .{ letterKey('z'), "z.png", .{ 45, 134 } },
+        .{ namedKey(.left), "b.png", .{ 40, 20 } },
+    }) |case| {
+        const key, const name, const size = case;
+        try std.testing.expectEqual(kit.Action.none, files.handleKey(key));
+        settle(files);
+        try std.testing.expect(files.preview.is_open and files.preview.state() == .ready);
+        try std.testing.expectEqualStrings(name, files.selectedName().?);
+        // It is in the middle, whole, with the background around it.
+        for ([_]kit.BuiltInTheme{ .default, .orange }) |theme_name| {
+            const theme = theme_name.load();
+            test_canvas.setScale(1);
+            var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+            kit.ui.build(&ui, files);
+            try std.testing.expectEqualStrings(name, ui.title_text.?);
+            files.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+            var shown: [2]i32 = .{ 0, 0 };
+            const colour = kit.BuiltInTheme.default.load().highlight;
+            for (0..kit.width) |x| shown[0] += @intFromBool(std.meta.eql(colour, test_canvas.pixels[(19 + 67) * kit.width + x]));
+            for (19..19 + 134) |y| shown[1] += @intFromBool(std.meta.eql(colour, test_canvas.pixels[y * kit.width + 160]));
+            try std.testing.expectEqual(size, shown);
+            try std.testing.expectEqual(theme.background, test_canvas.pixels[(19 + 67) * kit.width + 2]);
+        }
+    }
+    // Other keys of the list do nothing here.
+    for ([_]kit.KeyEvent{ letterKey('d'), letterKey('n'), letterKey('.'), ctrlKey('x'), namedKey(.enter), namedKey(.tab) }) |key| _ = files.handleKey(key);
+    try std.testing.expect(files.preview.is_open and files.form == null and files.taken == null and !files.show_hidden);
+    _ = files.handleKey(namedKey(.esc));
+    try std.testing.expect(!files.preview.is_open);
+    try std.testing.expectEqualStrings("b.png", files.selectedName().?);
+    try std.testing.expectEqual(null, files.tickInterval());
+}
+
+test "a picture that is damaged, alone or gone says so, and the keys never wait" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    const home = try makeHome(&directory, &home_buffer);
+    // Alone among more files than one tick looks into.
+    try writePicture(directory.dir, "home/photos/photo.png", 1640, 1232);
+    for (0..40) |index| {
+        var name: [32]u8 = undefined;
+        try directory.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&name, "home/photos/note-{d}.md", .{index}), .data = "# Notes" });
+    }
+    test_files.init(io, home, null);
+    const files = &test_files;
+    defer files.close();
+    try files.goTo("photos", "photo.png");
+    _ = files.handleKey(namedKey(.enter));
+    _ = files.handleKey(letterKey('c'));
+    try std.testing.expect(files.preview.search != null and files.message == null);
+    settle(files);
+    try std.testing.expectEqualStrings("There is no other picture here.", files.message.?);
+    try std.testing.expectEqual(.ready, files.preview.state());
+    // Esc while it is read, and the same one at once after it.
+    _ = files.handleKey(namedKey(.esc));
+    _ = files.handleKey(namedKey(.enter));
+    _ = files.handleKey(namedKey(.esc));
+    try std.testing.expect(!files.preview.is_open);
+    _ = files.handleKey(namedKey(.enter));
+    settle(files);
+    try std.testing.expectEqual(.ready, files.preview.state());
+    // Another app adds one, which Z finds: back in front the list is read again.
+    try writePicture(directory.dir, "home/photos/second.png", 90, 60);
+    files.focused(true);
+    try std.testing.expect(files.preview.is_open);
+    _ = files.handleKey(letterKey('c'));
+    settle(files);
+    try std.testing.expectEqualStrings("second.png", files.selectedName().?);
+    // Cut short, as after a power cut.
+    try directory.dir.writeFile(io, .{ .sub_path = "home/photos/second.png", .data = test_picture[0..60] });
+    _ = files.handleKey(namedKey(.esc));
+    _ = files.handleKey(namedKey(.enter));
+    settle(files);
+    try std.testing.expectEqual(.failed, files.preview.state());
+    const theme = kit.BuiltInTheme.default.load();
+    files.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    // Another app removes it.
+    try directory.dir.deleteFile(io, "home/photos/second.png");
+    files.focused(true);
+    try std.testing.expect(!files.preview.is_open);
 }
