@@ -27,11 +27,11 @@ Camera takes photos with the built-in camera, and Gallery shows them.
 
 1. Open Camera and wait for the picture.
 2. Zoom with **C** and **Z**. The photo shows exactly what you see on the screen.
-3. Press **Enter**. Saving takes some seconds. The number at the top right counts your photos.
+3. Press **Enter**. Saving takes about two seconds, and the picture stands still meanwhile. The number at the top right counts your photos.
 
 ### Delete a Photo
 
-Gallery can't delete. Open [Files](01-files.md), go to `photos`, select the photo and press **D**.
+Gallery can't delete. Open [Files](01-files.md) and go to `photos`. **Enter** shows a photo there too. Press **Esc**, and then **D**.
 
 ### Copy Photos to Your Computer
 

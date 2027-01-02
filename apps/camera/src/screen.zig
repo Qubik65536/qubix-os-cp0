@@ -31,14 +31,23 @@ const shutter_y = 51;
 pub const scene_preview: image.Size = .{ .w = 640, .h = 480 };
 pub const scene_photo: image.Size = .{ .w = 1280, .h = 960 };
 
+/// What reads photos beside the screen: the one in Gallery, and the latest one for the small picture. Too large for the stack.
+const Readers = struct {
+    gallery: kit.PictureReader(gallery_box.w, gallery_box.h),
+    latest: kit.PictureReader(thumbnail_box.w, thumbnail_box.h),
+
+    fn close(self: *Readers) void {
+        self.gallery.close();
+        self.latest.close();
+    }
+};
+
 // Too large for the stack, and needed while rendering, which can't change the app.
-/// Also reads a picture file that stands in for the camera.
-pub var work: photos.Work = .{};
-/// Has buffers of its own: Gallery reads photos while one is saved.
 var saver: photos.Saver = .{};
+var readers: Readers = undefined;
+/// The camera that the readers were made ready for.
+var readers_of: ?*Camera = null;
 var viewfinder_pixels: [viewfinder.w * viewfinder.h * 3]u8 = undefined;
-var gallery_shrink: image.Shrink(gallery_box) = .{};
-var thumbnail_shrink: image.Shrink(thumbnail_box) = .{};
 var example_camera: sources.Simulated = undefined;
 var example_frame: [scene_preview.w * scene_preview.h * 3]u8 = undefined;
 
@@ -141,8 +150,7 @@ pub const Camera = struct {
     source: Source = .none,
     /// Looks for another camera when there is no built-in one.
     fallback: ?*const fn () Source = null,
-    /// The latest shot is still to be read. That takes the device a moment, so the first frame
-    /// is on the screen before.
+    /// The latest shot is still to be read. That waits for the first picture of the camera, which needs the card and the processor too.
     wants_latest: bool = false,
     /// The home folder: QUBIX_HOME, or else HOME. Photos go into its folder photos.
     home: []const u8,
@@ -165,8 +173,8 @@ pub const Camera = struct {
     message_left: u32 = 0,
     /// While Gallery is open: the photo shown, by its place in the list.
     gallery: ?usize = null,
-    /// The photo Gallery shows, or null when it can't be read.
-    shown: ?image.Image = null,
+    /// The photo that was opened for Gallery. The reader says how far it is.
+    opened: photos.Name = .{},
     /// The last photo taken zoomed in since the app opened.
     zoomed: photos.Name = .{},
     /// The result of the tour's example was seen, for the tests.
@@ -178,18 +186,68 @@ pub const Camera = struct {
     /// The time zone that names the photos.
     zone: kit.time.Zone = .utc,
 
-    /// Reads the latest shot, which shows beside the shutter.
+    /// The readers, which work on nothing that an earlier camera wanted.
+    fn getReaders(self: *Camera) *Readers {
+        if (readers_of != self) {
+            if (readers_of != null) readers.close();
+            readers.gallery.init(self.io);
+            readers.latest.init(self.io);
+            readers_of = self;
+        }
+        return &readers;
+    }
+
+    /// Opens a photo of the folder.
+    fn openPhoto(self: *Camera, reader: anytype, name: []const u8) void {
+        var path: [std.fs.max_path_bytes]u8 = undefined;
+        reader.open(photos.pathOf(self.home, name, &path) orelse "");
+    }
+
+    /// Starts reading the latest shot, which shows beside the shutter.
     fn readLatest(self: *Camera) void {
         self.wants_latest = false;
         const latest = self.list.latest() orelse return;
-        photos.load(self.io, self.home, latest, &work, &thumbnail_shrink) catch |err| {
-            std.log.info("can't read {s}: {t}", .{ latest, err });
-            return;
-        };
-        const shrunk = thumbnail_shrink.image();
-        @memcpy(self.thumbnail_pixels[0..shrunk.rgb.len], shrunk.rgb);
-        self.thumbnail = .{ .width = shrunk.width, .height = shrunk.height, .rgb = self.thumbnail_pixels[0..shrunk.rgb.len] };
         self.thumbnail_of = .init(latest);
+        self.openPhoto(&self.getReaders().latest, latest);
+    }
+
+    /// Takes the latest shot from its reader. Until then nothing stands in its place.
+    fn takeLatest(self: *Camera) void {
+        const reader = &readers.latest;
+        if (reader.state != .ready) {
+            std.log.info("can't read {s}: {t}", .{ self.thumbnail_of.slice(), reader.cause });
+            return;
+        }
+        const size = reader.size().?;
+        for (0..size.h) |y| for (0..size.w) |x| {
+            self.thumbnail_pixels[(y * size.w + x) * 3 ..][0..3].* = reader.at(x, y)[0..3].*;
+        };
+        self.thumbnail = .{ .width = size.w, .height = size.h, .rgb = self.thumbnail_pixels[0 .. size.w * size.h * 3] };
+    }
+
+    /// Whether one of the readers works on something for this camera.
+    fn isReading(self: *const Camera) bool {
+        return readers_of == self and (readers.gallery.isBusy() or readers.latest.isBusy());
+    }
+
+    /// Follows the readers. Returns whether there is something new on the screen.
+    fn follow(self: *Camera) bool {
+        if (!self.isReading()) return false;
+        var has_news = false;
+        if (readers.latest.isBusy() and readers.latest.poll() and !readers.latest.isBusy()) {
+            self.takeLatest();
+            has_news = true;
+        }
+        if (readers.gallery.isBusy() and readers.gallery.poll()) {
+            has_news = self.gallery != null or has_news;
+            if (self.showsZoomed()) self.reachExample();
+        }
+        return has_news;
+    }
+
+    /// Whether Gallery shows all of its photo.
+    fn showsPhoto(self: *const Camera) bool {
+        return self.gallery != null and readers_of == self and self.opened.len > 0 and readers.gallery.state == .ready;
     }
 
     fn now(self: *const Camera) i64 {
@@ -204,7 +262,7 @@ pub const Camera = struct {
     /// Whether Gallery shows a photo that was taken zoomed in since the app opened.
     fn showsZoomed(self: *const Camera) bool {
         const index = self.gallery orelse return false;
-        return self.shown != null and std.mem.eql(u8, self.list.names[index].slice(), self.zoomed.slice());
+        return self.showsPhoto() and std.mem.eql(u8, self.list.names[index].slice(), self.zoomed.slice());
     }
 
     /// Gallery shows a photo taken zoomed in. Only when the system's tour opened
@@ -215,18 +273,17 @@ pub const Camera = struct {
         kit.example.done();
     }
 
-    /// Reads the photo Gallery shows, scaled to fit the screen.
+    /// Starts reading the photo of Gallery, in place of the one before.
     fn showPhoto(self: *Camera) void {
         const index = self.gallery orelse return;
-        self.shown = null;
-        if (index >= self.list.count) return;
-        const name = self.list.names[index].slice();
-        photos.load(self.io, self.home, name, &work, &gallery_shrink) catch |err| {
-            std.log.info("can't read {s}: {t}", .{ name, err });
-            return;
-        };
-        self.shown = gallery_shrink.image();
-        if (self.showsZoomed()) self.reachExample();
+        if (index >= self.list.count) return self.leavePhoto();
+        self.opened = self.list.names[index];
+        self.openPhoto(&self.getReaders().gallery, self.opened.slice());
+    }
+
+    fn leavePhoto(self: *Camera) void {
+        self.opened = .{};
+        if (readers_of == self) readers.gallery.clear();
     }
 
     /// Reads the names in the photos folder, which Files may have changed. The next tick reads the latest shot, when it is
@@ -245,8 +302,8 @@ pub const Camera = struct {
         if (was_shown) |name| for (self.list.names[0..self.list.count], 0..) |*listed, index| {
             if (photos.isOlder(listed.slice(), name.slice())) continue;
             self.gallery = index;
-            // Its picture is there already.
-            if (self.shown != null and std.mem.eql(u8, listed.slice(), name.slice())) return;
+            // Its picture is there already, or on its way.
+            if (std.mem.eql(u8, listed.slice(), self.opened.slice()) and readers.gallery.state != .failed) return;
             break;
         };
         self.showPhoto();
@@ -295,6 +352,7 @@ pub const Camera = struct {
                 const area = saver.area;
                 const size = image.fit(.{ .w = area.w, .h = area.h }, thumbnail_box);
                 self.wants_latest = false;
+                if (readers_of == self) readers.latest.clear();
                 image.scale(saver.picture, area, &self.thumbnail_pixels, size.w, size.h);
                 self.thumbnail = .{ .width = size.w, .height = size.h, .rgb = self.thumbnail_pixels[0 .. size.w * size.h * 3] };
                 self.thumbnail_of = saver.name;
@@ -326,6 +384,7 @@ pub const Camera = struct {
             self.io.sleep(.fromMilliseconds(5), .awake) catch {};
         }
         self.source.close();
+        if (readers_of == self) readers.close();
     }
 
     /// Opens Gallery on the latest photo.
@@ -339,7 +398,7 @@ pub const Camera = struct {
         const index = self.gallery.?;
         if (event.is(.esc)) {
             self.gallery = null;
-            self.shown = null;
+            self.leavePhoto();
             return;
         }
         const character: u8 = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
@@ -407,11 +466,12 @@ pub const Camera = struct {
 
     pub fn tickInterval(self: *const Camera) ?u32 {
         const flash: ?u32 = if (self.flash_left > 0 or self.step != .idle or self.wants_latest) 50 else null;
+        const reading: ?u32 = if (self.isReading()) 20 else null;
         const live = self.source.interval();
         const frames = if (self.gallery == null) live else if (live) |ms| @max(ms, behind_gallery_ms) else null;
         const message: ?u32 = if (self.message != null) 250 else null;
         var shortest: ?u32 = null;
-        for ([_]?u32{ flash, frames, message }) |wanted| if (wanted) |ms| {
+        for ([_]?u32{ flash, reading, frames, message }) |wanted| if (wanted) |ms| {
             shortest = @min(ms, shortest orelse ms);
         };
         return shortest;
@@ -428,8 +488,9 @@ pub const Camera = struct {
             if (self.fallback) |find| self.source = find();
         }
         self.advance();
-        if (self.wants_latest) self.readLatest();
-        self.needs_frame = (has_picture and self.gallery == null) or !std.meta.eql(before, self.signs());
+        const has_read = self.follow();
+        if (self.wants_latest and (self.source.preview() != null or self.source.ended() or self.source == .none)) self.readLatest();
+        self.needs_frame = has_read or (has_picture and self.gallery == null) or !std.meta.eql(before, self.signs());
     }
 
     /// The zoom scale, its keys and the marker, in the strip on the left.
@@ -536,8 +597,9 @@ pub const Camera = struct {
         });
     }
 
-    fn drawPhoto(picture: image.Image, canvas: *kit.Canvas, box: kit.Rect, _: *const kit.Theme) void {
-        drawCentred(canvas, box, picture);
+    /// The rows of the photo that are there. Those of a large one arrive within half a second.
+    fn drawPhoto(_: *const Camera, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
+        readers.gallery.draw(canvas, box, theme.background);
     }
 
     /// One photo at a time, as large as fits between the bars.
@@ -546,11 +608,11 @@ pub const Camera = struct {
         if (self.list.count > 1) ui.hint("Z/C", "Browse");
         ui.hint("Esc", "Camera");
         if (self.list.count == 0) return ui.add(ui.emptyState("There are no photos yet.", .{ .detail = "Enter or 6 takes one in Camera." }));
-        const picture = self.shown orelse
+        if (readers_of != self or self.opened.len == 0 or readers.gallery.state == .failed)
             return ui.add(ui.emptyState("This photo can't be opened.", .{ .detail = self.list.names[index].slice() }));
         // The photo fills the room between the bars, from edge to edge.
         _ = ui.root().padding(.none);
-        ui.add(ui.paint(picture, drawPhoto).grow().fillWidth());
+        ui.add(ui.paint(self, drawPhoto).grow().fillWidth());
     }
 
     pub fn view(self: *const Camera, ui: *kit.Ui) void {
@@ -577,9 +639,8 @@ pub const Camera = struct {
             .zoomed => self.framing.zoomBy(10),
             .gallery => {
                 self.gallery = self.list.count - 1;
-                const size = image.fit(.{ .w = frame.width, .h = frame.height }, gallery_box);
-                image.scale(frame, whole, &gallery_shrink.out, size.w, size.h);
-                self.shown = .{ .width = size.w, .height = size.h, .rgb = gallery_shrink.out[0 .. size.w * size.h * 3] };
+                self.opened = self.list.names[self.gallery.?];
+                self.getReaders().gallery.show(frame.width, frame.height, frame.rgb);
             },
             .full, .no_camera => {},
         }
@@ -591,6 +652,7 @@ var test_camera: Camera = undefined;
 var test_simulated: sources.Simulated = undefined;
 var test_preview: [160 * 120 * 3]u8 = undefined;
 var test_photo: [320 * 240 * 3]u8 = undefined;
+var test_decoder: @import("png.zig").Decoder = .{};
 var test_read: [320 * 240 * 3]u8 = undefined;
 
 const TestHome = struct {
@@ -609,13 +671,13 @@ fn startCamera(home: []const u8) *Camera {
     test_simulated = .drawn(&test_preview, .{ .w = 160, .h = 120 }, &test_photo, .{ .w = 320, .h = 240 });
     test_camera = .{ .io = std.testing.io, .home = home, .source = .{ .simulated = &test_simulated }, .now_ms = 1_797_776_102_000 };
     test_camera.readFolder();
-    test_camera.tick(0);
+    settle(&test_camera);
     return &test_camera;
 }
 
-/// Waits until the photo asked for last is saved, or can't be.
+/// Waits until the photo asked for last is saved, or can't be, and what is read is there.
 fn settle(camera: *Camera) void {
-    while (camera.step != .idle) {
+    while (camera.step != .idle or camera.wants_latest or camera.isReading()) {
         camera.tick(0);
         std.testing.io.sleep(.fromMicroseconds(200), .awake) catch {};
     }
@@ -743,7 +805,8 @@ test "the count and the latest shot change only when a photo is saved" {
 
 fn readPhoto(camera: *const Camera, index: usize) !image.Image {
     var sink: image.Copy = .{ .out = &test_read };
-    try photos.load(std.testing.io, camera.home, camera.list.names[index].slice(), &work, &sink);
+    var path: [std.fs.max_path_bytes]u8 = undefined;
+    try photos.readPicture(std.testing.io, photos.pathOf(camera.home, camera.list.names[index].slice(), &path).?, &test_decoder, &sink);
     return sink.image();
 }
 
@@ -825,7 +888,7 @@ fn findNothing() Source {
 }
 
 test "without a built-in camera the app looks for another, and says so when there is none" {
-    var missing: @import("rpicam.zig").Rpicam = .{ .io = std.testing.io, .photo_out = &.{}, .still = &.{}, .preview_program = &.{"qubix-no-such-program"} };
+    var missing: @import("rpicam.zig").Rpicam = .{ .io = std.testing.io, .photo_out = &.{}, .still = &.{}, .preview_programs = @splat(&.{"qubix-no-such-program"}) };
     missing.start();
     test_camera = .{ .io = std.testing.io, .home = "", .source = .{ .rpicam = &missing }, .fallback = findNothing };
     try std.testing.expect(test_camera.tickInterval() != null);
@@ -850,7 +913,7 @@ test "the screen is drawn for a new picture, and not for each look at the camera
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const rpicam = @import("rpicam.zig");
     const script = comptime std.fmt.comptimePrint("head -c {d} /dev/zero; sleep 20", .{image.i420Size(rpicam.preview_width, rpicam.preview_height)});
-    test_built_in = .{ .io = std.testing.io, .photo_out = &.{}, .still = &.{}, .preview_program = &.{ "sh", "-c", script } };
+    test_built_in = .{ .io = std.testing.io, .photo_out = &.{}, .still = &.{}, .preview_programs = @splat(&.{ "sh", "-c", script }) };
     test_built_in.start();
     test_camera = .{ .io = std.testing.io, .home = "/no/such/home", .source = .{ .rpicam = &test_built_in } };
     const camera = &test_camera;
@@ -887,6 +950,7 @@ test "back in front the count, the latest shot and Gallery follow the files" {
     try makeHome(&home);
     defer home.dir.cleanup();
     const camera = startCamera(home.path);
+    defer camera.close();
     for (0..4) |index| {
         // Each has another part of the scene, so that the thumbnails differ.
         camera.framing.zoom = @intCast(10 + 5 * index);
@@ -906,6 +970,7 @@ test "back in front the count, the latest shot and Gallery follow the files" {
     try std.testing.expectEqual(null, camera.thumbnail);
     camera.tick(0);
     try std.testing.expect(camera.changed());
+    settle(camera);
     try std.testing.expect(camera.thumbnail != null and !std.mem.eql(u8, &fourth, &camera.thumbnail_pixels));
 
     // Gallery stays on its photo when an older one is gone, and goes to the next one when its own is.
@@ -915,21 +980,23 @@ test "back in front the count, the latest shot and Gallery follow the files" {
     const second = camera.list.names[1];
     try removePhoto(&home, camera, 0);
     camera.focused(true);
+    settle(camera);
     try std.testing.expectEqual(0, camera.gallery.?);
     try std.testing.expectEqualStrings(second.slice(), camera.list.names[0].slice());
-    try std.testing.expect(camera.shown != null);
+    try std.testing.expect(camera.showsPhoto());
     const third = camera.list.names[1];
     try removePhoto(&home, camera, 0);
     camera.focused(true);
+    settle(camera);
     try std.testing.expectEqualStrings(third.slice(), camera.list.names[camera.gallery.?].slice());
-    try std.testing.expect(camera.shown != null);
+    try std.testing.expect(camera.showsPhoto());
     // The only one is gone.
     try removePhoto(&home, camera, 0);
     camera.focused(true);
-    camera.tick(0);
+    settle(camera);
     try std.testing.expectEqual(0, camera.list.total);
     try std.testing.expectEqual(null, camera.thumbnail);
-    try std.testing.expectEqual(null, camera.shown);
+    try std.testing.expect(!camera.showsPhoto());
     const theme = kit.BuiltInTheme.default.load();
     renderTest(camera, &theme);
     _ = press(camera, .{ .named = .esc });
@@ -1036,7 +1103,7 @@ test "Gallery browses the photos, and Esc returns to the same framing" {
     const framing = camera.framing;
     _ = press(camera, .{ .character = '4' });
     try std.testing.expectEqual(2, camera.gallery.?);
-    try std.testing.expect(camera.shown != null);
+    try std.testing.expect(camera.showsPhoto());
     _ = press(camera, .{ .character = 'c' });
     try std.testing.expectEqual(0, camera.gallery.?); // round to the oldest
     _ = press(camera, .{ .character = 'z' });
@@ -1067,12 +1134,12 @@ test "the tour's example is done when Gallery shows a zoomed photo, and only the
         _ = press(camera, .{ .character = '6' });
         try std.testing.expect(!camera.example_reached);
         _ = press(camera, .{ .character = '4' });
-        try std.testing.expect(camera.shown != null);
+        try std.testing.expect(camera.showsPhoto());
         try std.testing.expectEqual(case.done, camera.example_reached);
         // Opened again, the photo is one from before.
         _ = startCamera(home.path);
         _ = press(&test_camera, .{ .character = '4' });
-        try std.testing.expect(test_camera.shown != null and !test_camera.example_reached);
+        try std.testing.expect(test_camera.showsPhoto() and !test_camera.example_reached);
     }
     // Gallery opened while the photo was still saved.
     try setExample(example_name);

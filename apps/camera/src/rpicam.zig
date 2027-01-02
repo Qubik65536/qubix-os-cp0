@@ -30,11 +30,17 @@ comptime {
 /// is upside down.
 const sensor_options = [_][]const u8{ "--mode", "1640:1232:10:P", "--rotation", "180" };
 
-/// Without --flush the end of each frame stays in the program until the next one comes, and frames arrive in pairs.
+/// The tools load every plugin that is installed before they open the camera: the encoders take the device a second, and the rest a
+/// quarter of one. This app needs none of them, as it takes the pictures as they are. In a folder that isn't there they find none.
+const no_libraries = "/nonexistent";
+const no_plugins = [_][]const u8{ "--preview-libs", no_libraries, "--post-process-libs", no_libraries };
+
+/// The sensor sends five pictures for six that are asked for, so this gives 30 a second. Without --flush the end of each
+/// frame stays in the program until the next one comes, and frames arrive in pairs.
 const preview_command = [_][]const u8{
     "rpicam-vid", "--nopreview",                                   "--timeout",   "0",
     "--codec",    "yuv420",                                        "--width",     std.fmt.comptimePrint("{d}", .{preview_width}),
-    "--height",   std.fmt.comptimePrint("{d}", .{preview_height}), "--framerate", "30",
+    "--height",   std.fmt.comptimePrint("{d}", .{preview_height}), "--framerate", "36",
     "--output",   "-",                                             "--flush",
 } ++ sensor_options;
 
@@ -43,6 +49,9 @@ const photo_command = [_][]const u8{
     "--encoding",   "yuv420",                                      "--width",   std.fmt.comptimePrint("{d}", .{photo_width}),
     "--height",     std.fmt.comptimePrint("{d}", .{photo_height}), "--output",  "-",
 } ++ sensor_options;
+
+const quick_preview_command = preview_command ++ no_plugins ++ [_][]const u8{ "--encoder-libs", no_libraries };
+const quick_photo_command = photo_command ++ no_plugins;
 
 const list_command = [_][]const u8{ "rpicam-vid", "--list-cameras" };
 
@@ -95,16 +104,18 @@ pub const Rpicam = struct {
     /// The list of cameras, asked for when the viewfinder ended without a picture.
     looking: ?kit.Job = null,
     listed: [16 * 1024]u8 = undefined,
-    /// For tests: other programs in place of the camera tools.
-    preview_program: []const []const u8 = &preview_command,
-    photo_program: []const []const u8 = &photo_command,
+    /// The tools don't run without their plugins, as an older version doesn't know how to leave them out. Then they start slowly.
+    needs_plugins: bool = false,
+    /// For tests: other programs in place of the camera tools. Each is the quick one and the one with plugins.
+    preview_programs: [2][]const []const u8 = .{ &quick_preview_command, &preview_command },
+    photo_programs: [2][]const []const u8 = .{ &quick_photo_command, &photo_command },
     list_program: []const []const u8 = &list_command,
 
-    /// Starts the viewfinder. The first frame takes the device about 2 seconds.
+    /// Starts the viewfinder. The first frame takes the device 0.6 seconds, and 1.6 when the tools aren't in memory.
     pub fn start(self: *Rpicam) void {
         self.filled = 0;
         self.ended = false;
-        self.command = kit.Command.start(self.io, self.preview_program, .{}) catch |err| {
+        self.command = kit.Command.start(self.io, self.preview_programs[@intFromBool(self.needs_plugins)], .{}) catch |err| {
             std.log.info("can't start the viewfinder: {t}", .{err});
             self.absent = err == error.FileNotFound;
             self.ended = true;
@@ -135,12 +146,17 @@ pub const Rpicam = struct {
     }
 
     /// The viewfinder ended without a picture: finds out whether there is a camera at all, as a
-    /// CardputerZero Lite has none, or another program holds it.
+    /// CardputerZero Lite has none. If there is, the viewfinder gets a second try with the plugins. After that, another program
+    /// holds the camera.
     fn look(self: *Rpicam) void {
         const job = if (self.looking) |*running| running else return;
         if (!job.finished()) return;
         self.absent = job.outcome != .exited or std.mem.indexOf(u8, job.output(), "0 : ") == null;
         self.looking = null;
+        if (self.absent) return;
+        // The next start is a quick one again, unless the slow one gives a picture.
+        self.needs_plugins = !self.needs_plugins;
+        if (self.needs_plugins) self.start();
     }
 
     /// Whether the viewfinder stopped by itself, and it is known why.
@@ -192,20 +208,23 @@ pub const Rpicam = struct {
     pub fn beginCapture(self: *Rpicam) void {
         self.stop();
         self.taking = .init(self.io, self.still[0..photo_size]);
-        _ = self.taking.?.start(self.photo_program, 10_000);
+        _ = self.taking.?.start(self.photo_programs[@intFromBool(self.needs_plugins)], 10_000);
+        // Else the 3 MB come a small piece with each tick.
+        if (self.taking.?.command) |*command| widen(command);
     }
 
     /// The photo once it is there, or null before. Then the viewfinder starts again.
     pub fn captured(self: *Rpicam) !?image.Image {
         const job = if (self.taking) |*running| running else return error.CameraFailed;
         if (!job.finished()) return null;
-        defer {
-            self.taking = null;
-            if (self.in_front) self.start();
-        }
-        if (job.outcome != .exited or job.code != 0) return error.CameraFailed;
+        const output = job.output();
+        const is_taken = job.outcome == .exited and job.code == 0;
+        self.taking = null;
+        // Before the photo is converted, as the camera needs no help to start.
+        if (self.in_front) self.start();
+        if (!is_taken) return error.CameraFailed;
         // Stills use the full range, as JPEG does.
-        return try image.fromI420(job.output(), photo_width, photo_height, .full, self.photo_out);
+        return try image.fromI420(output, photo_width, photo_height, .full, self.photo_out);
     }
 };
 
@@ -253,8 +272,8 @@ test "a photo is taken while the screen goes on, and then the viewfinder starts 
         .io = std.testing.io,
         .photo_out = &test_photo,
         .still = &test_still,
-        .preview_program = &.{ "sleep", "20" },
-        .photo_program = &.{ "sh", "-c", std.fmt.comptimePrint("sleep 0.2; head -c {d} /dev/zero", .{photo_size}) },
+        .preview_programs = @splat(&.{ "sleep", "20" }),
+        .photo_programs = @splat(&.{ "sh", "-c", std.fmt.comptimePrint("sleep 0.2; head -c {d} /dev/zero", .{photo_size}) }),
     };
     const camera = &test_camera;
     defer camera.stop();
@@ -269,7 +288,7 @@ test "a photo is taken while the screen goes on, and then the viewfinder starts 
     try std.testing.expectEqual(photo_width, photo.width);
     try std.testing.expect(camera.command != null);
     // One that fails says so, and the viewfinder comes back too.
-    camera.photo_program = &.{ "sh", "-c", "exit 1" };
+    camera.photo_programs = @splat(&.{ "sh", "-c", "exit 1" });
     camera.beginCapture();
     for (0..2000) |_| {
         const nothing = camera.captured() catch |err| {
@@ -344,7 +363,7 @@ test "after a stall only the newest frame that has arrived shows" {
 test "out of the front the camera is free, and back in front the viewfinder starts again" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const program = [_][]const u8{ "sh", "-c", std.fmt.comptimePrint("head -c {d} /dev/zero; sleep 20", .{frame_size}) };
-    test_camera = .{ .io = std.testing.io, .photo_out = &test_photo, .still = &test_still, .preview_program = &program };
+    test_camera = .{ .io = std.testing.io, .photo_out = &test_photo, .still = &test_still, .preview_programs = @splat(&program) };
     const camera = &test_camera;
     defer camera.stop();
     camera.start();
@@ -357,7 +376,7 @@ test "out of the front the camera is free, and back in front the viewfinder star
     try std.testing.expectEqual(null, camera.latest); // starting, not the old picture
     try pollUntil(camera, hasPicture);
     // A photo asked for just before is still taken, and the camera is free after it.
-    camera.photo_program = &.{ "sh", "-c", std.fmt.comptimePrint("head -c {d} /dev/zero", .{photo_size}) };
+    camera.photo_programs = @splat(&.{ "sh", "-c", std.fmt.comptimePrint("head -c {d} /dev/zero", .{photo_size}) });
     camera.beginCapture();
     camera.focused(false);
     for (0..2000) |_| {
@@ -377,18 +396,46 @@ test "without a picture, the list of cameras tells a busy camera from none" {
             .io = std.testing.io,
             .photo_out = &.{},
             .still = &.{},
-            .preview_program = &.{ "sh", "-c", "exit 255" },
+            .preview_programs = @splat(&.{ "sh", "-c", "exit 255" }),
             .list_program = &.{ "sh", "-c", case.list },
         };
         test_camera.start();
         try pollUntil(&test_camera, Rpicam.hasEnded);
         try std.testing.expectEqual(case.absent, test_camera.absent);
+        try std.testing.expect(!test_camera.needs_plugins);
     }
     // No camera tools at all.
     test_camera.absent = false;
-    test_camera.preview_program = &.{"qubix-no-such-program"};
+    test_camera.preview_programs = @splat(&.{"qubix-no-such-program"});
     test_camera.start();
     try std.testing.expect(test_camera.absent);
+}
+
+test "tools that don't run without their plugins get them, and keep them" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    test_camera = .{
+        .io = std.testing.io,
+        .photo_out = &test_photo,
+        .still = &test_still,
+        .preview_programs = .{ &.{ "sh", "-c", "exit 255" }, &.{ "sh", "-c", std.fmt.comptimePrint("head -c {d} /dev/zero; sleep 20", .{frame_size}) } },
+        .photo_programs = .{ &.{ "sh", "-c", "exit 255" }, &.{ "sh", "-c", std.fmt.comptimePrint("head -c {d} /dev/zero", .{photo_size}) } },
+        .list_program = &.{ "sh", "-c", "echo '0 : imx219 [3280x2464]'" },
+    };
+    const camera = &test_camera;
+    defer camera.stop();
+    camera.start();
+    for (0..2000) |_| {
+        _ = camera.poll();
+        try std.testing.expect(!camera.hasEnded()); // never said to have stopped meanwhile
+        if (camera.latest != null) break;
+        std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    } else return error.NoPicture;
+    camera.beginCapture();
+    for (0..2000) |_| {
+        if (try camera.captured() != null) break;
+        std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    } else return error.NoPhoto;
+    try std.testing.expect(camera.needs_plugins);
 }
 
 /// The value after an option of a command.
@@ -398,7 +445,7 @@ fn optionValue(command: []const []const u8, option: []const u8) ![]const u8 {
 }
 
 test "the viewfinder and the photo are turned the right way up, and read the sensor in the same way" {
-    for ([_][]const []const u8{ &preview_command, &photo_command }) |command| {
+    for ([_][]const []const u8{ &preview_command, &photo_command, &quick_preview_command, &quick_photo_command }) |command| {
         try std.testing.expectEqualStrings("180", try optionValue(command, "--rotation"));
         try std.testing.expectEqualStrings("1640:1232:10:P", try optionValue(command, "--mode"));
     }

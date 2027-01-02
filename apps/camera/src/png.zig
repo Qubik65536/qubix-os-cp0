@@ -33,11 +33,11 @@ fn WithoutOpacity(comptime Sink: type) type {
         sink: Sink,
         rgb: *[image.max_width * 3]u8,
 
-        pub fn begin(self: *@This(), width: usize, height: usize) !void {
+        pub fn begin(self: @This(), width: usize, height: usize) !void {
             try self.sink.begin(width, height);
         }
 
-        pub fn row(self: *@This(), y: usize, pixels: []const [4]u8) void {
+        pub fn row(self: @This(), y: usize, pixels: []const [4]u8) void {
             for (pixels, 0..) |pixel, x| self.rgb[x * 3 ..][0..3].* = pixel[0..3].*;
             self.sink.row(y, self.rgb[0 .. pixels.len * 3]);
         }
@@ -47,12 +47,19 @@ fn WithoutOpacity(comptime Sink: type) type {
 pub const Decoder = struct {
     reader: png.Reader(.{ .max_width = image.max_width, .max_depth = 16 }) = .{},
     rgb: [image.max_width * 3]u8 = undefined,
+    /// Pieces of a file.
+    pieces: [64 * 1024]u8 = undefined,
 
     /// Reads a PNG and hands each row to `sink` as RGB: `sink.begin(width, height)` first, then
-    /// `sink.row(y, rgb)` for each. `bytes` changes.
-    pub fn decode(self: *Decoder, bytes: []u8, sink: anytype) !void {
-        var rows: WithoutOpacity(@TypeOf(sink)) = .{ .sink = sink, .rgb = &self.rgb };
-        try self.reader.read(bytes, &rows);
+    /// `sink.row(y, rgb)` for each.
+    pub fn decode(self: *Decoder, bytes: []const u8, sink: anytype) !void {
+        try self.reader.read(bytes, WithoutOpacity(@TypeOf(sink)){ .sink = sink, .rgb = &self.rgb });
+    }
+
+    /// Reads a file the same way, a piece at a time.
+    pub fn decodeFile(self: *Decoder, io: std.Io, file: std.Io.File, sink: anytype) !void {
+        var input = file.reader(io, &self.pieces);
+        try self.reader.readFrom(&input.interface, WithoutOpacity(@TypeOf(sink)){ .sink = sink, .rgb = &self.rgb });
     }
 };
 
@@ -76,7 +83,7 @@ test "a PNG that is written reads back the same, whole or cropped" {
         const encoded = try test_encoder.encode(picture, area, &test_file);
         try std.testing.expect(encoded.len <= maxEncodedSize(area.w, area.h));
         var sink: image.Copy = .{ .out = &copied };
-        try test_decoder.decode(@constCast(encoded), &sink);
+        try test_decoder.decode(encoded, &sink);
         const read = sink.image();
         try std.testing.expectEqual(area.w, read.width);
         try std.testing.expectEqual(area.h, read.height);
@@ -97,12 +104,12 @@ test "damaged files are refused" {
     var copied: [64 * 48 * 3]u8 = undefined;
     var sink: image.Copy = .{ .out = &copied };
     const encoded = try test_encoder.encode(picture, .{ .x = 0, .y = 0, .w = 64, .h = 48 }, &test_file);
-    try std.testing.expectError(error.NotPng, test_decoder.decode(@constCast("GIF89a"), &sink));
+    try std.testing.expectError(error.NotPng, test_decoder.decode("GIF89a", &sink));
     try std.testing.expectError(error.Truncated, test_decoder.decode(test_file[0 .. encoded.len / 2], &sink));
     test_file[40] ^= 0xFF;
     try std.testing.expectError(error.BadChecksum, test_decoder.decode(test_file[0..encoded.len], &sink));
     var tiny: [4]u8 = undefined;
     var too_small: image.Copy = .{ .out = &tiny };
     const again = try test_encoder.encode(picture, .{ .x = 0, .y = 0, .w = 64, .h = 48 }, &test_file);
-    try std.testing.expectError(error.TooLarge, test_decoder.decode(@constCast(again), &too_small));
+    try std.testing.expectError(error.TooLarge, test_decoder.decode(again, &too_small));
 }

@@ -36,6 +36,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [21. New Year with Firework](#21-new-year-with-firework) | It is open. | You need the device at midnight on Dec 31. |
 | [22. Updates and Backups](#22-updates-and-backups) | The update from one published version to the next worked for the owner, so steps 12 and 13 are done (Dec 30, 2026). `--rollback` wasn't run again in that pass. Steps 1 to 11 have no written result. | You need a package of the next version, ADB or SSH, a charger and half an hour. |
 | [23. Outputs and Microphones](#23-outputs-and-microphones) | It is open. Only the built-in microphone was measured. | You need earphones without a microphone, a wired headset, and Bluetooth headphones. |
+| [24. Camera and Pictures](#24-camera-and-pictures) | It is open. Only times were measured, in a dark room. | You need daylight, a JPEG from a phone, and ten minutes. |
 
 ## Safety
 
@@ -899,5 +900,20 @@ After a recording, listen whether your voice is in it. In Terminal, `amixer -c E
 | 14 | Connect a screen over HDMI, with Output on Automatic. | Note what `Now` says, and where the sound is. Nobody knows yet which one PipeWire takes. Choose the screen, and then Automatic again. | |
 | 15 | With the earphones in, press Fn+A twice. | Note whether the earphones get silent, and whether the speaker stays silent afterwards. | |
 | 16 | Press **A** in Scope, and choose the other microphone. | The picture goes on with it after half a second. | |
+
+## 24. Camera and Pictures
+
+**State:** It is open. The times were measured on Jan 2, 2027, without the display and in a dark room.
+
+**You need** daylight, and a JPEG from a phone. Copy it [to the device](../1-using-qubix-os/2-first-steps.md#where-your-files-are), into `~/photos`.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Restart the device, and open Camera. Leave it, and open it once more. | The picture is there in about two seconds the first time, and in less than one the second time. Note both. | |
+| 2 | Move the device, and wave a hand in front of it. Then do it in a dark room. | The picture follows quickly and is upright, with the right colours. Note whether it is darker or has more noise than before. | |
+| 3 | Put something at each edge of the picture, and take a photo. Zoom to 2x, pan to a corner and take another one. Press 4. | The picture stands still for about one and a half seconds. Each photo shows exactly what the screen showed. | |
+| 4 | Open Files, go to `photos`, and press Enter on a photo. Hold C, and then press Z a few times. | Each photo fills in from the top in less than half a second. The keys never wait, and the title has the name of the picture that shows. | |
+| 5 | Go to the JPEG in the same way, and press Esc while it says `Reading the Picture`. Open it again, and wait. | Esc works at once. The picture comes after one to four seconds. Note the time. A photo that a phone took upright may lie on its side. | |
+| 6 | Press Fn+J on any screen, and open the new picture in Files. | It is sharp and fills the height between the bars. | |
 
 **Next:** [Plan](7-plan.md) · **Back:** [Changing Qubix OS](README.md)

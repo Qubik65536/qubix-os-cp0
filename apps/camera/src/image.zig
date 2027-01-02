@@ -134,82 +134,66 @@ pub const Copy = struct {
     }
 };
 
-/// Scales a picture down to fit a box as its rows arrive, so that a large photo can be shown
-/// without room for all of it. A picture smaller than the box keeps its size.
-pub fn Shrink(comptime box: Size) type {
-    return struct {
-        const Self = @This();
-
-        width: usize = 0,
-        height: usize = 0,
-        size: Size = .{ .w = 0, .h = 0 },
-        sums: [box.w * box.h * 3]u32 = undefined,
-        rows: [box.h]u32 = undefined,
-        out: [box.w * box.h * 3]u8 = undefined,
-
-        pub fn begin(self: *Self, width: usize, height: usize) !void {
-            if (width == 0 or height == 0) return error.Empty;
-            const fitted = fit(.{ .w = width, .h = height }, box);
-            self.width = width;
-            self.height = height;
-            self.size = .{ .w = @min(fitted.w, width), .h = @min(fitted.h, height) };
-            @memset(self.sums[0 .. self.size.w * self.size.h * 3], 0);
-            @memset(self.rows[0..self.size.h], 0);
-        }
-
-        pub fn row(self: *Self, y: usize, rgb: []const u8) void {
-            // The output row whose block holds this row, in the blocks that scale() uses.
-            var oy = y * self.size.h / self.height;
-            while (oy + 1 < self.size.h and (oy + 1) * self.height / self.size.h <= y) oy += 1;
-            while (oy > 0 and oy * self.height / self.size.h > y) oy -= 1;
-            self.rows[oy] += 1;
-            const sums = self.sums[oy * self.size.w * 3 ..];
-            for (0..self.size.w) |ox| {
-                const x0 = ox * self.width / self.size.w;
-                const x1 = @max(x0 + 1, (ox + 1) * self.width / self.size.w);
-                for (x0..x1) |x| for (0..3) |channel| {
-                    sums[ox * 3 + channel] += rgb[x * 3 + channel];
-                };
-            }
-        }
-
-        /// The picture, once every row has arrived.
-        pub fn image(self: *Self) Image {
-            for (0..self.size.h) |oy| for (0..self.size.w) |ox| {
-                const x0 = ox * self.width / self.size.w;
-                const x1 = @max(x0 + 1, (ox + 1) * self.width / self.size.w);
-                const count: u32 = @max(1, self.rows[oy] * @as(u32, @intCast(x1 - x0)));
-                const at = (oy * self.size.w + ox) * 3;
-                for (0..3) |channel| self.out[at + channel] = @intCast((self.sums[at + channel] + count / 2) / count);
-            };
-            return .{ .width = self.size.w, .height = self.size.h, .rgb = self.out[0 .. self.size.w * self.size.h * 3] };
-        }
-    };
-}
-
 /// How a camera spreads Y, U and V over the byte. Photos from the sensor use all of it; video
 /// and most webcams keep Y within 16 to 235.
 pub const Range = enum { full, limited };
 
-fn clampByte(value: i32) u8 {
-    return @intCast(std.math.clamp(value >> 16, 0, 255));
+/// How many pixels are converted at a time.
+const lanes = 8;
+const Values = @Vector(lanes, i32);
+
+/// What a colour adds to red, green and blue: the BT.601 matrix, in fixed point with 16 bits after the point.
+const Matrix = struct { black: i32, y: i32, red_v: i32, green_u: i32, green_v: i32, blue_u: i32 };
+
+fn matrix(range: Range) Matrix {
+    return switch (range) {
+        .full => .{ .black = 0, .y = 65536, .red_v = 91881, .green_u = 22554, .green_v = 46802, .blue_u = 116130 },
+        .limited => .{ .black = 16, .y = 76309, .red_v = 104597, .green_u = 25675, .green_v = 53279, .blue_u = 132201 },
+    };
 }
 
-/// One pixel from Y, U and V with the BT.601 matrix, in fixed point with 16 bits after the point.
+inline fn toBytes(value: Values) [lanes]u8 {
+    const rounded = (value +% @as(Values, @splat(1 << 15))) >> @splat(16);
+    const clamped: Values = @min(@max(rounded, @as(Values, @splat(0))), @as(Values, @splat(255)));
+    return @as(@Vector(lanes, u8), @truncate(@as(@Vector(lanes, u32), @bitCast(clamped))));
+}
+
+/// Converts pixels from Y, U and V to RGB triples. Nothing here can overflow: each part is less than 2^26. The checks for it would take
+/// the device several times as long as the work.
+inline fn convert(y: *const [lanes]u8, u: *const [lanes]u8, v: *const [lanes]u8, m: Matrix, out: *[lanes * 3]u8) void {
+    const from = struct {
+        inline fn from(bytes: *const [lanes]u8, zero: i32) Values {
+            return @as(Values, @as(@Vector(lanes, u8), bytes.*)) -% @as(Values, @splat(zero));
+        }
+    }.from;
+    const c = from(y, m.black) *% @as(Values, @splat(m.y));
+    const d = from(u, 128);
+    const e = from(v, 128);
+    const red = toBytes(c +% e *% @as(Values, @splat(m.red_v)));
+    const green = toBytes(c -% d *% @as(Values, @splat(m.green_u)) -% e *% @as(Values, @splat(m.green_v)));
+    const blue = toBytes(c +% d *% @as(Values, @splat(m.blue_u)));
+    for (0..lanes) |x| out[x * 3 ..][0..3].* = .{ red[x], green[x], blue[x] };
+}
+
+/// Converts a row of pixels, each with its own Y, U and V.
+fn convertRow(y: []const u8, u: []const u8, v: []const u8, range: Range, out: []u8) void {
+    const m = matrix(range);
+    var x: usize = 0;
+    while (x + lanes <= y.len) : (x += lanes) convert(y[x..][0..lanes], u[x..][0..lanes], v[x..][0..lanes], m, out[x * 3 ..][0 .. lanes * 3]);
+    if (x == y.len) return;
+    // The rest goes through a whole group too.
+    var rest: [3][lanes]u8 = @splat(@splat(0));
+    for (&rest, [_][]const u8{ y, u, v }) |*bytes, row| @memcpy(bytes[0 .. y.len - x], row[x..y.len]);
+    var rgb: [lanes * 3]u8 = undefined;
+    convert(&rest[0], &rest[1], &rest[2], m, &rgb);
+    @memcpy(out[x * 3 .. y.len * 3], rgb[0 .. (y.len - x) * 3]);
+}
+
+/// One pixel from Y, U and V.
 pub fn toRgb(y: u8, u: u8, v: u8, range: Range) [3]u8 {
-    const d: i32 = @as(i32, u) - 128;
-    const e: i32 = @as(i32, v) - 128;
-    const half = 1 << 15;
-    return switch (range) {
-        .full => blk: {
-            const c: i32 = @as(i32, y) << 16;
-            break :blk .{ clampByte(c + 91881 * e + half), clampByte(c - 22554 * d - 46802 * e + half), clampByte(c + 116130 * d + half) };
-        },
-        .limited => blk: {
-            const c: i32 = (@as(i32, y) - 16) * 76309;
-            break :blk .{ clampByte(c + 104597 * e + half), clampByte(c - 25675 * d - 53279 * e + half), clampByte(c + 132201 * d + half) };
-        },
-    };
+    var rgb: [3]u8 = undefined;
+    convertRow(&.{y}, &.{u}, &.{v}, range, &rgb);
+    return rgb;
 }
 
 /// Bytes of a YUV 4:2:0 frame in three planes, I420: Y, then U and V at half the width and height.
@@ -228,68 +212,173 @@ pub const Frame = struct {
         return .{ .width = picture.width, .height = picture.height, .format = .rgb, .bytes = picture.rgb };
     }
 
-    /// Adds up Y over some pixels, and U and V over the blocks of two that they are in. Returns the averages.
-    fn average(self: Frame, x0: usize, x1: usize, y0: usize, y1: usize) [3]u8 {
-        var sums: [3]u32 = .{ 0, 0, 0 };
-        var chroma_count: u32 = 0;
-        const from = x0 / 2;
-        const to = (x1 + 1) / 2;
-        if (self.format == .i420) {
-            for (y0..y1) |y| for (self.bytes[y * self.width + x0 .. y * self.width + x1]) |luma| {
-                sums[0] += luma;
-            };
-            const chroma_width = (self.width + 1) / 2;
-            const u_plane = self.width * self.height;
-            const v_plane = u_plane + chroma_width * ((self.height + 1) / 2);
-            for (y0 / 2..(y1 + 1) / 2) |y| {
-                const row = y * chroma_width;
-                for (self.bytes[u_plane + row + from .. u_plane + row + to], self.bytes[v_plane + row + from .. v_plane + row + to]) |u, v| {
-                    sums[1] += u;
-                    sums[2] += v;
-                }
-                chroma_count += @intCast(to - from);
-            }
-        } else for (y0..y1) |y| {
-            const row = self.bytes[y * self.width * 2 ..][0 .. self.width * 2];
-            for (x0..x1) |x| sums[0] += row[x * 2];
-            for (from..to) |pair| {
-                sums[1] += row[pair * 4 + 1];
-                sums[2] += row[pair * 4 + 3];
-            }
-            chroma_count += @intCast(to - from);
-        }
-        const count: u32 = @intCast((x1 - x0) * (y1 - y0));
-        return .{ @intCast((sums[0] + count / 2) / count), @intCast((sums[1] + chroma_count / 2) / chroma_count), @intCast((sums[2] + chroma_count / 2) / chroma_count) };
-    }
-
     /// As `scale`, and in the same blocks. What a camera sends has video levels.
     pub fn scaled(self: Frame, area: Crop, out: []u8, w: usize, h: usize) void {
-        if (self.format == .rgb) return scale(.{ .width = self.width, .height = self.height, .rgb = self.bytes }, area, out, w, h);
-        std.debug.assert(out.len >= w * h * 3);
-        for (0..h) |oy| {
-            const y0 = area.y + oy * area.h / h;
-            const y1 = @max(y0 + 1, area.y + (oy + 1) * area.h / h);
-            for (0..w) |ox| {
-                const x0 = area.x + ox * area.w / w;
-                const x1 = @max(x0 + 1, area.x + (ox + 1) * area.w / w);
-                const yuv = self.average(x0, x1, y0, y1);
-                out[(oy * w + ox) * 3 ..][0..3].* = toRgb(yuv[0], yuv[1], yuv[2], .limited);
+        const whole = self.width * self.height;
+        const quarter = ((self.width + 1) / 2) * ((self.height + 1) / 2);
+        const channels: [3]Channel = switch (self.format) {
+            .rgb => return scale(.{ .width = self.width, .height = self.height, .rgb = self.bytes }, area, out, w, h),
+            .i420 => .{
+                .{ .bytes = self.bytes, .stride = self.width },
+                .{ .bytes = self.bytes[whole..], .stride = (self.width + 1) / 2, .shared_x = 1, .shared_y = 1 },
+                .{ .bytes = self.bytes[whole + quarter ..], .stride = (self.width + 1) / 2, .shared_x = 1, .shared_y = 1 },
+            },
+            .yuyv => .{
+                .{ .bytes = self.bytes, .stride = self.width * 2, .step = 2 },
+                .{ .bytes = self.bytes[1..], .stride = self.width * 2, .step = 4, .shared_x = 1 },
+                .{ .bytes = self.bytes[3..], .stride = self.width * 2, .step = 4, .shared_x = 1 },
+            },
+        };
+        std.debug.assert(out.len >= w * h * 3 and w <= max_shown_width and area.w <= max_width);
+        // Here, as each `undefined` is filled with a pattern, which would take longer than the work on a row.
+        var sums: Sums = undefined;
+        var blocks: [2]Blocks = undefined;
+        for (&blocks, 0..) |*each, shared| each.init(area.x, area.w, w, @intCast(shared));
+        var averages: [3][max_shown_width]u8 = undefined;
+        for (0..h) |y| {
+            const top = area.y + y * area.h / h;
+            const bottom = @max(top + 1, area.y + (y + 1) * area.h / h);
+            for (channels, &averages) |channel, *line| {
+                const columns = &blocks[channel.shared_x];
+                const row_count = channel.addRows(columns, top, bottom, &sums);
+                average(columns, row_count, &sums, line);
             }
+            convertRow(averages[0][0..w], averages[1][0..w], averages[2][0..w], .limited, out[y * w * 3 ..][0 .. w * 3]);
         }
+    }
+};
+
+/// The widest picture that `Frame.scaled` makes: as wide as the screen.
+const max_shown_width = 320;
+
+/// The values that each pixel of a row covers.
+const Blocks = struct {
+    w: usize,
+    /// The first value of the row, and how many there are.
+    from: usize,
+    count: usize,
+    /// Where each block begins and ends, counted from the first value.
+    lefts: [max_shown_width]u16,
+    rights: [max_shown_width]u16,
+    /// For blocks of so many rows. One size of picture has at most three heights in a row, so none pushes out another.
+    divisors: [4]Divisors,
+
+    const Divisors = struct {
+        row_count: usize,
+        /// Half of the number of values in each block.
+        halves: [max_shown_width]u32,
+        /// 2^31 divided by that number, rounded up. A product with it replaces a division by the number, which takes the device much longer,
+        /// and gives exactly the same for the sum of so many bytes.
+        inverses: [max_shown_width]u32,
+    };
+
+    fn init(self: *Blocks, x: usize, area_width: usize, w: usize, shared: u1) void {
+        self.w = w;
+        self.from = x >> shared;
+        for (self.lefts[0..w], self.rights[0..w], 0..) |*left, *right, at| {
+            const start = x + at * area_width / w;
+            const end = @max(start + 1, x + (at + 1) * area_width / w);
+            left.* = @intCast((start >> shared) - self.from);
+            right.* = @intCast(((end + shared) >> shared) - self.from);
+        }
+        self.count = self.rights[w - 1];
+        for (&self.divisors) |*each| each.row_count = 0;
+    }
+
+    fn divisorsFor(self: *Blocks, row_count: usize) *const Divisors {
+        const found = &self.divisors[row_count % self.divisors.len];
+        if (found.row_count == row_count) return found;
+        found.row_count = row_count;
+        for (found.halves[0..self.w], found.inverses[0..self.w], self.lefts[0..self.w], self.rights[0..self.w]) |*half, *inverse, left, right| {
+            const count: u32 = @intCast((right - left) * row_count);
+            half.* = count / 2;
+            inverse.* = inverseOf(count);
+        }
+        return found;
+    }
+};
+
+fn inverseOf(number: u32) u32 {
+    return ((1 << 31) + number - 1) / number;
+}
+
+/// Divides sums of bytes by their number, rounded to the nearest.
+inline fn divide(sums: @Vector(lanes, u32), halves: @Vector(lanes, u32), inverses: @Vector(lanes, u32)) @Vector(lanes, u8) {
+    return @truncate(@as(@Vector(lanes, u64), sums +% halves) *% @as(@Vector(lanes, u64), inverses) >> @splat(31));
+}
+
+const Sums = struct {
+    /// The sum of some rows, for each column.
+    columns: [max_width]u16,
+    /// The sum of all columns before each one: the difference of two is the sum of those between them.
+    before: [max_width + 1]u32,
+    blocks: [max_shown_width]u32,
+};
+
+/// Averages what `Channel.addRows` has added up over each block.
+fn average(blocks: *Blocks, row_count: usize, sums: *Sums, out: *[max_shown_width]u8) void {
+    const line = sums.columns[0..blocks.count];
+    var total: u32 = 0;
+    sums.before[0] = 0;
+    for (line, sums.before[1..][0..line.len]) |value, *before| {
+        total +%= value;
+        before.* = total;
+    }
+    for (sums.blocks[0..blocks.w], blocks.lefts[0..blocks.w], blocks.rights[0..blocks.w]) |*sum, left, right| sum.* = sums.before[right] -% sums.before[left];
+    const divisors = blocks.divisorsFor(row_count);
+    var x: usize = 0;
+    comptime std.debug.assert(max_shown_width % lanes == 0);
+    while (x < blocks.w) : (x += lanes) out[x..][0..lanes].* = divide(sums.blocks[x..][0..lanes].*, divisors.halves[x..][0..lanes].*, divisors.inverses[x..][0..lanes].*);
+}
+
+/// One of Y, U and V in a frame.
+const Channel = struct {
+    bytes: []const u8,
+    /// Bytes from a row to the next, and from a value to the next.
+    stride: usize,
+    step: usize = 1,
+    /// 1 where two pixels side by side, or one above the other, share a value.
+    shared_x: u1 = 0,
+    shared_y: u1 = 0,
+
+    /// Adds up the rows of pixels from `top` to `bottom`, many columns at a time. Returns how many rows of values those are.
+    fn addRows(self: Channel, blocks: *const Blocks, top: usize, bottom: usize, sums: *Sums) usize {
+        const first = top >> self.shared_y;
+        const last = (bottom + self.shared_y) >> self.shared_y;
+        // So many bytes add up in 16 bits.
+        std.debug.assert(last - first <= 257);
+        const line = sums.columns[0..blocks.count];
+        @memset(line, 0);
+        for (first..last) |y| {
+            const values = self.bytes[y * self.stride + blocks.from * self.step ..];
+            var x: usize = 0;
+            if (self.step == 1) while (x + 16 <= line.len) : (x += 16) {
+                const more: @Vector(16, u16) = @as(@Vector(16, u8), values[x..][0..16].*);
+                line[x..][0..16].* = @as(@Vector(16, u16), line[x..][0..16].*) +% more;
+            };
+            for (line[x..], x..) |*sum, at| sum.* +%= values[at * self.step];
+        }
+        return last - first;
     }
 };
 
 /// Converts an I420 frame, as rpicam-still writes it.
 pub fn fromI420(frame: []const u8, width: usize, height: usize, range: Range, out: []u8) !Image {
+    if (width > max_width) return error.TooLarge;
     if (frame.len < i420Size(width, height)) return error.ShortFrame;
     if (out.len < width * height * 3) return error.TooLarge;
     const chroma_width = (width + 1) / 2;
     const u_plane = frame[width * height ..];
     const v_plane = u_plane[chroma_width * ((height + 1) / 2) ..];
-    for (0..height) |y| for (0..width) |x| {
-        const chroma = (y / 2) * chroma_width + x / 2;
-        out[(y * width + x) * 3 ..][0..3].* = toRgb(frame[y * width + x], u_plane[chroma], v_plane[chroma], range);
-    };
+    var lines: [2][max_width]u8 = undefined;
+    for (0..height) |y| {
+        // Two rows share their colours, and so do two pixels side by side.
+        if (y % 2 == 0) for (&lines, [_][]const u8{ u_plane, v_plane }) |*line, plane| {
+            const values = plane[y / 2 * chroma_width ..][0..chroma_width];
+            for (line[0..width], 0..) |*value, x| value.* = values[x / 2];
+        };
+        convertRow(frame[y * width ..][0..width], lines[0][0..width], lines[1][0..width], range, out[y * width * 3 ..][0 .. width * 3]);
+    }
     return .{ .width = width, .height = height, .rgb = out[0 .. width * height * 3] };
 }
 
@@ -377,24 +466,6 @@ test "scaling averages the pixels each one covers, and repeats them when it grow
     try std.testing.expectEqualSlices(u8, &.{ 200, 200, 200, 200, 200, 200, 210, 210, 210, 210, 210, 210 }, out[0..12]);
 }
 
-var test_shrink: Shrink(.{ .w = 8, .h = 6 }) = .{};
-
-test "shrinking rows as they arrive gives what scaling the whole picture gives" {
-    var rgb: [32 * 24 * 3]u8 = undefined;
-    for (&rgb, 0..) |*byte, index| byte.* = @intCast((index * 7) % 256);
-    const picture: Image = .{ .width = 32, .height = 24, .rgb = &rgb };
-    try test_shrink.begin(32, 24);
-    for (0..24) |y| test_shrink.row(y, rgb[y * 32 * 3 ..][0 .. 32 * 3]);
-    const shrunk = test_shrink.image();
-    try std.testing.expectEqual(8, shrunk.width);
-    var scaled: [8 * 6 * 3]u8 = undefined;
-    scale(picture, .{ .x = 0, .y = 0, .w = 32, .h = 24 }, &scaled, 8, 6);
-    try std.testing.expectEqualSlices(u8, &scaled, shrunk.rgb);
-    // A small picture keeps its size.
-    try test_shrink.begin(4, 3);
-    try std.testing.expectEqual(Size{ .w = 4, .h = 3 }, test_shrink.size);
-}
-
 test "YUV becomes RGB in both ranges" {
     try std.testing.expectEqual([3]u8{ 128, 128, 128 }, toRgb(128, 128, 128, .full));
     try std.testing.expectEqual([3]u8{ 255, 255, 255 }, toRgb(235, 128, 128, .limited));
@@ -439,6 +510,82 @@ test "the part of a frame that is shown looks as when the whole one is converted
             frame.scaled(area, &found, size.w, size.h);
             for (wanted[0 .. size.w * size.h * 3], found[0 .. size.w * size.h * 3]) |want, got| try std.testing.expect(@abs(@as(i16, want) - got) <= 3);
         };
+    }
+}
+
+/// The value of Y, U and V that a pixel of a frame has.
+fn valuesAt(frame: Frame, x: usize, y: usize) [3]u8 {
+    if (frame.format == .yuyv) {
+        const row = frame.bytes[y * frame.width * 2 ..];
+        return .{ row[x * 2], row[x / 2 * 4 + 1], row[x / 2 * 4 + 3] };
+    }
+    const chroma_width = (frame.width + 1) / 2;
+    const at = frame.width * frame.height + y / 2 * chroma_width + x / 2;
+    return .{ frame.bytes[y * frame.width + x], frame.bytes[at], frame.bytes[at + chroma_width * ((frame.height + 1) / 2)] };
+}
+
+/// BT.601 with video levels, as the book has it.
+fn plainRgb(yuv: [3]u8) [3]f64 {
+    const y = (@as(f64, @floatFromInt(yuv[0])) - 16) * 255.0 / 219.0;
+    const u = (@as(f64, @floatFromInt(yuv[1])) - 128) * 255.0 / 224.0;
+    const v = (@as(f64, @floatFromInt(yuv[2])) - 128) * 255.0 / 224.0;
+    return .{ y + 1.402 * v, y - 0.344136 * u - 0.714136 * v, y + 1.772 * u };
+}
+
+test "any part of a frame at any size is the average of its blocks, converted as by hand" {
+    var prng: std.Random.DefaultPrng = .init(0x601);
+    const random = prng.random();
+    var bytes: [50 * 40 * 2]u8 = undefined;
+    var out: [40 * 30 * 3]u8 = undefined;
+    for (0..300) |_| {
+        random.bytes(&bytes);
+        const is_planar = random.boolean();
+        const width = random.intRangeAtMost(usize, 1, 25) * 2 - @intFromBool(is_planar and random.boolean());
+        const height = random.intRangeAtMost(usize, 1, 40);
+        const frame: Frame = .{ .width = width, .height = height, .format = if (is_planar) .i420 else .yuyv, .bytes = bytes[0..if (is_planar) i420Size(width, height) else width * height * 2] };
+        const x = random.uintLessThan(usize, width);
+        const y = random.uintLessThan(usize, height);
+        const area: Crop = .{ .x = x, .y = y, .w = random.intRangeAtMost(usize, 1, width - x), .h = random.intRangeAtMost(usize, 1, height - y) };
+        const size: Size = .{ .w = random.intRangeAtMost(usize, 1, 40), .h = random.intRangeAtMost(usize, 1, 30) };
+        frame.scaled(area, &out, size.w, size.h);
+        for (0..size.h) |oy| for (0..size.w) |ox| {
+            const x0 = area.x + ox * area.w / size.w;
+            const x1 = @max(x0 + 1, area.x + (ox + 1) * area.w / size.w);
+            const y0 = area.y + oy * area.h / size.h;
+            const y1 = @max(y0 + 1, area.y + (oy + 1) * area.h / size.h);
+            var yuv: [3]u8 = undefined;
+            for (&yuv, 0..) |*value, channel| {
+                // Each value of U and V counts once for a block, also when only one of its pixels is in it.
+                const wide: usize = if (channel > 0) 2 else 1;
+                const tall: usize = if (channel > 0 and is_planar) 2 else 1;
+                var sum: usize = 0;
+                var count: usize = 0;
+                for (y0 / tall..(y1 + tall - 1) / tall) |from_y| for (x0 / wide..(x1 + wide - 1) / wide) |from_x| {
+                    sum += valuesAt(frame, @min(from_x * wide, width - 1), from_y * tall)[channel];
+                    count += 1;
+                };
+                value.* = @intCast((sum + count / 2) / count);
+            }
+            for (plainRgb(yuv), out[(oy * size.w + ox) * 3 ..][0..3]) |want, got| {
+                try std.testing.expect(@abs(std.math.clamp(want, 0, 255) - @as(f64, @floatFromInt(got))) <= 0.51);
+            }
+        };
+    }
+}
+
+test "a product with the inverse gives the same average as a division" {
+    // More values than a block of any camera has.
+    for (1..1025) |number| {
+        const count: u32 = @intCast(number);
+        const halves: @Vector(lanes, u32) = @splat(count / 2);
+        const inverses: @Vector(lanes, u32) = @splat(inverseOf(count));
+        // Both sides of each step.
+        for (0..255) |step| {
+            const edge: u32 = @intCast(step * count + (count + 1) / 2);
+            try std.testing.expectEqual(step + 1, divide(@splat(edge), halves, inverses)[0]);
+            try std.testing.expectEqual(step, divide(@splat(edge - 1), halves, inverses)[0]);
+        }
+        try std.testing.expectEqual(255, divide(@splat(count * 255), halves, inverses)[0]);
     }
 }
 

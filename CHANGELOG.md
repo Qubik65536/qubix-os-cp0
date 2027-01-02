@@ -9,6 +9,7 @@ This page says what changed for people who use Qubix OS. The newest version is a
 - **Output and Microphone:** Settings has **Output** and **Input** under Sound. Each can be Automatic or a device that is there, and they are chosen apart. Messages and Recorder can have both for themselves, and Scope a microphone. [Settings](docs/1-using-qubix-os/5-settings.md#choose-the-output-and-the-microphone) says how.
 - **Earphones without a Microphone** no longer turn off the built-in microphone in Messages, Recorder and Scope.
 - **Pictures in Files:** **Enter** opens a picture, and **Z** and **C** go to the others in the folder. PNG works by itself, and JPEG, WebP, GIF and BMP with ffmpeg, which the device has.
+- **Camera** opens about three times as fast, its picture is smoother and arrives sooner, and a photo is saved in about two seconds. Gallery no longer holds up the keys while it reads a photo.
 
 ## 0.1.3
 

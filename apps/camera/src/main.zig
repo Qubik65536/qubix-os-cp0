@@ -9,6 +9,7 @@ const std = @import("std");
 const kit = @import("kit");
 const image = @import("image.zig");
 const photos = @import("photos.zig");
+const png = @import("png.zig");
 const rpicam = @import("rpicam.zig");
 const screen = @import("screen.zig");
 const sources = @import("source.zig");
@@ -19,6 +20,7 @@ var camera: screen.Camera = undefined;
 var preview_frame: [screen.scene_preview.w * screen.scene_preview.h * 3]u8 = undefined;
 var photo_frame: [image.max_pixels * 3]u8 = undefined;
 var still_frame: [rpicam.photo_size]u8 = undefined;
+var picture_decoder: png.Decoder = undefined;
 var simulated: sources.Simulated = undefined;
 var built_in: rpicam.Rpicam = undefined;
 var webcam: v4l2.Webcam = undefined;
@@ -27,7 +29,7 @@ var webcam_path: [32]u8 = undefined;
 /// A picture file as the camera's frame, at its own size.
 fn openPicture(io: std.Io, path: []const u8) !sources.Source {
     var sink: image.Copy = .{ .out = &photo_frame };
-    try photos.readPicture(io, std.Io.Dir.cwd(), path, &screen.work, &sink);
+    try photos.readPicture(io, path, &picture_decoder, &sink);
     simulated = .{ .preview = sink.image() };
     return .{ .simulated = &simulated };
 }

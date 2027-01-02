@@ -18,10 +18,9 @@ const suffix = ".png";
 /// Room for the file of the largest photo.
 pub const file_room = png.maxEncodedSize(2048, image.max_pixels / 2048);
 
-/// What reading and writing photos needs. Too large for the stack: the app keeps one.
+/// What writing photos needs. Too large for the stack: the app keeps one.
 pub const Work = struct {
     encoder: png.Encoder = .{},
-    decoder: png.Decoder = .{},
     file: [file_room]u8 = undefined,
 };
 
@@ -197,29 +196,23 @@ pub const Saver = struct {
     }
 };
 
+/// The path of a photo of the folder in `home`.
+pub fn pathOf(home: []const u8, name: []const u8, buffer: *[std.fs.max_path_bytes]u8) ?[]const u8 {
+    return std.fmt.bufPrint(buffer, "{s}/" ++ folder_name ++ "/{s}", .{ home, name }) catch null;
+}
+
 /// Whether a photo of the folder in `home` is still there. Files may have removed it.
 pub fn exists(io: std.Io, home: []const u8, name: []const u8) bool {
     var buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = std.fmt.bufPrint(&buffer, "{s}/" ++ folder_name ++ "/{s}", .{ home, name }) catch return false;
-    std.Io.Dir.cwd().access(io, path, .{}) catch return false;
+    std.Io.Dir.cwd().access(io, pathOf(home, name, &buffer) orelse return false, .{}) catch return false;
     return true;
 }
 
 /// Reads a picture file at `path` and hands its rows to `sink`.
-pub fn readPicture(io: std.Io, dir: std.Io.Dir, path: []const u8, work: *Work, sink: anytype) !void {
-    const stat = try dir.statFile(io, path, .{});
-    if (stat.size > work.file.len) return error.TooLarge;
-    const bytes = try kit.paths.readFile(io, dir, path, &work.file);
-    try work.decoder.decode(bytes, sink);
-}
-
-/// Reads a photo of the folder in `home`.
-pub fn load(io: std.Io, home: []const u8, name: []const u8, work: *Work, sink: anytype) !void {
-    var home_folder = try std.Io.Dir.cwd().openDir(io, home, .{});
-    defer home_folder.close(io);
-    var folder = try home_folder.openDir(io, folder_name, .{});
-    defer folder.close(io);
-    try readPicture(io, folder, name, work, sink);
+pub fn readPicture(io: std.Io, path: []const u8, decoder: *png.Decoder, sink: anytype) !void {
+    const file = try kit.paths.openFile(io, .cwd(), path, .{});
+    defer file.close(io);
+    try decoder.decodeFile(io, file, sink);
 }
 
 test "names follow the time, and order by it and by their number" {
@@ -249,6 +242,8 @@ test "the list keeps the newest photos in order" {
 }
 
 var test_work: Work = .{};
+var test_decoder: png.Decoder = .{};
+var test_path: [std.fs.max_path_bytes]u8 = undefined;
 var test_pixels: [40 * 30 * 3]u8 = undefined;
 
 test "a photo is saved, listed and read back; two in one second get numbers" {
@@ -274,7 +269,7 @@ test "a photo is saved, listed and read back; two in one second get numbers" {
     try std.testing.expectEqualStrings(names[1].slice(), list.latest().?);
     var copied: [40 * 30 * 3]u8 = undefined;
     var sink: image.Copy = .{ .out = &copied };
-    try load(io, path, names[1].slice(), &test_work, &sink);
+    try readPicture(io, pathOf(path, names[1].slice(), &test_path).?, &test_decoder, &sink);
     const read = sink.image();
     try std.testing.expectEqual(20, read.width);
     try std.testing.expectEqual(picture.at(4, 3), read.at(0, 0));
@@ -288,22 +283,6 @@ test "a photo is saved, listed and read back; two in one second get numbers" {
     while (try entries.next(io)) |_| count += 1;
     try std.testing.expectEqual(4, count);
     try std.testing.expectError(error.FileNotFound, save(io, "/no/such/home", .{}, picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 }, &test_work, &names[0]));
-}
-
-test "a pipe that took the name of a photo isn't waited for" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
-    const io = std.testing.io;
-    var home = std.testing.tmpDir(.{});
-    defer home.cleanup();
-    try home.dir.createDirPath(io, folder_name);
-    var paths: [2][256]u8 = undefined;
-    const path = try std.fmt.bufPrint(&paths[0], ".zig-cache/tmp/{s}", .{home.sub_path});
-    var pipes: kit.paths.TestPipes = try .make(io, &.{try std.fmt.bufPrint(&paths[1], "{s}/" ++ folder_name ++ "/photo-20261220-141502.png", .{path})});
-    var copied: [3]u8 = undefined;
-    var sink: image.Copy = .{ .out = &copied };
-    const loaded = load(io, path, "photo-20261220-141502.png", &test_work, &sink);
-    try pipes.expectNoWait();
-    try std.testing.expectError(error.NotAFile, loaded);
 }
 
 var test_saver: Saver = .{};
