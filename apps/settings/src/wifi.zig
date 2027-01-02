@@ -412,7 +412,7 @@ pub const Wifi = struct {
 
     fn say(self: *Wifi, comptime format: []const u8, arguments: anytype) void {
         self.message.print(format, arguments);
-        self.message_left_ms = message_ms;
+        self.message_left_ms = kit.readingMs(self.message.get(), message_ms);
     }
 
     fn start(self: *Wifi, arguments: []const []const u8, limit_ms: u32) void {

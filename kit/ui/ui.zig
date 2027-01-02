@@ -554,9 +554,11 @@ pub const Ui = struct {
         self.overlay(components.dialogBox(self, message, answers, focus), .center, null);
     }
 
-    /// A short message over the top of the screen, such as one that just arrived.
+    /// A message over the top of the screen, such as one that just arrived. A long one wraps, so that it can be read whole. How long it
+    /// stays is up to the app: see kit.readingMs.
     pub fn notification(self: *Ui, message: []const u8) void {
-        self.overlay(components.banner(self, message), .top, null);
+        const room = [2]i32{ canvases.width - screen_padding.left - screen_padding.right, widgets.content.h - screen_padding.top - screen_padding.bottom };
+        self.overlay(components.banner(self, message, room), .top, null);
     }
 
     /// Details over the bottom of an element, such as a list. A strip of the element stays in

@@ -189,7 +189,7 @@ pub const Listener = struct {
     /// Says that something of the recording is left out.
     pub fn sayPart(self: *Listener, text: []const u8) void {
         self.part = text;
-        self.part_left_ms = saved_ms;
+        self.part_left_ms = kit.readingMs(text, saved_ms);
     }
 
     pub fn tickInterval(self: *const Listener) ?u32 {

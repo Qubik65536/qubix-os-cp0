@@ -104,6 +104,8 @@ const Details = struct {
     /// How the last action ended, and a second line for when nothing changed.
     message: Text(line_room) = .{},
     note: Text(256) = .{},
+    /// A key came since the note did. See official_screen.showLongNote.
+    is_read: bool = false,
     is_problem: bool = false,
 };
 
@@ -402,6 +404,7 @@ pub const Store = struct {
     }
 
     fn report(self: *Store, problem: anyerror) void {
+        self.details.is_read = false;
         self.details.message.set(reasons.describe(problem));
         self.details.note.set(if (problem == error.Changed) "Look at it, then choose again." else nothing_changed);
         // Which folder it is: only the user knows what is in it.
@@ -524,6 +527,7 @@ pub const Store = struct {
     }
 
     fn handleDetailsKey(self: *Store, event: kit.KeyEvent) void {
+        if (event.down and !event.repeat) self.details.is_read = true;
         var page: Page = .{};
         self.detailsPage(&page);
         if (self.details.scroll.handleKey(event, page.count, self.visibleLines())) return;
@@ -821,6 +825,7 @@ pub const Store = struct {
         var page: Page = .{};
         self.detailsPage(&page);
         _ = content.children(.{ self.details.scroll.view(ui, page.list(), self.visibleLines()), self.result(ui) });
+        if (!self.job.isBusy()) official_screen.showLongNote(ui, self.details.note.get(), self.details.is_read);
         if (self.details.confirming) ui.confirmation(&self.details.question);
     }
 

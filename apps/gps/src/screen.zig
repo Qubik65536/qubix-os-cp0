@@ -332,7 +332,7 @@ pub const Gps = struct {
 
     pub fn say(self: *Gps, comptime format: []const u8, arguments: anytype) void {
         self.notice_len = (std.fmt.bufPrint(&self.notice, format, arguments) catch return).len;
-        self.notice_left_ms = notice_ms;
+        self.notice_left_ms = kit.readingMs(self.notice[0..self.notice_len], notice_ms);
     }
 
     /// Writes the track so far to its draft.
@@ -1044,7 +1044,9 @@ test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
         const theme = name.load();
         gps.render(&test_canvas, .{ .theme = &theme, .status = .{} });
     }
-    gps.tick(notice_ms);
+    // A long sentence stays longer than a short one, and then it goes.
+    try std.testing.expect(gps.notice_left_ms >= notice_ms);
+    gps.tick(gps.notice_left_ms);
     try std.testing.expectEqual(0, gps.notice_left_ms);
     // Esc while recording saves too, and stays so that the notification shows.
     press(gps, .{ .named = .enter });

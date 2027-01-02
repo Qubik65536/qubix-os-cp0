@@ -195,6 +195,8 @@ pub const StepperState = ui.controls.StepperState;
 pub const SwitchState = ui.controls.SwitchState;
 /// Short text kept inside a struct. See text.zig.
 pub const Text = @import("text.zig").Text;
+/// How long a message stays, by its length. See text.zig.
+pub const readingMs = @import("text.zig").readingMs;
 pub const Theme = theme.Theme;
 pub const Rect = canvas.Rect;
 pub const Role = ui.Role;

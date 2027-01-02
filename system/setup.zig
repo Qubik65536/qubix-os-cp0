@@ -893,7 +893,7 @@ pub const Setup = struct {
             }),
             list,
             ui.spacer(),
-            ui.text(self.info(ui)).ellipsis().color(if (self.problem != null) .highlight else .text).paddingX(.small),
+            ui.text(self.info(ui)).wrap().color(if (self.problem != null) .highlight else .text).paddingX(.small),
         });
         if (self.screen == .confirm) ui.confirmation(&self.question);
     }

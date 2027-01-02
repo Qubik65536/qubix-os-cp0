@@ -688,7 +688,7 @@ pub const Nfc = struct {
 
     fn say(self: *Nfc, comptime format: []const u8, arguments: anytype) void {
         self.notice_len = (std.fmt.bufPrint(&self.notice, format, arguments) catch return).len;
-        self.notice_left_ms = notice_ms;
+        self.notice_left_ms = kit.readingMs(self.notice[0..self.notice_len], notice_ms);
     }
 
     fn handleChange(self: *Nfc, change: readers.Change) void {
@@ -2355,7 +2355,9 @@ test "Enter on a link asks with its whole address, and Cancel or Esc open nothin
     waitForOpener(screen);
     try std.testing.expectEqualStrings("No browser is found without qubix-no-such-program.", noticeOf(screen));
     renderBoth(screen);
-    screen.tick(notice_ms);
+    // A long sentence stays longer than a short one, and then it goes.
+    try std.testing.expect(screen.notice_left_ms > notice_ms);
+    screen.tick(screen.notice_left_ms);
     try std.testing.expectEqual(0, screen.notice_left_ms);
 }
 

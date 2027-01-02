@@ -340,6 +340,9 @@ var the_pages: Pages = .{};
 /// The date and time that the clock's page starts with in the emulator.
 const sample_now: kit.time.DateTime = .{ .year = 2026, .month = 12, .day = 22, .hour = 14, .minute = 5 };
 
+/// The room of the line under the rows, in pixels: the screen without its edges and the room in front of the text.
+const message_width = 308;
+
 /// The most rows of a group at full height. More are compact, so that all show.
 const max_tall_rows = 3;
 
@@ -914,9 +917,18 @@ pub const Settings = struct {
         return controls.refusal();
     }
 
-    /// What Linux said, where there is no line for it: over the first row of Quick Controls, which has no room for one, and on a page
-    /// of the clock that waits for it.
+    /// Whether the line under the rows has room for the whole message. A longer one goes into a notification, which wraps.
+    fn fitsLine(text: []const u8) bool {
+        return kit.mono.measure(text) <= message_width;
+    }
+
+    /// What has no line of its own: a message that is too long for the one under the rows, and what Linux said over the first row of Quick
+    /// Controls, which has no such line, and on a page of the clock that waits for it. It stays until a key.
     fn notification(self: *const Settings) ?[]const u8 {
+        if (self.page == null and self.open != .quick_controls) {
+            const text = self.problem() orelse return null;
+            return if (fitsLine(text)) null else text;
+        }
         const services = &the_pages.services;
         if (if (self.page == null) self.open != .quick_controls else !self.is_held_up) return null;
         if (services.is_changing) return if (self.is_held_up) busy_note else null;
@@ -924,7 +936,8 @@ pub const Settings = struct {
     }
 
     fn message(self: *const Settings, b: kit.Builder) ?kit.Element {
-        return b.text(self.problem() orelse return null).ellipsis().color(.highlight).paddingLeft(.small);
+        const text = self.problem() orelse return null;
+        return if (fitsLine(text)) b.text(text).color(.highlight).paddingLeft(.small) else null;
     }
 
     fn title(self: *const Settings, b: kit.Builder) []const u8 {

@@ -227,7 +227,7 @@ pub const Bluetooth = struct {
 
     fn say(self: *Bluetooth, comptime format: []const u8, arguments: anytype) void {
         self.message.print(format, arguments);
-        self.message_left_ms = message_ms;
+        self.message_left_ms = kit.readingMs(self.message.get(), message_ms);
     }
 
     fn fail(self: *Bluetooth, state: State) void {

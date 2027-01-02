@@ -198,7 +198,7 @@ pub const Camera = struct {
 
     fn say(self: *Camera, text: []const u8) void {
         self.message = text;
-        self.message_left = message_ms;
+        self.message_left = kit.readingMs(text, message_ms);
     }
 
     /// Whether Gallery shows a photo that was taken zoomed in since the app opened.

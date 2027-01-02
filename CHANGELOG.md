@@ -2,6 +2,10 @@
 
 This page says what changed for people who use Qubix OS. The newest version is at the top.
 
+## Not Released Yet
+
+- **Long Messages** show whole, on several lines where they need them, in every app. They also stay for as long as it takes to read them.
+
 ## 0.1.3
 
 This release is from Dec 30, 2026. If you have 0.1.2, `sudo qubix-update --install` installs it.

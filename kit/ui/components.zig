@@ -11,6 +11,7 @@ const TextField = @import("../text_field.zig").TextField;
 const widgets = @import("../widgets.zig");
 const elements = @import("element.zig");
 const keys = @import("keys.zig");
+const layout = @import("layout.zig");
 const Ui = @import("ui.zig").Ui;
 
 const Canvas = canvases.Canvas;
@@ -24,6 +25,8 @@ pub const row_height = 26;
 /// A compact control, such as a tab, a part of a segmented control or a dialog's button: as
 /// high as the title bar.
 pub const compact_height = 18;
+/// Above and below the lines of a notification with more than one.
+const banner_padding = 4;
 /// A row of a short fixed list that must show every item, such as the eight Quick Controls: a
 /// line box with a little room around it.
 pub const dense_height = 16;
@@ -408,8 +411,16 @@ pub fn dialogBoxWith(ui: *Ui, message: []const u8, answers: []const []const u8, 
     });
 }
 
-/// The box of a notification: one line, cut with "..." when it is too long.
-pub fn banner(ui: *Ui, message: []const u8) *Element {
-    return ui.row().height(compact_height).alignment(.center).paddingX(.medium).background(.tile).border(.highlight).color(.name)
-        .child(ui.text(message).ellipsis().grow());
+/// The box of a notification. A message that fits has one line. A longer one wraps, and where the lines would reach past the screen it
+/// takes the small font, so that it can always be read whole. `room` is the width and the height between the bars.
+pub fn banner(ui: *Ui, message: []const u8, room: [2]i32) *Element {
+    const padding = 8;
+    const width = room[0] - 2 * padding;
+    if (mono.measure(message) <= width) {
+        return ui.row().height(compact_height).alignment(.center).paddingX(.px(padding)).background(.tile).border(.highlight).color(.name).child(ui.text(message));
+    }
+    const lines: i32 = @intCast(layout.lineCount(message, layout.columnsIn(mono, width)));
+    const is_tall = lines * mono.lineHeight() + 2 * banner_padding > room[1];
+    return ui.column().paddingX(.px(padding)).paddingY(.px(banner_padding)).background(.tile).border(.highlight).color(.name)
+        .child(ui.text(message).wrap().font(if (is_tall) .small else .mono));
 }

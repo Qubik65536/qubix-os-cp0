@@ -311,6 +311,30 @@ test "a dialog is centred between the bars, and a notification sits at the top" 
     try expectRect(alone.element(alone.overlays[0].index), 4, 22, 312, ui_module.compact_height);
 }
 
+test "a notification shows every word of its message, in a smaller font where there are many lines" {
+    loadThemes();
+    const words = "Failed to set the clock, as the service said no. ";
+    var buffer: [350]u8 = undefined;
+    for (&buffer, 0..) |*byte, index| byte.* = words[index % words.len];
+    for ([_]usize{ 10, 38, 39, 120, 240, buffer.len }) |length| {
+        const message = buffer[0..length];
+        var ui: Ui = .begin(&canvas, context(&default_theme));
+        ui.title("T");
+        ui.notification(message);
+        ui.end();
+        const box = ui.element(ui.overlays[0].index);
+        const text = ui.element(box.first);
+        const face = text.resolved.font.face();
+        // Each line that the text needs is between the bars.
+        const columns = layout.columnsIn(face, text.rect.w);
+        const lines: i32 = if (text.style.wrap) @intCast(layout.lineCount(message, columns)) else 1;
+        try std.testing.expect(text.style.wrap or face.measure(message) <= text.rect.w);
+        try std.testing.expect(!text.style.ellipsis and text.rect.h >= lines * face.lineHeight());
+        try std.testing.expect(box.rect.y >= widgets.content.y and box.rect.y + box.rect.h <= widgets.content.y + widgets.content.h);
+        try std.testing.expect(text.rect.y + text.rect.h <= box.rect.y + box.rect.h);
+    }
+}
+
 /// Builds a random tree under parent, sized so that it can fit, and returns how many
 /// elements it made.
 fn randomTree(ui: *Ui, random: std.Random, parent: *Element, depth: usize) void {

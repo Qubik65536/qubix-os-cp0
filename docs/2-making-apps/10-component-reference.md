@@ -74,7 +74,7 @@ menus, then a dialog, then a notification. A dialog always has its room.
 | Layer | Where | Keys | Limits |
 | --- | --- | --- | --- |
 | [`ui.dialog`, `ui.confirmation`](../../kit/ui/ui.zig) | They are in the middle, alone between the bars. | They use the keys of their `Confirmation` or `TabsState`, whose hints replace the screen's. | They have a layer of their own, which is always kept. |
-| [`ui.notification`](../../kit/ui/ui.zig) | It is along the top of the content, as high as a compact control. It waits while a dialog is open. | It takes no keys, and the focus stays where it was. | It has one line, which is cut with three dots. |
+| [`ui.notification`](../../kit/ui/ui.zig) | It is along the top of the content, as high as a compact control, or higher for more lines. It waits while a dialog is open. | It takes no keys, and the focus stays where it was. | A long message wraps, and takes the small font when it has many lines. So 350 characters always show. Your app takes it away again: [`kit.readingMs`](../../kit/text.zig) says how long somebody needs to read it. |
 | [`ui.sheet`, `ui.popover`, `ui.menuLayer`](../../kit/ui/ui.zig) | They are over the bottom of an element, beside it, or under or over a field where there is more room. | They use the keys of the screen's state. | A frame has `const max_overlays = 6;` layers, and one is kept for a dialog. |
 
 ## Layers in a Screen

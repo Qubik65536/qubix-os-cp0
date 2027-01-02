@@ -317,6 +317,7 @@ pub const Messages = struct {
     fn say(self: *Messages, comptime format: []const u8, arguments: anytype) void {
         var notice: Notice = .{ .bytes = undefined, .len = 0, .left_ms = notice_ms };
         notice.len = (std.fmt.bufPrint(&notice.bytes, format, arguments) catch return).len;
+        notice.left_ms = kit.readingMs(notice.bytes[0..notice.len], notice_ms);
         self.notice = notice;
     }
 

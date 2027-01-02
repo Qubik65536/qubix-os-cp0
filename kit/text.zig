@@ -66,6 +66,21 @@ pub fn Text(comptime capacity: usize) type {
     };
 }
 
+/// Before anybody has looked at a message, and then for each of its characters. People read about 15 characters in a second.
+const notice_ms = 1000;
+const character_ms = 65;
+
+/// How long a message has to stay so that it can be read, and at least `least_ms`.
+pub fn readingMs(text: []const u8, least_ms: u32) u32 {
+    return @max(least_ms, notice_ms + character_ms * @as(u32, @intCast(@min(text.len, 1000))));
+}
+
+test "a long message stays longer, and a short one as long as before" {
+    try std.testing.expectEqual(3000, readingMs("Saved.", 3000));
+    try std.testing.expectEqual(1000 + 65 * 120, readingMs(&@as([120]u8, @splat('a')), 3000));
+    try std.testing.expectEqual(66_000, readingMs(&@as([5000]u8, @splat('a')), 0));
+}
+
 test "text keeps what fits" {
     var name: Text(4) = .init("pocket");
     try std.testing.expectEqualStrings("pock", name.get());

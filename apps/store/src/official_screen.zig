@@ -131,6 +131,8 @@ const Details = struct {
     /// How the last action ended, and a second line about it.
     message: Text(48) = .{},
     note: Text(160) = .{},
+    /// A key came since the note did. Until then one that is too long for its line shows whole, over the screen.
+    is_read: bool = false,
     is_problem: bool = false,
 };
 
@@ -140,6 +142,12 @@ pub const Options = struct {
     work_folder: ?[]const u8 = null,
     tools: apt.Tools = .{},
 };
+
+/// Shows a note that its line would cut, whole and over the screen, until a key.
+pub fn showLongNote(ui: *kit.Ui, note: []const u8, is_read: bool) void {
+    const line_width = kit.width - 2 * kit.ui.screen_padding.left - 8;
+    if (!is_read and kit.mono.measure(note) > line_width) ui.notification(note);
+}
 
 pub const Official = struct {
     io: std.Io = undefined,
@@ -207,7 +215,8 @@ pub const Official = struct {
 
     fn say(self: *Official, message: []const u8, note: []const u8, is_problem: bool) void {
         self.details.message.set(message);
-        self.details.note.set(note);
+        self.details.note.setSentence(note);
+        self.details.is_read = false;
         self.details.is_problem = is_problem;
     }
 
@@ -363,6 +372,7 @@ pub const Official = struct {
 
     /// A key of the details. Returns true when it leaves them.
     pub fn handleDetailsKey(self: *Official, event: kit.KeyEvent) bool {
+        if (event.down and !event.repeat) self.details.is_read = true;
         if (self.details.scroll.handleKey(event, self.details.page.count, self.visibleLines())) return false;
         // Moving repeats; each action takes a fresh press.
         if (event.repeat) return false;
@@ -558,7 +568,7 @@ pub const Official = struct {
             if (self.password.isOpen()) null else self.statusPart(ui),
         });
         ui.add(body);
-        if (self.password.isOpen()) self.password.show(ui, body);
+        if (self.password.isOpen()) self.password.show(ui, body) else if (!self.isWorking()) showLongNote(ui, self.details.note.get(), self.details.is_read);
         if (self.details.confirming) ui.confirmation(&self.details.question);
     }
 

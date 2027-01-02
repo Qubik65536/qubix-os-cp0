@@ -32,7 +32,7 @@ can't drift. The [catalogue](17-app-templates.md#catalogue-coverage) shows each 
 - **Layers have an order.** The body is painted first, then sheets, popovers and open menus, then a dialog, then a notification, which waits while a dialog is open.
 - **A dialog stands alone** between the bars. The body behind it is cleared, and the title bar and the dialog's hints stay. It takes every key.
 - **A select** opens its menu in a layer of its own, under the field or over it where there is more room, scrolled to the selected choice.
-- **Notifications** take no keys.
+- **Notifications** take no keys. A message that is too long for one line wraps, and one with many lines takes the small font. So nothing that an app says is cut. It stays for at least as long as somebody needs to read it: one second, and one more for each 15 characters.
 - **A text field** in a clipped pane is cut with it, while the candidates of a word show past the pane. Under a dialog it shows no cursor or candidates.
 
 Who gets a key, and what happens to one that is held, is in [How Apps Run](15-how-apps-run.md#one-owner-for-each-press).

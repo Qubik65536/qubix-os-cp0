@@ -11,6 +11,8 @@ const kit = @import("kit");
 
 /// Room for what the program says, of which only the start of an error is shown.
 const output_size = 4096;
+/// Room for why a change failed. A notification shows all of it.
+pub const max_reason = 240;
 const poll_ms = 100;
 /// How often to look whether the count has left the display. It reads the name of every program that runs.
 pub const covered_ms = 250;
@@ -79,7 +81,7 @@ pub const Change = struct {
     is_covered: bool = false,
     /// It runs as root now.
     is_root: bool = false,
-    problem: kit.Text(120) = .{},
+    problem: kit.Text(max_reason) = .{},
     /// No answer came in time, so what was asked can still happen.
     is_too_late: bool = false,
 
@@ -154,7 +156,7 @@ pub const Change = struct {
 
     fn end(self: *Change, result: Result, problem: []const u8) Result {
         self.wipe();
-        self.problem.set(problem);
+        self.problem.setSentence(problem);
         return result;
     }
 

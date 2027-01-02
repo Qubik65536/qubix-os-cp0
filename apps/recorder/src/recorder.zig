@@ -300,7 +300,7 @@ pub const Recorder = struct {
 
     fn say(self: *Recorder, text: []const u8) void {
         self.message = text;
-        self.message_left_ms = message_ms;
+        self.message_left_ms = kit.readingMs(text, message_ms);
     }
 
     fn stopPlaying(self: *Recorder) void {

@@ -186,7 +186,7 @@ pub const Radio = struct {
 
     fn say(self: *Radio, comptime format: []const u8, arguments: anytype) void {
         self.notice.print(format, arguments);
-        self.notice_left_ms = notice_ms;
+        self.notice_left_ms = kit.readingMs(self.notice.get(), notice_ms);
         self.is_changed = true;
     }
 

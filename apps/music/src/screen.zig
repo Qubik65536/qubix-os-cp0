@@ -51,6 +51,8 @@ const unready_ms = 600;
 /// The longest file of the look that is read. Music writes one short line.
 const max_look_file = 256;
 const notice_ms = 1500;
+/// The lines that a notice has room for. Its buffer holds no more.
+const notice_lines = 7;
 const problem_ms = 5000;
 
 pub const Look = enum {
@@ -164,7 +166,7 @@ fn drawCentred(canvas: *kit.Canvas, y: i32, text: []const u8, color: kit.Color) 
 /// Text in a box in the middle, on several lines where it must be.
 fn drawNotice(canvas: *kit.Canvas, theme: *const kit.Theme, text: []const u8) void {
     const cells = 34;
-    var lines: look.Lines = .init(text, cells, 3);
+    var lines: look.Lines = .init(text, cells, notice_lines);
     var widest: i32 = 0;
     var count: i32 = 0;
     var buffer: [200]u8 = undefined;
@@ -172,7 +174,7 @@ fn drawNotice(canvas: *kit.Canvas, theme: *const kit.Theme, text: []const u8) vo
     const h = 20 + (count - 1) * 13;
     const box: kit.Rect = .{ .x = 160 - @divTrunc(widest, 2) - 8, .y = 88 - @divTrunc(h, 2), .w = widest + 16, .h = h };
     canvas.fill(box, theme.main);
-    lines = .init(text, cells, 3);
+    lines = .init(text, cells, notice_lines);
     var y = box.y + 6;
     while (lines.next()) |line| : (y += 13) {
         const shown = kit.fit(line, cells, .{}, &buffer);
@@ -339,7 +341,7 @@ pub const Music = struct {
         const text = kit.utf8.cut(std.fmt.bufPrint(&buffer, format, arguments) catch buffer[0..], self.notice.buffer.len);
         @memcpy(self.notice.buffer[0..text.len], text);
         self.notice.length = text.len;
-        self.notice.left_ms = for_ms;
+        self.notice.left_ms = kit.readingMs(text, for_ms);
         self.is_dirty = true;
     }
 
